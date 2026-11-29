@@ -181,6 +181,9 @@ end $$;
 
 -- 8. Las fotos: la cajera de Centro puede leer el archivo; la de Norte y otra empresa no.
 reset role;
+-- En Supabase el rol authenticated ya puede leer storage.objects (la política decide qué filas); en la base de
+-- prueba del CI (supabase-stub.sql) no, así que se le da acá. La transacción se deshace al final.
+grant select on storage.objects to authenticated;
 insert into storage.objects (bucket_id, name)
 select 'whatsapp-media', media_path from public.whatsapp_messages where media_path is not null;
 set local role authenticated;
