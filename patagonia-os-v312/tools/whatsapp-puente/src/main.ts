@@ -113,8 +113,10 @@ async function startSession(numberId: string, phoneNumberId: string, requestedAt
     logger,
     browser: Browsers.windows("Patagonia OS"),
     auth: { creds: auth.state.creds, keys: makeCacheableSignalKeyStore(auth.state.keys, logger) },
+    // Sin historial completo, pero sin apagar la sincronización inicial: Baileys la necesita para saber qué teléfono
+    // hay detrás de cada @lid (apagarla lo vuelve inestable). Los mensajes viejos no se cargan: llegan por
+    // messaging-history.set, que el puente no escucha.
     syncFullHistory: false,
-    shouldSyncHistoryMessage: () => false,
     markOnlineOnConnect: false
   });
   const session: Session = { numberId, phoneNumberId, sock, requestedAt, connected: false, qrCount: 0, stopping: false };
