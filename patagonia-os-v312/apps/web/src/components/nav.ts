@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BarChart3, Banknote, Beef, BookOpenCheck, Boxes, ClipboardList, FileText, HandCoins, Handshake, History, Truck, KeyRound, Landmark, MapPin, NotebookPen, Upload, Package, PackagePlus, Receipt, Snowflake, Tag, Users, Wallet } from "lucide-react";
+import { ArrowLeftRight, BarChart3, Banknote, Beef, BookOpenCheck, Boxes, ClipboardList, FileText, HandCoins, Handshake, History, Truck, KeyRound, Landmark, MapPin, MessageCircle, NotebookPen, Upload, Package, PackagePlus, Receipt, Snowflake, Tag, Users, Wallet } from "lucide-react";
 import type { Page } from "../features/auth/permissions";
 
 export type NavItem = {
@@ -24,6 +24,8 @@ export const navGroups: Array<{ heading: string | null; items: NavItem[] }> = [
     heading: "Ventas",
     items: [
       { page: "sale", label: "Mostrador", icon: Receipt },
+      // Solo para la empresa con 'whatsapp' en companies.features (migración 217). El menú muestra cuántos sin leer hay.
+      { page: "whatsapp", label: "WhatsApp", icon: MessageCircle },
       // Solo para la empresa con 'pedidos' en companies.features (migración 187). El menú muestra cuántos hay hoy.
       { page: "orders", label: "Pedidos", icon: NotebookPen },
       { page: "route", label: "Venta en ruta", icon: Truck },
