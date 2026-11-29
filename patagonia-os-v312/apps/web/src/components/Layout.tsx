@@ -20,6 +20,7 @@ import { HelpChat } from "../features/help/HelpChat";
 import { OrdersAlert } from "../features/orders/OrdersAlert";
 import { daySummary } from "../features/orders/orders-logic";
 import { useOrdersToday } from "../features/orders/useOrdersToday";
+import { useWhatsAppUnread } from "../features/whatsapp/useWhatsAppUnread";
 import { localDateIso } from "../features/shifts/format";
 
 export type { Page };
@@ -207,6 +208,8 @@ export function Layout({ page, onPageChange, children }: Props) {
   const ordersEnabled = canAccessPage(profile, "orders");
   const ordersToday = useOrdersToday(branchId, ordersEnabled);
   const ordersOpenToday = ordersEnabled ? daySummary(ordersToday.today, localDateIso(ordersToday.now), ordersToday.now).open : 0;
+  // WhatsApp (migración 217): cuántos mensajes sin leer, en el menú.
+  const whatsappUnread = useWhatsAppUnread(canAccessPage(profile, "whatsapp"));
   // Solo desde la PC del dueño o de un administrador: no hace falta que cada caja y cada pestaña le pregunten a ARCA.
   useInvoiceRetry(Boolean(profile?.company_id) && (profile?.role === "owner" || profile?.role === "admin"));
   const allowed = (target: Page) => canAccessPage(profile, target) && (target !== "invoicing" || SHOW_INVOICING);
@@ -256,6 +259,9 @@ export function Layout({ page, onPageChange, children }: Props) {
                 >
                   <Icon size={19} />
                   {label}
+                  {target === "whatsapp" && whatsappUnread > 0 && (
+                    <span className="nav-count" aria-label={`${whatsappUnread} mensajes sin leer`}>{whatsappUnread}</span>
+                  )}
                   {target === "orders" && ordersOpenToday > 0 && (
                     <span className="nav-count" aria-label={`${ordersOpenToday} pedidos para hoy`}>{ordersOpenToday}</span>
                   )}
