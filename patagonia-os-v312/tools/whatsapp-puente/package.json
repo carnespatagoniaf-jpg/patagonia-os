@@ -5,12 +5,12 @@
   "description": "Puente de WhatsApp por QR (como WhatsApp Web) para Patagonia OS. Migración 218.",
   "type": "module",
   "scripts": {
-    "start": "node --env-file=.env --import tsx src/main.ts",
+    "start": "tsx src/main.ts",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "typecheck": "tsc -p ."
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.12"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",

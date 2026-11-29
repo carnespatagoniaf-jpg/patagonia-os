@@ -11,7 +11,18 @@ Solo hace conexiones de salida (a WhatsApp y a Supabase): anda en cualquier PC o
 puertos. La sesión se guarda en la base (`whatsapp_web_auth`), así que se puede apagar, reiniciar o mudar de PC sin
 volver a escanear el QR. Un solo puente atiende a todos los locales y todas las empresas.
 
-## Prender
+## En un servidor (Railway)
+
+1. Proyecto nuevo → "Deploy from GitHub repo" → este repositorio.
+2. En el servicio: **Settings → Root Directory** = `patagonia-os-v312/tools/whatsapp-puente` y **Watch Paths** =
+   `patagonia-os-v312/tools/whatsapp-puente/**` (así no se reinicia con cada cambio de la web).
+3. **Variables:** `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`. Sin dominio público: el puente no recibe conexiones.
+4. Railway instala y corre `npm start`. Los registros se ven en "Deployments → View logs".
+
+**Uno solo a la vez:** si quedan prendidos dos puentes (por ejemplo el de la PC y el del servidor), WhatsApp corta uno;
+el puente espera 1 minuto antes de reintentar, pero hay que apagar el que sobra.
+
+## En una PC
 
 1. Node 20 o más nuevo.
 2. Copiar `.env.example` a `.env` y completar `SUPABASE_SERVICE_ROLE_KEY` (Supabase → Project Settings → API keys →
