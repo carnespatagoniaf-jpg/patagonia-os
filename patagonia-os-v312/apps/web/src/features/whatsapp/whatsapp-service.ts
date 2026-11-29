@@ -15,6 +15,23 @@ export interface WaChat {
   lastInboundAt: string | null;
   lastPreview: string | null;
   unread: number;
+  /** 'meta' (API oficial, regla de 24 h) o 'web' (conectado por QR, migración 218). */
+  provider: "meta" | "web";
+}
+
+/** WhatsApp conectado por QR (migración 218). */
+export interface WaWebConnection {
+  numberId: string;
+  branchId: string | null;
+  branchName: string | null;
+  active: boolean;
+  status: "pendiente" | "qr" | "conectado" | "desconectado" | "baja";
+  qr: string | null;
+  phone: string | null;
+  error: string | null;
+  updatedAt: string | null;
+  bridgeSeenAt: string | null;
+  canManage: boolean;
 }
 
 export interface WaMessage {
@@ -24,7 +41,7 @@ export interface WaMessage {
   body: string;
   mediaPath: string | null;
   mediaMime: string | null;
-  status: "received" | "sent" | "delivered" | "read" | "failed";
+  status: "queued" | "received" | "sent" | "delivered" | "read" | "failed";
   error: string | null;
   createdAt: string;
 }
@@ -46,11 +63,12 @@ export const MEDIA_BUCKET = "whatsapp-media";
 const missingTable = (error: { code?: string } | null) => !!error && (error.code === "42P01" || error.code === "PGRST205");
 
 // Modo demostración (sin base): chats de ejemplo en este navegador, para probar la pantalla y grabar los videos.
-const DEMO_KEY = "patagonia-demo-whatsapp-2";
+const DEMO_KEY = "patagonia-demo-whatsapp-3";
 interface DemoState {
   chats: WaChat[];
   messages: Record<string, WaMessage[]>;
   contacts: WaContact[];
+  web?: WaWebConnection[];
 }
 const DEMO_PHOTO =
   "data:image/svg+xml;utf8," +
@@ -72,9 +90,9 @@ function demoSeed(): DemoState {
       contact("c3", "5491166667777", "El Fogón", 60 * 30, 14, "Restaurante El Fogón")
     ],
     chats: [
-      { id: "demo-1", contactId: "c1", waId: "5491155551234", contactName: "Marta Gómez", lastMessageAt: ago(3), lastInboundAt: ago(3), lastPreview: "Mandó una foto: ¿tenés este corte?", unread: 2 },
-      { id: "demo-2", contactId: "c2", waId: "5492994441111", contactName: "Jorge", lastMessageAt: ago(40), lastInboundAt: ago(40), lastPreview: "Pasame los precios porfa", unread: 1 },
-      { id: "demo-3", contactId: "c3", waId: "5491166667777", contactName: "Restaurante El Fogón", lastMessageAt: ago(60 * 30), lastInboundAt: ago(60 * 30), lastPreview: "Gracias, mañana paso", unread: 0 }
+      { id: "demo-1", provider: "web", contactId: "c1", waId: "5491155551234", contactName: "Marta Gómez", lastMessageAt: ago(3), lastInboundAt: ago(3), lastPreview: "Mandó una foto: ¿tenés este corte?", unread: 2 },
+      { id: "demo-2", provider: "web", contactId: "c2", waId: "5492994441111", contactName: "Jorge", lastMessageAt: ago(40), lastInboundAt: ago(40), lastPreview: "Pasame los precios porfa", unread: 1 },
+      { id: "demo-3", provider: "meta", contactId: "c3", waId: "5491166667777", contactName: "Restaurante El Fogón", lastMessageAt: ago(60 * 30), lastInboundAt: ago(60 * 30), lastPreview: "Gracias, mañana paso", unread: 0 }
     ],
     messages: {
       "demo-1": [
@@ -124,7 +142,7 @@ export async function listChats(): Promise<WaChat[]> {
   }
   const { data, error } = await client()
     .from("whatsapp_chats")
-    .select("id,contact_id,wa_id,last_message_at,last_inbound_at,last_preview,unread,whatsapp_contacts(saved_name,profile_name)")
+    .select("id,contact_id,wa_id,last_message_at,last_inbound_at,last_preview,unread,whatsapp_contacts(saved_name,profile_name),whatsapp_numbers(provider)")
     .order("last_message_at", { ascending: false })
     .limit(200);
   if (missingTable(error)) return [];
@@ -137,7 +155,8 @@ export async function listChats(): Promise<WaChat[]> {
     lastMessageAt: r.last_message_at,
     lastInboundAt: r.last_inbound_at,
     lastPreview: r.last_preview,
-    unread: Number(r.unread ?? 0)
+    unread: Number(r.unread ?? 0),
+    provider: r.whatsapp_numbers?.provider === "web" ? "web" : "meta"
   }));
 }
 
@@ -222,6 +241,59 @@ export async function sendMessage(chatId: string, text: string): Promise<void> {
     }
     throw new Error(message);
   }
+}
+
+// --- WhatsApp por QR (migración 218) ---
+
+/** Estado de los WhatsApp conectados por QR. El QR solo viene para quien puede conectar. */
+export async function webStatus(): Promise<WaWebConnection[]> {
+  if (!isSupabaseConfigured) return demoRead().web ?? [];
+  const { data, error } = await client().rpc("whatsapp_web_status");
+  if (error && (error.code === "PGRST202" || error.code === "42883")) return [];
+  if (error) throw toError(error);
+  return (data ?? []).map((r: any) => ({
+    numberId: r.number_id,
+    branchId: r.branch_id,
+    branchName: r.branch_name,
+    active: r.active,
+    status: r.status,
+    qr: r.qr,
+    phone: r.phone,
+    error: r.error,
+    updatedAt: r.updated_at,
+    bridgeSeenAt: r.bridge_seen_at,
+    canManage: Boolean(r.can_manage)
+  }));
+}
+
+/** Pide conectar por QR (o volver a pedirlo). branchId null = lo ven todos los locales. */
+export async function webConnect(branchId: string | null): Promise<void> {
+  if (!isSupabaseConfigured) {
+    // Demo: el QR aparece enseguida y a los 8 segundos queda conectado, como si se hubiera escaneado.
+    const s = demoRead();
+    const now = new Date().toISOString();
+    s.web = [{ numberId: "demo-web", branchId, branchName: null, active: true, status: "qr", qr: "2@DEMO-PATAGONIA-WHATSAPP-QR", phone: null, error: null, updatedAt: now, bridgeSeenAt: now, canManage: true }];
+    demoWrite(s);
+    setTimeout(() => {
+      const later = demoRead();
+      later.web = (later.web ?? []).map((w) => ({ ...w, status: "conectado", qr: null, phone: "5491160232677", bridgeSeenAt: new Date().toISOString() }));
+      demoWrite(later);
+    }, 8000);
+    return;
+  }
+  const { error } = await client().rpc("whatsapp_web_connect", { p_branch_id: branchId });
+  if (error) throw toError(error);
+}
+
+export async function webDisconnect(numberId: string): Promise<void> {
+  if (!isSupabaseConfigured) {
+    const s = demoRead();
+    s.web = [];
+    demoWrite(s);
+    return;
+  }
+  const { error } = await client().rpc("whatsapp_web_disconnect", { p_number_id: numberId });
+  if (error) throw toError(error);
 }
 
 /** La base de contactos: todos los que escribieron a un número que la persona ve. */

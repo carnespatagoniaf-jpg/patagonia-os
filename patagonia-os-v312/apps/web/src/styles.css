@@ -1660,3 +1660,8 @@ button.ws-card-button:hover { border-color: #c3cad5; }
 .wa-sticker { display: block; width: 120px; height: 120px; object-fit: contain; }
 .wa-audio { display: block; max-width: 260px; }
 .wa-media-missing { font-size: 13px; color: var(--muted); font-style: italic; }
+.wa-connect { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
+.wa-connect label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 13px; }
+.wa-qr { display: block; border: 1px solid var(--line); border-radius: var(--r); padding: 6px; background: #fff; }
+.wa-steps { margin: 8px 0 10px; padding-left: 20px; line-height: 1.6; }
+.wa-status-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }

@@ -122,6 +122,7 @@ export function messageTime(iso: string, now: Date = new Date()): string {
 }
 
 export const STATUS_LABEL: Record<string, string> = {
+  queued: "Enviando…",
   sent: "Enviado",
   delivered: "Entregado",
   read: "Leído",

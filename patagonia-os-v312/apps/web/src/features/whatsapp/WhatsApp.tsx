@@ -9,6 +9,7 @@ import { listProductCategories, type ProductCategory } from "../inventory/produc
 import { getBranchZone } from "../pricing/price-lists-service";
 import { STATUS_LABEL, buildPriceList, formatPhone, listableProducts, messageTime, splitMessage, windowHoursLeft, windowLabel } from "./whatsapp-logic";
 import { listChats, listMessages, markRead, mediaUrl, sendMessage, type WaChat, type WaMessage } from "./whatsapp-service";
+import { WhatsAppConnection } from "./WhatsAppConnection";
 import { WhatsAppContacts } from "./WhatsAppContacts";
 
 // WhatsApp en la caja (migración 217, pantalla a pedido 'whatsapp'): los mensajes que le mandan al WhatsApp del local,
@@ -105,7 +106,8 @@ export function WhatsApp() {
     return chats.filter((c) => chatTitle(c).toLowerCase().includes(q) || c.waId.includes(q.replace(/\D/g, "") || "~"));
   }, [chats, search]);
 
-  const windowOpen = selected ? windowHoursLeft(selected.lastInboundAt) !== null : false;
+  // Conectado por QR (migración 218): no existe la regla de 24 h de Meta.
+  const windowOpen = selected ? selected.provider === "web" || windowHoursLeft(selected.lastInboundAt) !== null : false;
   const parts = useMemo(() => splitMessage(draft), [draft]);
 
   async function send() {
@@ -157,6 +159,8 @@ export function WhatsApp() {
         />
       )}
 
+      {tab === "chats" && <WhatsAppConnection onConnected={() => void reloadChats()} />}
+
       {tab === "chats" && (
       <section className="panel wa-layout">
         <aside className="wa-chats">
@@ -194,7 +198,7 @@ export function WhatsApp() {
                   <strong>{chatTitle(selected)}</strong>
                   <span className="cell-sub">{formatPhone(selected.waId)}</span>
                 </div>
-                <span className={`badge ${windowOpen ? "ok" : "warn"}`}>{windowLabel(selected.lastInboundAt)}</span>
+                {selected.provider !== "web" && <span className={`badge ${windowOpen ? "ok" : "warn"}`}>{windowLabel(selected.lastInboundAt)}</span>}
               </div>
 
               <div className="wa-messages">

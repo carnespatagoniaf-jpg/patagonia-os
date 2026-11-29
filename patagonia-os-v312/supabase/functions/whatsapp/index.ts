@@ -123,11 +123,19 @@ async function sendFromApp(req: Request): Promise<Response> {
   const text = String(body.text ?? "").trim();
   if (!text) return json({ error: "Escribí un mensaje" }, 400);
   if (text.length > MAX_TEXT) return json({ error: `El mensaje es muy largo (máximo ${MAX_TEXT} letras). Mandalo en partes.` }, 400);
-  if (!WA_TOKEN) return json({ error: "WhatsApp todavía no está conectado. Avisale a Patagonia." }, 503);
-
   const caller = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } });
   const { data: prep, error: prepErr } = await caller.rpc("whatsapp_prepare_send", { p_chat_id: body.chat_id });
   if (prepErr || !prep) return json({ error: prepErr?.message ?? "No se pudo preparar el envío" }, 403);
+
+  // WhatsApp conectado por QR (migración 218): queda en cola y lo manda el puente.
+  if (prep.provider === "web") {
+    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
+    const { data: messageId, error } = await admin.rpc("whatsapp_queue_send", { p_chat_id: prep.chat_id, p_user_id: prep.user_id, p_body: text });
+    if (error) return json({ error: "No se pudo mandar. Probá de nuevo." }, 500);
+    return json({ ok: true, queued: true, message_id: messageId });
+  }
+
+  if (!WA_TOKEN) return json({ error: "WhatsApp todavía no está conectado. Avisale a Patagonia." }, 503);
   if (!prep.window_open) {
     return json({ error: "Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp no deja escribirle primero. Cuando te vuelva a escribir, le contestás." }, 409);
   }

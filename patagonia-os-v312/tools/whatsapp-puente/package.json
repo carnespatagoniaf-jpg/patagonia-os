@@ -1,0 +1,25 @@
+{
+  "name": "whatsapp-puente",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Puente de WhatsApp por QR (como WhatsApp Web) para Patagonia OS. Migración 218.",
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file=.env --import tsx src/main.ts",
+    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc -p ."
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
+    "baileys": "7.0.0-rc14",
+    "pino": "^10.4.0",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
