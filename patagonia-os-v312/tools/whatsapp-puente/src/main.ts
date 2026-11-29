@@ -7,8 +7,10 @@
 //   * 'baja' → cierra la sesión en WhatsApp y borra las claves.
 // Solo hace conexiones de SALIDA (a WhatsApp y a Supabase): puede correr en cualquier PC o servidor.
 //
-// Variables (archivo .env al lado de package.json): SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
-// Uso: npm start (deja la ventana abierta). Ver LEEME.md.
+// Variables: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. En una PC, en el archivo .env al lado de package.json; en un
+// servidor (Railway), como variables del servicio.
+// Uso: npm start. Ver LEEME.md.
+import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import makeWASocket, {
   Browsers,
@@ -24,16 +26,23 @@ import pino from "pino";
 import { useDbAuthState } from "./auth-store";
 import { MAX_MEDIA_BYTES, chatIdentity, extensionFor, jidDigits, parseMessage, sendJid, timestampIso } from "./parse";
 
+try {
+  process.loadEnvFile(fileURLToPath(new URL("../.env", import.meta.url)));
+} catch {
+  // sin .env: las variables vienen del servidor
+}
+
 const SUPABASE_URL = process.env.SUPABASE_URL ?? "";
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 if (!SUPABASE_URL || !SERVICE_KEY) {
-  console.error("Faltan SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY en el archivo .env");
+  console.error("Faltan SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY (archivo .env o variables del servidor)");
   process.exit(1);
 }
 
 const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 const logger = pino({ level: process.env.LOG_LEVEL ?? "warn" });
-const log = (...args: unknown[]) => console.log(new Date().toLocaleString("es-AR", { hour12: false }), ...args);
+const log = (...args: unknown[]) =>
+  console.log(new Date().toLocaleString("es-AR", { hour12: false, timeZone: "America/Argentina/Buenos_Aires" }), ...args);
 
 interface Session {
   numberId: string;
@@ -46,6 +55,9 @@ interface Session {
 }
 
 const sessions = new Map<string, Session>();
+/** Números que otro puente abrió (WhatsApp corta al anterior): no se reintenta hasta esa hora, para no pelearse. */
+const pausedUntil = new Map<string, number>();
+const REPLACED_PAUSE_MS = 60_000;
 /** Ids de mensajes que mandó el puente, para no anotarlos de nuevo cuando WhatsApp los devuelve como "enviado desde acá". */
 const sentByBridge = new Set<string>();
 let version: [number, number, number] | undefined;
@@ -150,6 +162,10 @@ async function startSession(numberId: string, phoneNumberId: string, requestedAt
       } else if (!session.connected && session.qrCount >= 5) {
         await setState(numberId, { status: "desconectado", qr: null, error: "No se escaneó el QR a tiempo. Tocá Conectar de nuevo." });
         log("QR vencido", numberId);
+      } else if (code === DisconnectReason.connectionReplaced) {
+        // Hay otro puente prendido con este mismo WhatsApp (por ejemplo, el de la PC y el del servidor).
+        pausedUntil.set(numberId, Date.now() + REPLACED_PAUSE_MS);
+        log("Otro puente abrió este WhatsApp (¿quedó prendido el de la PC?). Espero 1 minuto antes de volver a intentar.", numberId);
       } else {
         log("Se cortó la conexión, reconectando", numberId, code ?? "");
         setTimeout(() => void startSession(numberId, phoneNumberId, requestedAt).catch((e) => log("reconectar", e.message)), 3000);
@@ -211,6 +227,7 @@ async function syncSessions() {
       // Pidieron conectar de nuevo mientras había un QR viejo: se empieza de cero.
       await stopSession(row.number_id, false);
     }
+    if ((pausedUntil.get(row.number_id) ?? 0) > Date.now()) continue;
     if (!sessions.has(row.number_id) && (row.status === "pendiente" || row.status === "conectado" || row.status === "qr")) {
       await startSession(row.number_id, n.phone_number_id, row.requested_at).catch((e) => log("Abrir", row.number_id, e.message));
     }
