@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { lazyPage, PageFrame, prefetchPages } from "./components/LazyPage";
 import { Layout, type Page } from "./components/Layout";
 import { Dashboard } from "./features/dashboard/Dashboard";
+import { RepartoHome } from "./features/route/RepartoHome";
 import { Sale } from "./features/sale/Sale";
 import { RouteSale } from "./features/route/RouteSale";
 import { Login } from "./features/auth/Login";
 import { ResetPassword } from "./features/auth/ResetPassword";
 import { useAuth } from "./features/auth/AuthProvider";
-import { canAccessPage, firstAccessiblePage } from "./features/auth/permissions";
+import { canAccessPage, firstAccessiblePage, isReparto } from "./features/auth/permissions";
 import { BranchProvider } from "./features/branches/BranchProvider";
 import { isSupabaseConfigured } from "./lib/supabase";
 import { setSerialTabPage } from "./features/inventory/kretz/serial-tabs";
@@ -47,6 +48,7 @@ const Users = lazyPage(() => import("./features/users/Users"), "Users");
 const AuditLog = lazyPage(() => import("./features/audit/AuditLog"), "AuditLog");
 // Venta en ruta va en el paquete principal (como Mostrador): el vendedor la abre sin señal.
 const RouteTrucks = lazyPage(() => import("./features/route/RouteTrucks"), "RouteTrucks");
+const DeliveryRoutes = lazyPage(() => import("./features/route/DeliveryRoutes"), "DeliveryRoutes");
 const AdminCreateClient = lazyPage(() => import("./features/admin/AdminCreateClient"), "AdminCreateClient");
 
 export default function App() {
@@ -105,10 +107,11 @@ export default function App() {
           <div className="message warning">No tenés permiso para ver esta sección. Consultá con el dueño o administrador.</div>
         )}
         <PageFrame key={page}>
-        {allowed && page === "dashboard" && <Dashboard onNavigate={setPage} />}
+        {allowed && page === "dashboard" && (isReparto(profile) ? <RepartoHome onNavigate={setPage} /> : <Dashboard onNavigate={setPage} />)}
         {allowed && page === "sale" && <Sale />}
         {allowed && page === "route" && <RouteSale />}
         {allowed && page === "route_trucks" && <RouteTrucks />}
+        {allowed && page === "delivery_routes" && <DeliveryRoutes />}
         {allowed && page === "products" && <ProductsLookup />}
         {allowed && page === "inventory" && <Inventory />}
         {allowed && page === "purchases" && <Purchases />}

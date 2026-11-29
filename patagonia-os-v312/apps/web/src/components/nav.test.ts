@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { UserProfile } from "../features/auth/AuthProvider";
 import { canAccessPage } from "../features/auth/permissions";
-import { navGroups, visibleItem } from "./nav";
+import { navGroups, repartoNavGroups, visibleItem } from "./nav";
 
 const profile = (role: UserProfile["role"], plan: UserProfile["plan"] = "full", features: string[] = []): UserProfile =>
   ({ id: "u", company_id: "c", branch_id: "b", full_name: "X", role, active: true, plan, features }) as UserProfile;
@@ -50,5 +50,40 @@ describe("Menú más simple (aprobado por el dueño 30/10)", () => {
     assert.ok(!labels(profile("admin")).includes("Frigorífico"));
     assert.ok(labels(profile("admin", "full", ["frigorifico", "gastos"])).includes("Frigorífico"));
     assert.ok(labels(profile("admin", "full", ["frigorifico", "gastos"])).includes("Gastos"));
+  });
+});
+
+describe("Sistema de Reparto (migración 217): menú propio y corto", () => {
+  const repartoMenu = (p: UserProfile) =>
+    repartoNavGroups
+      .map((g) => ({ heading: g.heading, items: g.items.map((i) => visibleItem(i, (page) => canAccessPage(p, page))).filter((i) => i !== null) }))
+      .filter((g) => g.items.length > 0);
+  const repartoLabels = (p: UserProfile) => repartoMenu(p).flatMap((g) => g.items.map((i) => i!.label));
+
+  it("el dueño ve los 9 botones de Reparto más Usuarios", () => {
+    const owner = profile("owner", "estandar", ["reparto"]);
+    assert.deepEqual(repartoLabels(owner), ["Inicio", "Hoja de ruta", "Camiones", "Clientes", "Productos y stock", "Compras", "Caja", "Reportes", "Usuarios"]);
+    assert.deepEqual(repartoMenu(owner).find((g) => g.heading === "Reparto")!.items[1]!.tabs.map((t) => t.label), ["Camiones", "Recorridos"]);
+  });
+
+  it("sin Mostrador, Despiece, Sucursales ni nada de la carnicería, aunque el rol lo permita", () => {
+    const admin = profile("admin", "full", ["reparto"]);
+    for (const page of ["sale", "carcass", "branches", "recipes", "scales", "frigorifico", "planta", "freezer", "transfers", "reconciliation", "accounting", "orders"] as const) {
+      assert.equal(canAccessPage(admin, page), false, page);
+    }
+  });
+
+  it("trae incluida la venta en ruta, el reporte de ventas y los gastos (sin marcarlos aparte)", () => {
+    const admin = profile("admin", "estandar", ["reparto"]);
+    for (const page of ["route", "route_trucks", "delivery_routes", "sales_report", "expenses"] as const) assert.equal(canAccessPage(admin, page), true, page);
+  });
+
+  it("el repartidor (cajero) ve solo la hoja de ruta y los precios", () => {
+    assert.deepEqual(repartoLabels(profile("cashier", "estandar", ["reparto"])), ["Hoja de ruta", "Precios"]);
+  });
+
+  it("una carnicería sin 'reparto' no cambia", () => {
+    assert.ok(!canAccessPage(profile("admin"), "route"));
+    assert.ok(canAccessPage(profile("admin"), "sale"));
   });
 });

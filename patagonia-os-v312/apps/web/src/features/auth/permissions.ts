@@ -198,7 +198,7 @@ const PERMISSION_ONLY_PLAN: Partial<Record<Permission, Plan>> = { "planta.manage
 // Facturas (ARCA) bajó de Full a Estándar el 15/10/2026 (decisión del dueño; migración 121).
 // Sucursales bajó a Estándar el 10/11/2026 solo para "Precios por zona" (migración 197); Branches.tsx muestra
 // el tablero, la caja y la mercadería únicamente desde Full.
-const PAGE_MIN_PLAN: Partial<Record<string, Plan>> = { branches: "estandar", reconciliation: "full", cheques: "full", invoicing: "estandar", accounting: "full", route_trucks: "estandar" };
+const PAGE_MIN_PLAN: Partial<Record<string, Plan>> = { branches: "estandar", reconciliation: "full", cheques: "full", invoicing: "estandar", accounting: "full", route_trucks: "estandar", delivery_routes: "estandar" };
 
 /** Plan de la empresa del usuario. Sin dato (modo demo, o la base todavía
  * sin la migración 101) cuenta como Full: nunca se le saca algo a nadie por
@@ -219,6 +219,27 @@ export function isNotButcher(profile: UserProfile | null): boolean {
 }
 const NOT_BUTCHER_HIDDEN: Permission[] = ["carcass.manage", "scales.manage", "frigo.manage"];
 
+/**
+ * Sistema de Reparto (migración 217, decisión del dueño 29/11/2026): companies.features 'reparto'. Es otro producto,
+ * con su propio menú corto (repartoNavGroups en nav.ts): solo estas pantallas, sin Mostrador, Despiece ni Sucursales.
+ * 'reparto' trae incluidas las pantallas a pedido que un reparto necesita (venta en ruta, reporte de ventas, gastos).
+ */
+export function isReparto(profile: UserProfile | null): boolean {
+  return Boolean(profile?.features?.includes("reparto"));
+}
+export const REPARTO_PAGES: readonly string[] = [
+  "dashboard", "route", "route_trucks", "delivery_routes", "customers", "inventory", "products", "purchases",
+  "treasury", "expenses", "sales_report", "reports", "invoicing", "users"
+];
+const REPARTO_FEATURES = ["venta_ruta", "reporte_ventas", "gastos"];
+const REPARTO_HIDDEN: Permission[] = ["pos.sell", "carcass.manage", "scales.manage", "recipes.manage", "frigo.manage", "planta.manage", "freezer.manage", "transfers.manage"];
+
+/** La empresa tiene la pantalla a pedido (o la trae su sistema de Reparto). */
+export function hasCompanyFeature(profile: UserProfile | null, feature: string): boolean {
+  if (profile?.features?.includes(feature)) return true;
+  return isReparto(profile) && REPARTO_FEATURES.includes(feature);
+}
+
 /** companies.features 'pedidos_tienda' (migración 196): el dueño/administrador también carga pedidos y los cobra en Mostrador. */
 export function ordersForOwner(profile: UserProfile | null): boolean {
   return Boolean(profile?.features?.includes("pedidos_tienda"));
@@ -238,6 +259,8 @@ export function can(profile: UserProfile | null, permission: Permission) {
   if (profile.features?.includes(`no:${permission}`)) return false;
   // Negocio que no es carnicería (migración 196, ej. mates and chill): sin Despiece, Balanzas ni Frigorífico.
   if (isNotButcher(profile) && NOT_BUTCHER_HIDDEN.includes(permission)) return false;
+  // Sistema de Reparto (219): sin Mostrador, Despiece, balanzas, recetas, freezer ni planta.
+  if (isReparto(profile) && REPARTO_HIDDEN.includes(permission)) return false;
   // denied_permissions solo puede sacar permisos que el rol ya daba, nunca agregar.
   return !profile.denied_permissions?.includes(permission);
 }
@@ -280,6 +303,8 @@ export const PAGE_PERMISSIONS = {
   // A pedido (Martínez): ventas a cuenta de un período con detalle y PDF.
   sales_report: "customers.manage",
   route_trucks: "treasury.manage",
+  // Recorridos (migración 216, módulo Reparto): pestaña de Camiones. La hoja de ruta del repartidor va en Venta en ruta.
+  delivery_routes: "treasury.manage",
   // Frigorífico (migración 169, a pedido): stock de medias por tropa, garrón y kilo.
   frigorifico: "frigo.manage",
   // Mercadería entre locales (migración 190, plan Empresa): la pantalla del local. Dueño y administrador la usan
@@ -294,7 +319,7 @@ export const PAGE_PERMISSIONS = {
 export type Page = keyof typeof PAGE_PERMISSIONS;
 
 /** Pantallas que solo ve una empresa que las pidió (companies.features, migración 143). Hoy: Martínez, La primera (venta en ruta) y los frigoríficos (migración 169). */
-const PAGE_REQUIRED_FEATURE: Partial<Record<string, string>> = { accounts: "cuentas", expenses: "gastos", sales_report: "reporte_ventas", route: "venta_ruta", route_trucks: "venta_ruta", frigorifico: "frigorifico", orders: "pedidos", freezer: "freezer" };
+const PAGE_REQUIRED_FEATURE: Partial<Record<string, string>> = { accounts: "cuentas", expenses: "gastos", sales_report: "reporte_ventas", route: "venta_ruta", route_trucks: "venta_ruta", delivery_routes: "venta_ruta", frigorifico: "frigorifico", orders: "pedidos", freezer: "freezer" };
 
 /** Pantallas que son solo del local, no de la administración: ni el dueño ("*") ni el administrador las ven.
  * Pedidos (migración 187) es el cuaderno de cada sucursal: solo cajero y encargado (la base exige lo mismo). */
@@ -308,8 +333,9 @@ export function canAccessPage(profile: UserProfile | null, page: Page) {
   // Pantalla suelta escondida para toda la empresa (2026-11-20, Fabrica: Exportar comparte reports.view con Reportes,
   // así que "no:reports.view" se llevaría las dos). companies.features "no:page:<página>". Solo web.
   if (profile?.features?.includes(`no:page:${page}`)) return false;
+  if (isReparto(profile) && !REPARTO_PAGES.includes(page)) return false;
   const feature = PAGE_REQUIRED_FEATURE[page];
-  if (feature && !profile?.features?.includes(feature)) return false;
+  if (feature && !hasCompanyFeature(profile, feature)) return false;
   const minPlan = PAGE_MIN_PLAN[page];
   if (minPlan && !planAllows(profile, minPlan)) return false;
   return can(profile, PAGE_PERMISSIONS[page]);
