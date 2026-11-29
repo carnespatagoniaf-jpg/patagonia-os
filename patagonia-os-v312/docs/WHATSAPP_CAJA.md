@@ -1,4 +1,9 @@
-# WhatsApp en la caja (migración 217)
+# WhatsApp en la caja (migraciones 217 y 218)
+
+> **Desde la 218 hay dos formas de conectar un local.** La que se usa (decisión del dueño, 29/11/2026, "más sencillo
+> para la gente") es **por QR, como WhatsApp Web**: Ventas → WhatsApp → "Conectar WhatsApp", se escanea desde el
+> celular y listo. Necesita el puente prendido (`tools/whatsapp-puente`, ver su LEEME). WhatsApp no lo permite
+> oficialmente y puede bloquear el número. La API oficial de Meta (abajo) queda disponible para quien la quiera.
 
 Los mensajes que le mandan al WhatsApp de un local aparecen en Ventas → WhatsApp. La cajera contesta desde ahí y puede mandar la lista de precios. Usa la API oficial de WhatsApp Cloud de Meta, la misma del resumen diario (migración 209).
 
