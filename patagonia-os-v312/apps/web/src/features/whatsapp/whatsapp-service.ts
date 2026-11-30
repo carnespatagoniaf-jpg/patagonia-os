@@ -296,6 +296,35 @@ export async function webDisconnect(numberId: string): Promise<void> {
   if (error) throw toError(error);
 }
 
+/** Manda un PDF (la lista de precios, migración 240). Solo con la conexión por QR. */
+export async function sendDocument(chatId: string, fileBase64: string, fileName: string): Promise<void> {
+  if (!isSupabaseConfigured) {
+    const s = demoRead();
+    const now = new Date().toISOString();
+    s.messages[chatId] = [
+      ...(s.messages[chatId] ?? []),
+      { id: `d${Date.now()}`, direction: "out", kind: "document", body: fileName, mediaPath: `data:application/pdf;base64,${fileBase64}`, mediaMime: "application/pdf", status: "sent", error: null, createdAt: now }
+    ];
+    s.chats = s.chats.map((c) => (c.id === chatId ? { ...c, lastMessageAt: now, lastPreview: fileName.replace(/\.pdf$/i, " (PDF)"), unread: 0 } : c));
+    demoWrite(s);
+    return;
+  }
+  const { error } = await client().functions.invoke("whatsapp", { body: { action: "send_document", chat_id: chatId, file_base64: fileBase64, file_name: fileName } });
+  if (error) {
+    let message = error.message;
+    const context = (error as { context?: Response }).context;
+    if (context) {
+      try {
+        const body = await context.json();
+        if (body?.error) message = body.error;
+      } catch {
+        // queda el mensaje de siempre
+      }
+    }
+    throw new Error(message);
+  }
+}
+
 /** La base de contactos: todos los que escribieron a un número que la persona ve. */
 export async function listContacts(): Promise<WaContact[]> {
   if (!isSupabaseConfigured) return demoRead().contacts;

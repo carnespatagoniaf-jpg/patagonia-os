@@ -7,8 +7,9 @@ import { demoProducts } from "../../lib/demo-data";
 import { listProductsForBranch } from "../inventory/inventory-service";
 import { listProductCategories, type ProductCategory } from "../inventory/product-categories-service";
 import { getBranchZone } from "../pricing/price-lists-service";
-import { STATUS_LABEL, buildPriceList, formatPhone, listableProducts, messageTime, splitMessage, windowHoursLeft, windowLabel } from "./whatsapp-logic";
-import { listChats, listMessages, markRead, mediaUrl, sendMessage, type WaChat, type WaMessage } from "./whatsapp-service";
+import { STATUS_LABEL, buildPriceList, formatPhone, listableProducts, messageTime, priceListFileName, priceListSections, splitMessage, windowHoursLeft, windowLabel } from "./whatsapp-logic";
+import { blobToBase64, buildPriceListPdf } from "./price-list-pdf";
+import { listChats, listMessages, markRead, mediaUrl, sendDocument, sendMessage, type WaChat, type WaMessage } from "./whatsapp-service";
 import { WhatsAppConnection } from "./WhatsAppConnection";
 import { WhatsAppContacts } from "./WhatsAppContacts";
 
@@ -221,8 +222,15 @@ export function WhatsApp() {
               {showList && (
                 <PriceListBuilder
                   branchId={branchId}
-                  defaultName={activeBranch?.name ?? ""}
+                  branchName={activeBranch?.name ?? null}
                   companyId={profile?.company_id ?? ""}
+                  chatId={selected.id}
+                  canSendPdf={selected.provider === "web"}
+                  onSent={() => {
+                    setShowList(false);
+                    void reloadMessages(selected.id);
+                    void reloadChats();
+                  }}
                   onUse={(text) => {
                     setDraft(text);
                     setShowList(false);
@@ -308,15 +316,20 @@ function MessageMedia({ message }: { message: WaMessage }) {
   if (message.kind === "video") return <video controls src={url} className="wa-photo" />;
   return (
     <a href={url} target="_blank" rel="noreferrer">
-      Abrir {label}
+      {message.mediaMime === "application/pdf" ? "Abrir PDF" : `Abrir ${label}`}
     </a>
   );
 }
 
-function PriceListBuilder({ branchId, defaultName, companyId, onUse, onClose }: {
+// Lista de precios en PDF (diseño "blanca con tu marca", elegido por el dueño el 30/11/2026). Como texto queda de
+// respaldo (y para la conexión de Meta, que todavía no manda archivos).
+function PriceListBuilder({ branchId, branchName, companyId, chatId, canSendPdf, onSent, onUse, onClose }: {
   branchId: string | null;
-  defaultName: string;
+  branchName: string | null;
   companyId: string;
+  chatId: string;
+  canSendPdf: boolean;
+  onSent(): void;
   onUse(text: string): void;
   onClose(): void;
 }) {
@@ -324,8 +337,9 @@ function PriceListBuilder({ branchId, defaultName, companyId, onUse, onClose }: 
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [zone, setZone] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Set<string> | null>(null);
-  const [name, setName] = useState(() => localStorage.getItem(`${NAME_KEY}-${companyId}`) ?? defaultName);
+  const [name, setName] = useState(() => localStorage.getItem(`${NAME_KEY}-${companyId}`) ?? "");
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<"ver" | "mandar" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -369,6 +383,38 @@ function PriceListBuilder({ branchId, defaultName, companyId, onUse, onClose }: 
     [products, categories, name, dateLabel, chosen, zone]
   );
   const total = available.filter((c) => !chosen || chosen.has(c.id)).reduce((n, c) => n + c.count, 0);
+  const businessName = name.trim() || "Lista de precios";
+
+  async function makePdf() {
+    return buildPriceListPdf({ businessName, dateLabel, branchName, sections: priceListSections(products, categories, { categoryIds: chosen, listId: zone }) });
+  }
+
+  async function viewPdf() {
+    setBusy("ver");
+    setError(null);
+    try {
+      const url = URL.createObjectURL(await makePdf());
+      window.open(url, "_blank", "noopener");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      setError(errorText(err, "No se pudo armar el PDF"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sendPdf() {
+    setBusy("mandar");
+    setError(null);
+    try {
+      await sendDocument(chatId, await blobToBase64(await makePdf()), priceListFileName(name, dateLabel));
+      onSent();
+    } catch (err) {
+      setError(errorText(err, "No se pudo mandar el PDF"));
+    } finally {
+      setBusy(null);
+    }
+  }
 
   function toggle(id: string) {
     const next = new Set(chosen ?? available.map((c) => c.id));
@@ -389,8 +435,9 @@ function PriceListBuilder({ branchId, defaultName, companyId, onUse, onClose }: 
       ) : (
         <>
           <label>
-            Nombre que va arriba
+            Nombre del negocio (va arriba en el PDF)
             <input
+              placeholder="Carnes Patagonia"
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
@@ -409,11 +456,19 @@ function PriceListBuilder({ branchId, defaultName, companyId, onUse, onClose }: 
             </div>
           )}
           <p className="muted" style={{ margin: 0 }}>
-            {total} productos con los precios de hoy{zone ? " de este local" : ""}. Podés cambiar el texto antes de mandarlo.
+            {total} productos con los precios de hoy{zone ? " de este local" : ""}{branchName ? ` (${branchName})` : ""}. Sale como un PDF con tu nombre arriba
+            y una franja por categoría.
           </p>
-          <pre className="wa-preview-text">{text}</pre>
           <div className="form-actions">
-            <button onClick={() => onUse(text)} disabled={total === 0}>Poner en el mensaje</button>
+            <button className="link-button" onClick={() => onUse(text)} disabled={total === 0}>Mandar como texto</button>
+            <button className="secondary" onClick={() => void viewPdf()} disabled={total === 0 || busy !== null}>
+              {busy === "ver" ? "Armando…" : "Ver PDF"}
+            </button>
+            {canSendPdf && (
+              <button onClick={() => void sendPdf()} disabled={total === 0 || busy !== null}>
+                {busy === "mandar" ? "Mandando…" : "Mandar PDF"}
+              </button>
+            )}
           </div>
         </>
       )}
