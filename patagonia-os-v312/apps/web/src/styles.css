@@ -1645,6 +1645,10 @@ button.ws-card-button:hover { border-color: #c3cad5; }
 .wa-compose { border-top: 1px solid var(--line); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
 .wa-compose textarea { width: 100%; resize: vertical; font: inherit; }
 .wa-compose .row-actions { justify-content: flex-end; }
+/* El botón flotante de Ayuda (abajo a la derecha) tapaba "Mandar": en pantallas anchas los botones le dejan lugar. */
+@media (min-width: 761px) {
+  body:has(.help-chat-fab) .wa-compose .row-actions { padding-right: 130px; }
+}
 .wa-closed { margin: 10px 14px; }
 .wa-pricelist { margin: 10px 14px 0; display: flex; flex-direction: column; gap: 8px; }
 .wa-cats { display: flex; flex-wrap: wrap; gap: 6px 14px; }
