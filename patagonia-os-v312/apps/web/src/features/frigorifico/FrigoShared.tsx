@@ -1,4 +1,4 @@
-import { formatKg, stockByCamara, type FrigoCamara, type FrigoDt, type FrigoMedia, type FrigoSalida } from "./frigo-logic";
+import { formatKg, stockByCamara, type FrigoByproduct, type FrigoCamara, type FrigoDt, type FrigoMedia, type FrigoSalida } from "./frigo-logic";
 
 // Lo que comparten las pestañas del Frigorífico.
 
@@ -7,6 +7,8 @@ export interface FrigoData {
   dts: FrigoDt[];
   medias: FrigoMedia[];
   salidas: FrigoSalida[];
+  /** Subproductos de cada tropa (migración 233). */
+  byproducts: FrigoByproduct[];
 }
 
 /** Los errores de Supabase no son Error: traen el texto en .message. */

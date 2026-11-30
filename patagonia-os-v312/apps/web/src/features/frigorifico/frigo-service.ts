@@ -1,6 +1,6 @@
 import { supabase } from "../../lib/supabase";
 import { fetchProductNames } from "../products/product-names";
-import type { FrigoCamara, FrigoDt, FrigoMedia, FrigoSalida, SalidaKind } from "./frigo-logic";
+import { NO_ECONOMICS, type ByproductKind, type FrigoByproduct, type FrigoCamara, type FrigoDt, type FrigoMedia, type FrigoSalida, type PriceBasis, type SalidaKind, type ServiceBasis } from "./frigo-logic";
 import { toError } from "../../lib/supabase-error";
 
 // Frigorífico (migración 169): las tablas se leen directo (RLS por empresa y
@@ -32,15 +32,114 @@ export async function listCamaras(): Promise<FrigoCamara[]> {
   return rows;
 }
 
+const DT_COLUMNS = "id,branch_id,dt_number,dt_date,producer,renspa,origin,category,heads,tropa,slaughter_date,status,notes";
+// Migración 233: costo de la hacienda y faena a terceros.
+const DT_ECONOMICS_COLUMNS = "owner_customer_id,live_kg,price_basis,price,commission_pct,freight,other_costs,service_basis,service_price,service_charge_id";
+
+/** La base todavía sin una migración: columna o tabla que no existe. */
+function isMissing(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code;
+  const msg = String((err as { message?: string } | null)?.message ?? "");
+  return code === "42703" || code === "42P01" || code === "PGRST205" || code === "PGRST204" || /does not exist|could not find/i.test(msg);
+}
+
+type DtRow = {
+  id: string; branch_id: string; dt_number: string; dt_date: string; producer: string; renspa: string | null; origin: string | null;
+  category: string; heads: number; tropa: number | null; slaughter_date: string | null; status: FrigoDt["status"]; notes: string | null;
+  owner_customer_id?: string | null; live_kg?: number | string | null; price_basis?: PriceBasis | null; price?: number | string | null;
+  commission_pct?: number | string | null; freight?: number | string | null; other_costs?: number | string | null;
+  service_basis?: ServiceBasis | null; service_price?: number | string | null; service_charge_id?: string | null;
+};
+
+const numOrNull = (v: number | string | null | undefined) => (v === null || v === undefined ? null : Number(v));
+
 export async function listDts(): Promise<FrigoDt[]> {
-  const rows = await allRows<{
-    id: string; branch_id: string; dt_number: string; dt_date: string; producer: string; renspa: string | null; origin: string | null;
-    category: string; heads: number; tropa: number | null; slaughter_date: string | null; status: FrigoDt["status"]; notes: string | null;
-  }>("frigo_dts", "id,branch_id,dt_number,dt_date,producer,renspa,origin,category,heads,tropa,slaughter_date,status,notes", "created_at");
+  let rows: DtRow[];
+  try {
+    rows = await allRows<DtRow>("frigo_dts", `${DT_COLUMNS},${DT_ECONOMICS_COLUMNS}`, "created_at");
+  } catch (err) {
+    if (!isMissing(err)) throw err;
+    rows = await allRows<DtRow>("frigo_dts", DT_COLUMNS, "created_at");
+  }
   return rows.map((r) => ({
+    ...NO_ECONOMICS,
     id: r.id, branchId: r.branch_id, dtNumber: r.dt_number, dtDate: r.dt_date, producer: r.producer, renspa: r.renspa, origin: r.origin,
-    category: r.category, heads: r.heads, tropa: r.tropa, slaughterDate: r.slaughter_date, status: r.status, notes: r.notes
+    category: r.category, heads: r.heads, tropa: r.tropa, slaughterDate: r.slaughter_date, status: r.status, notes: r.notes,
+    ...(r.commission_pct !== undefined && {
+      ownerCustomerId: r.owner_customer_id ?? null,
+      liveKg: numOrNull(r.live_kg),
+      priceBasis: r.price_basis ?? null,
+      price: numOrNull(r.price),
+      commissionPct: Number(r.commission_pct ?? 0),
+      freight: Number(r.freight ?? 0),
+      otherCosts: Number(r.other_costs ?? 0),
+      serviceBasis: r.service_basis ?? null,
+      servicePrice: numOrNull(r.service_price),
+      serviceChargeId: r.service_charge_id ?? null
+    })
   }));
+}
+
+/** Subproductos (migración 233). Sin la migración, ninguno. */
+export async function listByproducts(): Promise<FrigoByproduct[]> {
+  let rows: Array<{
+    id: string; dt_id: string; kind: ByproductKind; description: string | null; quantity: number | string; unit: "kg" | "u";
+    amount: number | string; customer_id: string | null; sale_date: string; notes: string | null; voided_at: string | null;
+    customers: { name: string } | null;
+  }>;
+  try {
+    rows = await allRows("frigo_byproducts", "id,dt_id,kind,description,quantity,unit,amount,customer_id,sale_date,notes,voided_at,customers(name)", "created_at");
+  } catch (err) {
+    if (isMissing(err)) return [];
+    throw err;
+  }
+  return rows.map((r) => ({
+    id: r.id, dtId: r.dt_id, kind: r.kind, description: r.description, quantity: Number(r.quantity), unit: r.unit, amount: Number(r.amount),
+    customerId: r.customer_id, customerName: r.customers?.name ?? null, saleDate: r.sale_date, notes: r.notes, voidedAt: r.voided_at
+  }));
+}
+
+export async function saveDtCosts(input: {
+  dtId: string; liveKg: number | null; priceBasis: PriceBasis | null; price: number | null; commissionPct: number; freight: number; otherCosts: number;
+}) {
+  const { error } = await requireClient().rpc("frigo_save_dt_costs", {
+    p_dt_id: input.dtId, p_live_kg: input.liveKg, p_price_basis: input.priceBasis, p_price: input.price,
+    p_commission_pct: input.commissionPct, p_freight: input.freight, p_other_costs: input.otherCosts
+  });
+  if (error) throw toError(error);
+}
+
+export async function setDtOwner(input: { dtId: string; ownerCustomerId: string | null; serviceBasis: ServiceBasis | null; servicePrice: number | null }) {
+  const { error } = await requireClient().rpc("frigo_set_dt_owner", {
+    p_dt_id: input.dtId, p_owner_customer_id: input.ownerCustomerId, p_service_basis: input.serviceBasis, p_service_price: input.servicePrice
+  });
+  if (error) throw toError(error);
+}
+
+export async function chargeService(dtId: string) {
+  const { data, error } = await requireClient().rpc("frigo_charge_service", { p_dt_id: dtId });
+  if (error) throw toError(error);
+  return data as { charge_id: string; amount: number };
+}
+
+export async function voidService(dtId: string) {
+  const { error } = await requireClient().rpc("frigo_void_service", { p_dt_id: dtId });
+  if (error) throw toError(error);
+}
+
+export async function addByproduct(input: {
+  dtId: string; kind: ByproductKind; description: string; quantity: number; unit: "kg" | "u"; amount: number; customerId: string | null; date: string;
+}) {
+  const { error } = await requireClient().rpc("frigo_add_byproduct", {
+    p_dt_id: input.dtId, p_kind: input.kind, p_description: input.description, p_quantity: input.quantity, p_unit: input.unit,
+    p_amount: input.amount, p_customer_id: input.customerId, p_sale_date: input.date, p_notes: null
+  });
+  if (error) throw toError(error);
+}
+
+export async function voidByproduct(id: string, reason: string) {
+  const { error } = await requireClient().rpc("frigo_void_byproduct", { p_id: id, p_reason: reason });
+  if (error) throw toError(error);
 }
 
 export async function listMedias(): Promise<FrigoMedia[]> {
@@ -91,11 +190,12 @@ export async function saveCamara(input: { id: string | null; number: number; nam
 export async function createDt(input: {
   branchId: string; dtNumber: string; dtDate: string; producer: string; renspa: string; origin: string; category: string; heads: number; notes: string;
 }) {
-  const { error } = await requireClient().rpc("frigo_create_dt", {
+  const { data, error } = await requireClient().rpc("frigo_create_dt", {
     p_branch_id: input.branchId, p_dt_number: input.dtNumber, p_dt_date: input.dtDate, p_producer: input.producer, p_renspa: input.renspa,
     p_origin: input.origin, p_category: input.category, p_heads: input.heads, p_notes: input.notes
   });
   if (error) throw toError(error);
+  return data as string;
 }
 
 export async function deleteDt(dtId: string) {

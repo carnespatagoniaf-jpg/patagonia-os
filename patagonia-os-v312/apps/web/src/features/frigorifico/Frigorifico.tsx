@@ -6,14 +6,15 @@ import { FrigoFaena } from "./FrigoFaena";
 import { FrigoSalidas } from "./FrigoSalidas";
 import { CamaraCards, errorText, type FrigoData } from "./FrigoShared";
 import { formatKg, inStock, sumKg } from "./frigo-logic";
-import { listCamaras, listDts, listMedias, listSalidas } from "./frigo-service";
+import { listByproducts, listCamaras, listDts, listMedias, listSalidas } from "./frigo-service";
+import { FrigoTropas } from "./FrigoTropas";
 
 // Frigorífico (migración 169, a pedido: solo la ve la empresa con
 // 'frigorifico' en companies.features). Ciclo: DT de carga → faena (tropa,
 // garrón y kilo de cada media, con etiqueta) → cámara → salida a un cliente
 // (cuenta corriente en Clientes) o a una carnicería propia (ciclo 2).
 
-export type FrigoTab = "resumen" | "dt" | "faena" | "camaras" | "salidas" | "traza";
+export type FrigoTab = "resumen" | "dt" | "faena" | "camaras" | "salidas" | "tropas" | "traza";
 
 const TABS: { id: FrigoTab; label: string }[] = [
   { id: "resumen", label: "Resumen" },
@@ -21,12 +22,14 @@ const TABS: { id: FrigoTab; label: string }[] = [
   { id: "faena", label: "Faena y etiquetas" },
   { id: "camaras", label: "Cámaras" },
   { id: "salidas", label: "Salidas" },
+  // Migración 233: costo de la hacienda, rendimiento, ganancia, subproductos y faena a terceros.
+  { id: "tropas", label: "Tropas y ganancia" },
   { id: "traza", label: "Trazabilidad" }
 ];
 
 export function Frigorifico() {
   const [tab, setTab] = useState<FrigoTab>("resumen");
-  const [data, setData] = useState<FrigoData>({ camaras: [], dts: [], medias: [], salidas: [] });
+  const [data, setData] = useState<FrigoData>({ camaras: [], dts: [], medias: [], salidas: [], byproducts: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [faenaDtId, setFaenaDtId] = useState<string | null>(null);
@@ -37,8 +40,8 @@ export function Frigorifico() {
       return;
     }
     try {
-      const [camaras, dts, medias, salidas] = await Promise.all([listCamaras(), listDts(), listMedias(), listSalidas()]);
-      setData({ camaras, dts, medias, salidas });
+      const [camaras, dts, medias, salidas, byproducts] = await Promise.all([listCamaras(), listDts(), listMedias(), listSalidas(), listByproducts()]);
+      setData({ camaras, dts, medias, salidas, byproducts });
       setError("");
     } catch (err) {
       setError(errorText(err, "No se pudieron cargar los datos del frigorífico."));
@@ -84,6 +87,7 @@ export function Frigorifico() {
           {tab === "faena" && <FrigoFaena data={data} dtId={faenaDtId} onSelectDt={setFaenaDtId} onChanged={reload} />}
           {tab === "camaras" && <FrigoCamaras data={data} onChanged={reload} />}
           {tab === "salidas" && <FrigoSalidas data={data} onChanged={reload} />}
+          {tab === "tropas" && <FrigoTropas data={data} onChanged={reload} />}
           {tab === "traza" && <FrigoTraza data={data} />}
         </>
       )}
