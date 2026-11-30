@@ -2,9 +2,9 @@
 --
 -- Reclamo de Carplat (30/11/2026): "en clientes no se baja". create_customer_charge_with_items descuenta los kilos
 -- (inventory_movements 'venta_cuenta_corriente') pero nunca tocó product_package_moves: las unidades solo bajaban
--- desde Mostrador (157/201/241).
+-- desde Mostrador (157/201/243).
 --
--- Misma regla que Mostrador desde la 241 (manda el producto): si el producto tiene "Contar unidades" prendido,
+-- Misma regla que Mostrador desde la 243 (manda el producto): si el producto tiene "Contar unidades" prendido,
 --   por kilo  → 1 por línea (en Clientes cada caja/etiqueta escaneada es una línea; las de kilo no se juntan)
 --   por unidad → la cantidad
 -- Se cuelga del movimiento de stock (ya trae local, producto y cantidad) en vez de tocar la función de la venta.

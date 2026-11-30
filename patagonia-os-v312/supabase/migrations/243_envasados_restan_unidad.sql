@@ -1,4 +1,4 @@
--- 241: con etiquetas de cajas, los envasados también restan unidad. Manda el producto, no el renglón.
+-- 243 (antes 241, renumerada por choque con 241_whatsapp_plan_full): con etiquetas de cajas, los envasados también restan unidad. Manda el producto, no el renglón.
 --
 -- Reclamo de Carplat (30/11/2026): "cuando vendo cajas y envasados no se descuentan las unidades, sí los kilos".
 -- En 201, con la pantalla 'etiquetas_caja', solo restaba el renglón escaneado como caja (scale_ticket 'CAJA-...'):
@@ -44,4 +44,4 @@ $$;
 
 revoke all on function public.pos_sale_items_packages() from public, anon, authenticated;
 
-insert into public.schema_migrations (version) values ('241_envasados_restan_unidad') on conflict do nothing;
+insert into public.schema_migrations (version) values ('243_envasados_restan_unidad') on conflict do nothing;
