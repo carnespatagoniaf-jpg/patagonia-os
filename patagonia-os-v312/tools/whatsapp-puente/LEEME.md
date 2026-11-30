@@ -24,7 +24,7 @@ el puente espera 1 minuto antes de reintentar, pero hay que apagar el que sobra.
 
 ## En una PC
 
-1. Node 20 o más nuevo.
+1. Node 22 o más nuevo (la librería de Supabase lo necesita para conectarse).
 2. Copiar `.env.example` a `.env` y completar `SUPABASE_SERVICE_ROLE_KEY` (Supabase → Project Settings → API keys →
    `service_role`). **Esa clave abre toda la base: no se comparte ni se sube a GitHub** (`.env` está en `.gitignore`).
 3. Doble clic en `PRENDER-WHATSAPP.bat` (instala lo que falte la primera vez y, si se cae, vuelve a arrancar solo).

@@ -10,7 +10,7 @@
     "typecheck": "tsc -p ."
   },
   "engines": {
-    "node": ">=20.12"
+    "node": ">=22"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
