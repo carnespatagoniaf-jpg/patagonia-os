@@ -1,4 +1,4 @@
--- Vuelve atrás la 241: repone la regla de la 201 (con 'etiquetas_caja' solo restan las cajas escaneadas).
+-- Vuelve atrás la 243: repone la regla de la 201 (con 'etiquetas_caja' solo restan las cajas escaneadas).
 
 create or replace function public.pos_sale_items_packages()
 returns trigger
@@ -39,4 +39,4 @@ begin
 end;
 $$;
 
-delete from public.schema_migrations where version = '241_envasados_restan_unidad';
+delete from public.schema_migrations where version = '243_envasados_restan_unidad';
