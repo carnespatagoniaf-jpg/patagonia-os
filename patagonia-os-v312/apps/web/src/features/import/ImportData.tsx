@@ -154,7 +154,7 @@ export function ImportData() {
           if (p.vat_rate === null) continue;
           byRate.set(p.vat_rate, [...(byRate.get(p.vat_rate) ?? []), p.code]);
         }
-        for (const [rate, codes] of byRate) await setProductsVatRate({ codes, rate, branchId });
+        for (const [rate, codes] of byRate) await setProductsVatRate({ codes, rate, branchId: perBranchProducts ? branchId : null });
       } else if (kind === "suppliers") {
         counts = await importSuppliers(payloads as never);
       } else {
