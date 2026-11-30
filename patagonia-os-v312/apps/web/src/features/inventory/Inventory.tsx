@@ -606,7 +606,7 @@ export function Inventory() {
         const variantListPrices = listPriceChanges(newDraft);
         for (const v of items) {
           const made = await createProduct({ branchId, code: v.code, name: v.name, unit: newDraft.unit, cost, priceRetail, minStock, categoryId: newDraft.categoryId || undefined });
-          if (newVatRate !== null) await setProductsVatRate({ codes: [v.code], rate: newVatRate, branchId });
+          if (newVatRate !== null) await setProductsVatRate({ codes: [v.code], rate: newVatRate, branchId: profile?.features?.includes("productos_por_local") ? branchId : null });
           if (variantListPrices.length > 0) await saveListPrices(variantListPrices.map((c) => ({ ...c, productId: made.id })));
           if (v.stock) await adjustProductStock({ branchId, productId: made.id, countedQuantity: v.stock, reason: "Stock inicial al crear el producto" });
         }
@@ -629,7 +629,7 @@ export function Inventory() {
         categoryId: newDraft.categoryId || undefined
       });
       const newVat = vatFromSelect(newDraft.vatRate);
-      if (newVat !== null) await setProductsVatRate({ codes: [newDraft.code.trim()], rate: newVat, branchId });
+      if (newVat !== null) await setProductsVatRate({ codes: [newDraft.code.trim()], rate: newVat, branchId: profile?.features?.includes("productos_por_local") ? branchId : null });
       const newListPrices = listPriceChanges(newDraft);
       if (newListPrices.length > 0) await saveListPrices(newListPrices.map((c) => ({ ...c, productId: created.id })));
       if (initialStock > 0) await adjustProductStock({ branchId, productId: created.id, countedQuantity: initialStock, reason: "Stock inicial al crear el producto" });
