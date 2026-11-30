@@ -14,22 +14,32 @@ import { WhatsAppConnection } from "./WhatsAppConnection";
 import { WhatsAppContacts } from "./WhatsAppContacts";
 
 // WhatsApp en la caja (migración 217, pantalla a pedido 'whatsapp'): los mensajes que le mandan al WhatsApp del local,
-// contestarlos y mandar la lista de precios. Sin Realtime (la app no lo usa): se consulta cada pocos segundos mientras la
+// contestarlos y mandar la lista de precios. Sin Realtime (la app no lo usa): se consulta cada 2 segundos mientras la
 // pantalla está abierta y a la vista.
 
-const CHATS_EVERY_MS = 6000;
-const MESSAGES_EVERY_MS = 4000;
+// Cada 2 s (antes 6 y 4): el dueño pidió que los mensajes aparezcan más rápido (30/11/2026).
+const CHATS_EVERY_MS = 2000;
+const MESSAGES_EVERY_MS = 2000;
 const NAME_KEY = "patagonia-whatsapp-lista-nombre";
 const errorText = (err: unknown, fallback: string) => (err instanceof Error ? err.message : (err as { message?: string })?.message ?? fallback);
 const chatTitle = (c: WaChat) => c.contactName || formatPhone(c.waId);
 
-/** Corre `fn` cada `ms` mientras la pestaña está a la vista, y enseguida al volver a ella. */
-function useVisiblePolling(fn: () => void, ms: number, enabled = true) {
+/** Corre `fn` cada `ms` mientras la pestaña está a la vista, y enseguida al volver a ella. Si la consulta anterior
+ *  todavía no volvió (internet lenta), se saltea esa vuelta para no apilar consultas. */
+function useVisiblePolling(fn: () => Promise<unknown> | void, ms: number, enabled = true) {
   const ref = useRef(fn);
   ref.current = fn;
   useEffect(() => {
     if (!enabled) return;
-    const tick = () => document.visibilityState === "visible" && ref.current();
+    let busy = false;
+    const tick = () => {
+      if (busy || document.visibilityState !== "visible") return;
+      const result = ref.current();
+      if (result instanceof Promise) {
+        busy = true;
+        void result.finally(() => (busy = false));
+      }
+    };
     const id = window.setInterval(tick, ms);
     document.addEventListener("visibilitychange", tick);
     return () => {
@@ -75,8 +85,8 @@ export function WhatsApp() {
   useEffect(() => {
     void reloadChats();
   }, [reloadChats]);
-  useVisiblePolling(() => void reloadChats(), CHATS_EVERY_MS);
-  useVisiblePolling(() => selectedId && void reloadMessages(selectedId), MESSAGES_EVERY_MS, Boolean(selectedId));
+  useVisiblePolling(() => reloadChats(), CHATS_EVERY_MS);
+  useVisiblePolling(() => (selectedId ? reloadMessages(selectedId) : undefined), MESSAGES_EVERY_MS, Boolean(selectedId));
 
   const selected = chats.find((c) => c.id === selectedId) ?? null;
 
