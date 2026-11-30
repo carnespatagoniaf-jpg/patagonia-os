@@ -110,15 +110,58 @@ async function fromMeta(req: Request): Promise<Response> {
   return new Response("ok");
 }
 
+/** PDF de hasta 5 MB (la lista de precios, migración 240). Solo con la conexión por QR: lo manda el puente. */
+const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
+
+async function sendDocument(authHeader: string, body: { chat_id?: string; file_base64?: string; file_name?: string }): Promise<Response> {
+  const fileName = String(body.file_name ?? "archivo.pdf").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 120) || "archivo.pdf";
+  if (!fileName.toLowerCase().endsWith(".pdf")) return json({ error: "Solo se pueden mandar PDF" }, 400);
+  let bytes: Uint8Array;
+  try {
+    const bin = atob(String(body.file_base64 ?? ""));
+    bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  } catch {
+    return json({ error: "Archivo inválido" }, 400);
+  }
+  if (bytes.byteLength < 5 || new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-") return json({ error: "Archivo inválido" }, 400);
+  if (bytes.byteLength > MAX_DOCUMENT_BYTES) return json({ error: "El PDF es muy grande (máximo 5 MB)." }, 400);
+
+  const caller = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } });
+  const { data: prep, error: prepErr } = await caller.rpc("whatsapp_prepare_send", { p_chat_id: body.chat_id });
+  if (prepErr || !prep) return json({ error: prepErr?.message ?? "No se pudo preparar el envío" }, 403);
+  if (prep.provider !== "web") return json({ error: "Los archivos por ahora salen solo con el WhatsApp conectado por QR." }, 400);
+
+  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
+  const path = `${prep.company_id}/${prep.chat_id}/out-${crypto.randomUUID()}.pdf`;
+  const { error: upErr } = await admin.storage.from("whatsapp-media").upload(path, bytes, { contentType: "application/pdf", upsert: false });
+  if (upErr) return json({ error: "No se pudo guardar el PDF. Probá de nuevo." }, 500);
+  const { data: messageId, error } = await admin.rpc("whatsapp_queue_media", {
+    p_chat_id: prep.chat_id,
+    p_user_id: prep.user_id,
+    p_kind: "document",
+    p_path: path,
+    p_mime: "application/pdf",
+    p_body: fileName,
+    p_preview: fileName.replace(/\.pdf$/i, " (PDF)")
+  });
+  if (error) {
+    await admin.storage.from("whatsapp-media").remove([path]);
+    return json({ error: "No se pudo mandar. Probá de nuevo." }, 500);
+  }
+  return json({ ok: true, queued: true, message_id: messageId });
+}
+
 async function sendFromApp(req: Request): Promise<Response> {
   const authHeader = req.headers.get("Authorization");
   if (!authHeader) return json({ error: "Falta iniciar sesión" }, 401);
-  let body: { action?: string; chat_id?: string; text?: string };
+  let body: { action?: string; chat_id?: string; text?: string; file_base64?: string; file_name?: string };
   try {
     body = await req.json();
   } catch {
     return json({ error: "Pedido inválido" }, 400);
   }
+  if (body.action === "send_document") return sendDocument(authHeader, body);
   if (body.action !== "send") return json({ error: "Acción inválida" }, 400);
   const text = String(body.text ?? "").trim();
   if (!text) return json({ error: "Escribí un mensaje" }, 400);

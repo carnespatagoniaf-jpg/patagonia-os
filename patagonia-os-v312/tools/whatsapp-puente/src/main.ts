@@ -237,12 +237,22 @@ async function syncSessions() {
 }
 
 /** Manda lo que la caja dejó en cola. */
+/** Qué se manda: texto, o el archivo del bucket (la lista de precios en PDF, migración 240). */
+async function queuedContent(m: { body: string | null; kind: string; media_path: string | null; media_mime: string | null }) {
+  if (!m.media_path) return { text: m.body ?? "" };
+  const { data, error } = await db.storage.from("whatsapp-media").download(m.media_path);
+  if (error || !data) throw new Error(`no se pudo leer el archivo: ${error?.message ?? "vacío"}`);
+  const buffer = Buffer.from(await data.arrayBuffer());
+  if (m.kind === "image") return { image: buffer, caption: m.body ?? undefined, mimetype: m.media_mime ?? "image/jpeg" };
+  return { document: buffer, mimetype: m.media_mime ?? "application/pdf", fileName: m.body ?? "archivo.pdf" };
+}
+
 async function sendQueued() {
   const open = [...sessions.values()].filter((s) => s.connected);
   if (!open.length) return;
   const { data, error } = await db
     .from("whatsapp_messages")
-    .select("id,body,chat_id,whatsapp_chats!inner(wa_id,wa_jid,number_id)")
+    .select("id,body,kind,media_path,media_mime,chat_id,whatsapp_chats!inner(wa_id,wa_jid,number_id)")
     .eq("status", "queued")
     .in("whatsapp_chats.number_id", open.map((s) => s.numberId))
     .order("created_at")
@@ -258,7 +268,7 @@ async function sendQueued() {
     const { data: claimed } = await db.from("whatsapp_messages").update({ wa_message_id: id }).eq("id", m.id).eq("status", "queued").select("id");
     if (!claimed?.length) continue;
     try {
-      await session.sock.sendMessage(sendJid(chat.wa_jid, chat.wa_id), { text: m.body ?? "" }, { messageId: id });
+      await session.sock.sendMessage(sendJid(chat.wa_jid, chat.wa_id), await queuedContent(m), { messageId: id });
       await db.from("whatsapp_messages").update({ status: "sent" }).eq("id", m.id).eq("status", "queued");
       log("Mandado a", chat.wa_id);
     } catch (e) {
