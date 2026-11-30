@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { UserProfile } from "../features/auth/AuthProvider";
-import { canAccessPage } from "../features/auth/permissions";
-import { navGroups, repartoNavGroups, visibleItem } from "./nav";
+import { canAccessPage, companySystem, firstAccessiblePage } from "../features/auth/permissions";
+import { frigoNavGroups, navGroups, repartoNavGroups, visibleItem } from "./nav";
 
 const profile = (role: UserProfile["role"], plan: UserProfile["plan"] = "full", features: string[] = []): UserProfile =>
   ({ id: "u", company_id: "c", branch_id: "b", full_name: "X", role, active: true, plan, features }) as UserProfile;
@@ -85,5 +85,41 @@ describe("Sistema de Reparto (migración 217): menú propio y corto", () => {
   it("una carnicería sin 'reparto' no cambia", () => {
     assert.ok(!canAccessPage(profile("admin"), "route"));
     assert.ok(canAccessPage(profile("admin"), "sale"));
+  });
+});
+
+describe("Sistema Frigorífico (migración 232): menú propio", () => {
+  const frigoLabels = (p: UserProfile) =>
+    frigoNavGroups.flatMap((g) => g.items.map((i) => visibleItem(i, (page) => canAccessPage(p, page)))).filter((i) => i !== null).map((i) => i!.label);
+
+  it("el dueño ve Frigorífico, ventas, mercadería, plata y equipo (Envasado solo con plan Planta)", () => {
+    const owner = profile("owner", "estandar", ["sistema_frigorifico", "frigorifico"]);
+    assert.deepEqual(frigoLabels(owner), ["Frigorífico", "Clientes", "Reporte de ventas", "Facturas y REC", "Productos y stock", "Compras", "Caja", "Deudas", "Reportes", "Empleados", "Usuarios"]);
+    assert.ok(frigoLabels(profile("owner", "planta", ["sistema_frigorifico", "frigorifico"])).includes("Envasado"));
+  });
+
+  it("entra directo a Frigorífico y no ve Mostrador, Despiece, balanzas ni venta en ruta", () => {
+    const admin = profile("admin", "full", ["sistema_frigorifico", "frigorifico"]);
+    assert.equal(firstAccessiblePage(admin), "frigorifico");
+    for (const page of ["dashboard", "sale", "carcass", "scales", "recipes", "route", "route_trucks", "freezer", "transfers", "branches", "orders"] as const) {
+      assert.equal(canAccessPage(admin, page), false, page);
+    }
+  });
+
+  it("trae incluidas la pantalla Frigorífico, el reporte de ventas y los gastos", () => {
+    const admin = profile("admin", "estandar", ["sistema_frigorifico"]);
+    for (const page of ["frigorifico", "sales_report", "expenses", "customers", "invoicing"] as const) assert.equal(canAccessPage(admin, page), true, page);
+  });
+
+  it("una carnicería con la pantalla Frigorífico (sin el sistema) no cambia", () => {
+    const admin = profile("admin", "full", ["frigorifico"]);
+    assert.equal(companySystem(admin), "comercial");
+    assert.ok(canAccessPage(admin, "sale"));
+    assert.ok(canAccessPage(admin, "frigorifico"));
+    assert.equal(firstAccessiblePage(admin), "dashboard");
+  });
+
+  it("si tuviera las dos marcas, gana Frigorífico", () => {
+    assert.equal(companySystem(profile("admin", "full", ["reparto", "sistema_frigorifico"])), "frigorifico");
   });
 });
