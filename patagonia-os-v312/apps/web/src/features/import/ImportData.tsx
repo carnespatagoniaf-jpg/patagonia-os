@@ -32,8 +32,10 @@ const STATUS_LABELS: Record<RowStatus, string> = { new: "Nuevo", update: "Actual
 const PREVIEW_LIMIT = 300;
 
 export function ImportData() {
-  const { branchId } = useActiveBranch();
+  const { branchId, activeBranch } = useActiveBranch();
   const { profile } = useAuth();
+  /** Productos propios de cada local (migración 244): lo importado queda solo para el local activo. */
+  const perBranchProducts = Boolean(profile?.features?.includes("productos_por_local"));
   const [kind, setKind] = useState<ImportKind>("products");
   const [table, setTable] = useState<Table | null>(null);
   const [fileName, setFileName] = useState("");
@@ -152,7 +154,7 @@ export function ImportData() {
           if (p.vat_rate === null) continue;
           byRate.set(p.vat_rate, [...(byRate.get(p.vat_rate) ?? []), p.code]);
         }
-        for (const [rate, codes] of byRate) await setProductsVatRate({ codes, rate });
+        for (const [rate, codes] of byRate) await setProductsVatRate({ codes, rate, branchId });
       } else if (kind === "suppliers") {
         counts = await importSuppliers(payloads as never);
       } else {
@@ -245,6 +247,11 @@ export function ImportData() {
             </p>
           ) : (
             <>
+              {kind === "products" && perBranchProducts && (
+                <p className="muted" style={{ margin: "6px 0", fontSize: 13 }}>
+                  Los productos nuevos quedan solo para <strong>{activeBranch?.name ?? "este local"}</strong>. Los otros locales tienen su propia lista, aunque usen los mismos códigos.
+                </p>
+              )}
               {kind === "products" && (
                 <label className="price-tools-check" style={{ margin: "6px 0" }}>
                   <input type="checkbox" checked={updateExisting} onChange={(e) => setUpdateExisting(e.target.checked)} />

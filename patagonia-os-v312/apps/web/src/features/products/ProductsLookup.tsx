@@ -80,10 +80,10 @@ export function ProductsLookup() {
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     setLoading(true);
-    listProductPrices()
+    listProductPrices(branchId)
       .then(setProducts)
       .finally(() => setLoading(false));
-  }, []);
+  }, [branchId]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;

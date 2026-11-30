@@ -1,5 +1,6 @@
 import { parseAuraPlu } from "../../../inventory/kretz/aura-plu";
-import { auraMaySetBranchConfig, planAuraSync, summarizeAuraPlan, type AuraSyncItem } from "../../../inventory/kretz/aura-sync";
+import { AURA_BARCODE_CONFIG_22, auraMaySetBranchConfig, planAuraSync, summarizeAuraPlan, type AuraSyncItem } from "../../../inventory/kretz/aura-sync";
+import { AURA_PREFIX_22_BRANCHES } from "../weight-barcode";
 import { getStoredModelId, saveModelId } from "../../../inventory/kretz/models";
 import { isNetPort } from "../../../inventory/kretz/net-port";
 import { KRETZ_PLU5_WEIGHT_CONFIG } from "../../../sale/scan-resolve";
@@ -70,6 +71,9 @@ export const KRETZ_IO: KretzIO = {
  * formato 1 (2-5-5). Es lo que imprimía la NX2 de Lauda antes de recibir el 2-3-7 (2100037017403 = PLU 37, 1,740 kg).
  */
 export const REPORT_NET_BARCODE_CONFIG = "2112001";
+
+/** Código más alto que entra en esa etiqueta (5 cifras del 2-5-5). */
+export const REPORT_NET_LABEL_MAX_CODE = 99999;
 
 /**
  * 1070 para la Report por USB/Bluetooth con etiqueta por peso (ctx.weightBarcode): inicio pesable "21" + peso (1) +
@@ -220,7 +224,7 @@ export class KretzSession implements ScaleSession {
     if (!st || !prepared.canWrite || prepared.blocker) throw new Error("primero hay que leer la balanza");
     if (st.kind === "aura") {
       const plan = opts.allowReplace ? planAuraSync(st.records, st.products, { replaceConflicts: true }) : st.plan;
-      const r = await this.io.runAuraSync(plan, (t) => onProgress("sincronizar", "Mandando tus productos a la balanza…", ...progressNumbers(t)), () => false, true);
+      const r = await this.io.runAuraSync(plan, (t) => onProgress("sincronizar", "Mandando tus productos a la balanza…", ...progressNumbers(t)), () => false, true, this.ctx.branchId && AURA_PREFIX_22_BRANCHES.has(this.ctx.branchId) ? AURA_BARCODE_CONFIG_22 : undefined);
       if (r.verdict !== "ok") {
         const at = r.stoppedAt;
         const product = at ? st.products.find((p) => Number(p.code) === at.plu) : undefined;
@@ -287,8 +291,9 @@ export class KretzSession implements ScaleSession {
     onProgress("sincronizar", "Configurando el código de barras de las etiquetas…");
     try {
       // Por red (Report NX/NX2): el formato que traía la balanza (21 + producto de 5 + peso). Con el 2-3-7 la NX2 de
-      // Lauda dejó de imprimir el código de barras (real 18/11). Por USB/Bluetooth (Report LT) sigue el 2-3-7.
-      const net = this.diagnostic.red === true;
+      // Lauda dejó de imprimir el código de barras (real 18/11). Por USB/Bluetooth (Report LT) sigue el 2-3-7, salvo las
+      // empresas que imprimen igual que por red (REPORT_PLU5_WEIGHT_COMPANIES, Oliem).
+      const net = this.plu5();
       const pesos = !net && !this.ctx.weightBarcode && this.ctx.pesosBarcode === true;
       const r = await this.io.configureReportBarcode(net ? REPORT_NET_BARCODE_CONFIG : this.ctx.weightBarcode ? REPORT_WEIGHT_BARCODE_CONFIG : pesos ? REPORT_PESOS_BARCODE_CONFIG : undefined);
       if (r === "ok") {
@@ -301,17 +306,27 @@ export class KretzSession implements ScaleSession {
     }
   }
 
+  /** Etiqueta "21" + producto de 5 + peso: la Report por red, o una por USB de una empresa que imprime igual (Oliem). */
+  private plu5(): boolean {
+    return this.diagnostic.red === true || this.ctx.plu5Barcode === true;
+  }
+
   /** Revisión previa con los límites del modelo (capabilities.ts). Un modelo sin límites conocidos no manda nada. */
   private preflight(): PreflightResult {
     const limits = MODEL_LIMITS[this.model];
     if (!limits) return { ready: [], problems: [], warnings: [] };
+    // Por red (Report NX/NX2) la etiqueta lleva el código de 5 cifras (REPORT_NET_BARCODE_CONFIG, 2-5-5) y Mostrador
+    // lo lee así (KRETZ_PLU5_WEIGHT_CONFIG): el límite de 3 cifras del 2-3-7 no corre. REAL Oliem 25/11/2026: con ese
+    // límite, sus 24 productos por kilo con código 6000-6xxx (asado, vacío…) nunca se mandaban, y los que estaban
+    // cargados a mano en la balanza salían con código 0 y otro precio.
+    if (this.model === "kretz-report-lt" && this.plu5()) return preflightProducts(this.ctx.products, { ...limits, labelMaxCode: REPORT_NET_LABEL_MAX_CODE });
     return preflightProducts(this.ctx.products, limits);
   }
 
   private barcodeKey(): string {
     const id = this.identity();
     // Por red se marca aparte: así una NX que ya recibió el 2-3-7 vuelve a recibir su formato.
-    return `${this.ctx.scaleKey ?? ""}|${String(id.letter ?? "")}${String(id.equipment ?? "")}${this.diagnostic.red === true ? `|${REPORT_NET_BARCODE_CONFIG}` : this.ctx.weightBarcode ? `|${REPORT_WEIGHT_BARCODE_CONFIG}` : this.ctx.pesosBarcode ? `|${REPORT_PESOS_BARCODE_CONFIG}` : ""}`;
+    return `${this.ctx.scaleKey ?? ""}|${String(id.letter ?? "")}${String(id.equipment ?? "")}${this.plu5() ? `|${REPORT_NET_BARCODE_CONFIG}` : this.ctx.weightBarcode ? `|${REPORT_WEIGHT_BARCODE_CONFIG}` : this.ctx.pesosBarcode ? `|${REPORT_PESOS_BARCODE_CONFIG}` : ""}`;
   }
 
   async close(): Promise<void> {

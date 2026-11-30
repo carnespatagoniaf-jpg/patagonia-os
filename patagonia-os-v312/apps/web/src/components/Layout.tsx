@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { LogOut, Menu } from "lucide-react";
+import { LogOut, Menu, PlayCircle } from "lucide-react";
 import { navGroups, visibleItem, type VisibleItem } from "./nav";
+import { TUTORIALS_PLAYLIST, tutorialsFor, youtubeUrl } from "./tutorials";
 import { useAuth } from "../features/auth/AuthProvider";
 import { PLAN_LABELS, canAccessPage, planAllows, profilePlan, type Page } from "../features/auth/permissions";
 
@@ -19,6 +20,7 @@ import { HelpChat } from "../features/help/HelpChat";
 import { OrdersAlert } from "../features/orders/OrdersAlert";
 import { daySummary } from "../features/orders/orders-logic";
 import { useOrdersToday } from "../features/orders/useOrdersToday";
+import { useWhatsAppUnread } from "../features/whatsapp/useWhatsAppUnread";
 import { localDateIso } from "../features/shifts/format";
 
 export type { Page };
@@ -164,6 +166,31 @@ function ChangePasswordForm() {
   );
 }
 
+/** "Ver video" arriba de cada pantalla: abre en YouTube el tutorial de esa pantalla (y los otros, si hay más de uno). */
+function TutorialLinks({ page }: { page: Page }) {
+  const videos = tutorialsFor(page);
+  if (videos.length === 0) return null;
+  const [main, ...others] = videos;
+  return (
+    <div className="tutorial-links no-print">
+      <a className="tutorial-link" href={youtubeUrl(main)} target="_blank" rel="noopener noreferrer">
+        <PlayCircle size={16} /> Ver video: {main.title}
+      </a>
+      {others.length > 0 && (
+        <details className="tutorial-more">
+          <summary>Más videos</summary>
+          <div className="tutorial-more-list">
+            {others.map((v) => (
+              <a key={v.youtubeId} href={youtubeUrl(v)} target="_blank" rel="noopener noreferrer"><PlayCircle size={14} /> {v.title}</a>
+            ))}
+            <a href={TUTORIALS_PLAYLIST} target="_blank" rel="noopener noreferrer">Todos los videos</a>
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
 /** El rol en castellano (antes se veía "owner" o "cashier"). */
 const ROLE_LABELS: Record<string, string> = { owner: "Dueño", admin: "Administrador", manager: "Encargado", cashier: "Cajero/a", production: "Producción", readonly: "Solo lectura", accountant: "Contador" };
 function roleLabel(role: string | null | undefined): string {
@@ -178,6 +205,8 @@ export function Layout({ page, onPageChange, children }: Props) {
   const ordersEnabled = canAccessPage(profile, "orders");
   const ordersToday = useOrdersToday(branchId, ordersEnabled);
   const ordersOpenToday = ordersEnabled ? daySummary(ordersToday.today, localDateIso(ordersToday.now), ordersToday.now).open : 0;
+  // WhatsApp (migración 217): cuántos mensajes sin leer, en el menú.
+  const whatsappUnread = useWhatsAppUnread(canAccessPage(profile, "whatsapp"));
   // Solo desde la PC del dueño o de un administrador: no hace falta que cada caja y cada pestaña le pregunten a ARCA.
   useInvoiceRetry(Boolean(profile?.company_id) && (profile?.role === "owner" || profile?.role === "admin"));
   const allowed = (target: Page) => canAccessPage(profile, target) && (target !== "invoicing" || SHOW_INVOICING);
@@ -226,6 +255,9 @@ export function Layout({ page, onPageChange, children }: Props) {
                 >
                   <Icon size={19} />
                   {label}
+                  {target === "whatsapp" && whatsappUnread > 0 && (
+                    <span className="nav-count" aria-label={`${whatsappUnread} mensajes sin leer`}>{whatsappUnread}</span>
+                  )}
                   {target === "orders" && ordersOpenToday > 0 && (
                     <span className="nav-count" aria-label={`${ordersOpenToday} pedidos para hoy`}>{ordersOpenToday}</span>
                   )}
@@ -260,6 +292,7 @@ export function Layout({ page, onPageChange, children }: Props) {
             ))}
           </div>
         )}
+        <TutorialLinks page={page} />
         {children}
       </main>
       {import.meta.env.VITE_HELP_CHAT === "1" && planAllows(profile, "estandar") && <HelpChat />}

@@ -353,6 +353,18 @@ describe("[SIMULADO] Mi balanza con una Kretz Aura (mismo plan y envío que el p
     assert.deepEqual(saved, []);
   });
 
+  it("El Abastero 25/11: la Aura de esa sucursal recibe el formato con inicio 22 (2202205); las demás el de siempre", async () => {
+    const { io } = auraIO();
+    const sent: (string | undefined)[] = [];
+    const run = io.runAuraSync;
+    const spy = (async (...args: Parameters<KretzIO["runAuraSync"]>) => { sent.push(args[4]); return run(...args); }) as KretzIO["runAuraSync"];
+    const abastero = new KretzSession("kretz-aura", { ...ctx(products), branchId: "b92aa128-3062-43ea-91f0-97f99469a173" }, "datos", { ...io, runAuraSync: spy });
+    await abastero.sync(await abastero.prepare(noop), noop);
+    const other = new KretzSession("kretz-aura", ctx(products), "datos", { ...io, runAuraSync: spy });
+    await other.sync(await other.prepare(noop), noop);
+    assert.deepEqual(sent, ["2202205", undefined]);
+  });
+
   it("si no se puede leer el formato de la sucursal, la Aura no lo toca y la sincronización sigue", async () => {
     const { io } = auraIO();
     const saved: string[] = [];
@@ -505,6 +517,24 @@ describe("[SIMULADO] Mi balanza con una Kretz Report", () => {
     await s.sync(await s.prepare(noop), noop);
     assert.deepEqual(sent, ["2002001"]);
     assert.deepEqual(saved, [{ prefixLength: 1, pluLength: 6, weightLength: 5, weightDivisor: 1, totalLength: 13, payloadType: "amount" }]);
+  });
+
+  it("REAL Oliem 25/11: la Report por USB imprime igual que la de red (2112001), manda el ASADO 6000 y Mostrador lee 2-5-5", async () => {
+    localStorage.clear();
+    const asado = P("s", "6000", "ASADO", "kg", 22000);
+    const { io } = reportIO({});
+    const sent: (string | undefined)[] = [];
+    const saved: unknown[] = [];
+    io.configureReportBarcode = async (config?: string) => { sent.push(config); return "ok"; };
+    io.saveItemConfig = async (_b: string, config?: unknown) => { saved.push(config); };
+    const s = new KretzSession("kretz-report-lt", { ...ctx([asado]), scaleKey: "ol", plu5Barcode: true }, "datos", io);
+    const prep = await s.prepare(noop);
+    assert.deepEqual(prep.skipped, [], "el código de 4 cifras entra en la etiqueta de 5");
+    assert.equal(prep.writes, 1);
+    const out = await s.sync(prep, noop);
+    assert.equal(out.ok, true, out.message);
+    assert.deepEqual(sent, ["2112001"]);
+    assert.deepEqual(saved, [{ prefixLength: 2, pluLength: 5, weightLength: 5, weightDivisor: 1000, totalLength: 13, payloadType: "weight" }]);
   });
 
   it("código de barras SIEMPRE: con los productos ya iguales igual se configura, y va antes que los productos", async () => {
@@ -741,6 +771,29 @@ describe("[SIMULADO] Report: formato de etiqueta de la balanza (real Lauda 18/11
     const prep = await new KretzSession("kretz-report-lt", ctx([vacio]), "datos", x).prepare(noop);
     assert.equal(getReportLabelCode(), "01");
     assert.equal(prep.ready, 1);
+  });
+
+  // REAL Oliem 25/11/2026 (Report NX por red): ASADO 6000 y VACIO 6001 se salteaban por "más de 3 cifras", y en la
+  // balanza quedaban los cargados a mano (código 0 en la etiqueta, $2.000 y $4.500 en vez de $22.000 y $24.500).
+  const asado = { id: "s", code: "6000", name: "ASADO", unit: "kg" as const, priceRetail: 22000 };
+  it("por red la etiqueta lleva 5 cifras: un producto con código 6000 se manda", async () => {
+    const { io: x, scale } = io([{ plu: 3, name: "ASADO", label: "01" }]);
+    scale.set("6000", { ...expectedReportProduct(asado), price: 2000, code: 0 });
+    const s = new KretzSession("kretz-report-lt", ctx([vacio, asado]), "datos", x, { red: true });
+    const prep = await s.prepare(noop);
+    assert.deepEqual(prep.skipped, []);
+    assert.equal(prep.writes, 1, "el ASADO cargado a mano ($2.000, código 0) se reemplaza por el de Patagonia");
+    const out = await s.sync(prep, noop);
+    assert.equal(out.verified, 1);
+    assert.equal(scale.get("6000")?.price, 22000);
+    assert.equal(scale.get("6000")?.code, 6000);
+  });
+
+  it("por USB (etiqueta 2-3-7) el código 6000 sigue sin mandarse, con el motivo", async () => {
+    const { io: x } = io([{ plu: 3, name: "ASADO", label: "01" }]);
+    const prep = await new KretzSession("kretz-report-lt", ctx([vacio, asado]), "datos", x).prepare(noop);
+    assert.equal(prep.skipped?.length, 1);
+    assert.match(prep.skipped![0].reason, /más de 3 cifras/);
   });
 });
 

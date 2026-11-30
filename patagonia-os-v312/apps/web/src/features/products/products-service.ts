@@ -19,14 +19,17 @@ export function compareByCode(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
-/** Solo nombre/precio de venta -- nunca cost/margen, esta pantalla la ve el cajero. */
-export async function listProductPrices(): Promise<ProductPriceRow[]> {
+/** Solo nombre/precio de venta -- nunca cost/margen, esta pantalla la ve el cajero.
+ * Con branchId: los de todos los locales y los propios de ese local (productos por local, migración 244). */
+export async function listProductPrices(branchId?: string | null): Promise<ProductPriceRow[]> {
   if (!supabase) return [];
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("products_price_list")
     .select("id,code,name,unit,price_retail")
     .eq("active", true);
+  if (branchId) query = query.or(`branch_id.is.null,branch_id.eq.${branchId}`);
+  const { data, error } = await query;
 
   if (error) throw toError(error);
   return (data ?? [])

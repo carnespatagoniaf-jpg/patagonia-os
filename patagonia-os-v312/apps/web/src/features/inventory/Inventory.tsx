@@ -21,7 +21,7 @@ import {
   type ProductCategory
 } from "./product-categories-service";
 import { amountInputText, parseAmount } from "../../lib/money";
-import { marginToInput, moneyToInput, onCostOrMargin, onPrice, productWithCode } from "./product-pricing";
+import { editedStockText, marginToInput, moneyToInput, onCostOrMargin, onPrice, productWithCode } from "./product-pricing";
 import { downloadScaleExportCsv } from "./scale-export";
 import { ScaleSyncPanel } from "./ScaleSyncPanel";
 import { SystelPanel } from "./systel/SystelPanel";
@@ -128,7 +128,7 @@ function draftFromProduct(p: Product): DraftProduct {
 }
 
 export function Inventory() {
-  const { branchId } = useActiveBranch();
+  const { branchId, activeBranch } = useActiveBranch();
   const { profile } = useAuth();
 
   const [products, setProducts] = useState<Product[]>(isSupabaseConfigured ? [] : demoProducts);
@@ -158,6 +158,8 @@ export function Inventory() {
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<DraftProduct>(emptyDraft());
+  // Stock con el que se abrió Editar (ver editedStockText).
+  const editStartStock = useRef("");
   const [editLink, setEditLink] = useState<DraftLink>({ linked: false, sourceId: "", factor: "1", moveStock: true });
 
   // Panel "Presentaciones" de un producto principal.
@@ -604,7 +606,7 @@ export function Inventory() {
         const variantListPrices = listPriceChanges(newDraft);
         for (const v of items) {
           const made = await createProduct({ branchId, code: v.code, name: v.name, unit: newDraft.unit, cost, priceRetail, minStock, categoryId: newDraft.categoryId || undefined });
-          if (newVatRate !== null) await setProductsVatRate({ codes: [v.code], rate: newVatRate });
+          if (newVatRate !== null) await setProductsVatRate({ codes: [v.code], rate: newVatRate, branchId });
           if (variantListPrices.length > 0) await saveListPrices(variantListPrices.map((c) => ({ ...c, productId: made.id })));
           if (v.stock) await adjustProductStock({ branchId, productId: made.id, countedQuantity: v.stock, reason: "Stock inicial al crear el producto" });
         }
@@ -627,7 +629,7 @@ export function Inventory() {
         categoryId: newDraft.categoryId || undefined
       });
       const newVat = vatFromSelect(newDraft.vatRate);
-      if (newVat !== null) await setProductsVatRate({ codes: [newDraft.code.trim()], rate: newVat });
+      if (newVat !== null) await setProductsVatRate({ codes: [newDraft.code.trim()], rate: newVat, branchId });
       const newListPrices = listPriceChanges(newDraft);
       if (newListPrices.length > 0) await saveListPrices(newListPrices.map((c) => ({ ...c, productId: created.id })));
       if (initialStock > 0) await adjustProductStock({ branchId, productId: created.id, countedQuantity: initialStock, reason: "Stock inicial al crear el producto" });
@@ -642,7 +644,9 @@ export function Inventory() {
 
   function startEdit(product: Product) {
     setEditingId(product.id);
-    setEditDraft({ ...draftFromProduct(product), vatRate: vatSelectValue(vatRates[product.id]) });
+    const draft = draftFromProduct(product);
+    editStartStock.current = draft.stock;
+    setEditDraft({ ...draft, vatRate: vatSelectValue(vatRates[product.id]) });
     setEditLink(draftLinkFromProduct(product));
   }
 
@@ -668,7 +672,8 @@ export function Inventory() {
         throw new Error(`Indicá cuántos ${UNIT_LABELS[wantedSource!.unit]} descuenta cada ${UNIT_LABELS[editDraft.unit]}.`);
       }
       // Stock escrito en Editar (antes solo había "Mínimo" y lo usaban como stock; real M2 26/10).
-      const wantedStock = !original?.stockSourceId && !editLink.linked && editDraft.stock.trim() ? typedCount(editDraft.unit, editDraft.stock) : null;
+      const stockText = editedStockText(editStartStock.current, editDraft.stock);
+      const wantedStock = stockText !== null && !original?.stockSourceId && !editLink.linked ? typedCount(editDraft.unit, stockText) : null;
       if (wantedStock !== null && (!Number.isFinite(wantedStock) || wantedStock < 0)) throw new Error("El stock no puede ser negativo.");
       const linkChanged =
         wantedSourceId !== (original?.stockSourceId ?? null) ||
@@ -993,6 +998,9 @@ export function Inventory() {
           <p className="eyebrow">STOCK</p>
           <h1>Productos, costos y márgenes</h1>
           <p className="muted">Costo, margen y precio de venta por producto: se usa en Mostrador, Compras y Rentabilidad.</p>
+          {profile?.features?.includes("productos_por_local") && activeBranch && (
+            <p className="muted">Productos de <strong>{activeBranch.name}</strong>: lo que cargues o importes acá queda solo para este local.</p>
+          )}
         </div>
         <div className="row-actions ws-header-actions">
         {/* Todo lo de la balanza, guardado en un panel (pedido del dueño 15/10): Mi balanza, la lista para cargar a mano y,
