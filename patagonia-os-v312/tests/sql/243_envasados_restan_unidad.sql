@@ -1,4 +1,4 @@
--- Pruebas de la migración 241 (con etiquetas de cajas, los envasados también restan unidad). Se deshace al final.
+-- Pruebas de la migración 243 (con etiquetas de cajas, los envasados también restan unidad). Se deshace al final.
 \set ON_ERROR_STOP 1
 begin;
 
