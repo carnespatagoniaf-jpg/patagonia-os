@@ -34,7 +34,7 @@ const PREVIEW_LIMIT = 300;
 export function ImportData() {
   const { branchId, activeBranch } = useActiveBranch();
   const { profile } = useAuth();
-  /** Productos propios de cada local (migración 242): lo importado queda solo para el local activo. */
+  /** Productos propios de cada local (migración 244): lo importado queda solo para el local activo. */
   const perBranchProducts = Boolean(profile?.features?.includes("productos_por_local"));
   const [kind, setKind] = useState<ImportKind>("products");
   const [table, setTable] = useState<Table | null>(null);

@@ -211,7 +211,7 @@ export async function listProductVatRates(): Promise<Record<string, number | nul
 }
 
 /** Cambia el IVA de varios productos, por id o por código. rate null = vuelve al IVA general.
- * Con códigos, pasá branchId: con productos propios de cada local (migración 242) el mismo código puede estar
+ * Con códigos, pasá branchId: con productos propios de cada local (migración 244) el mismo código puede estar
  * en dos locales, y así cambia solo el que ve ese local. */
 export async function setProductsVatRate(input: { productIds?: string[]; codes?: string[]; rate: number | null; branchId?: string | null }): Promise<number> {
   if (!supabase) throw new Error("Supabase no está configurado.");

@@ -1,4 +1,4 @@
--- Pruebas de la migración 242 (productos propios de cada local). Se deshace al final.
+-- Pruebas de la migración 244 (productos propios de cada local). Se deshace al final.
 \set ON_ERROR_STOP 1
 begin;
 

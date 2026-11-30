@@ -20,7 +20,7 @@ export function compareByCode(a: string, b: string): number {
 }
 
 /** Solo nombre/precio de venta -- nunca cost/margen, esta pantalla la ve el cajero.
- * Con branchId: los de todos los locales y los propios de ese local (productos por local, migración 242). */
+ * Con branchId: los de todos los locales y los propios de ese local (productos por local, migración 244). */
 export async function listProductPrices(branchId?: string | null): Promise<ProductPriceRow[]> {
   if (!supabase) return [];
 

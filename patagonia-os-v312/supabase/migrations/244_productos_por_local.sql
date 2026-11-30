@@ -1,4 +1,4 @@
--- 242: Productos propios de cada local (pantalla a pedido 'productos_por_local').
+-- 244: Productos propios de cada local (pantalla a pedido 'productos_por_local').
 --
 -- Pedido de LE carnicerias (30/11/2026): dos locales (LE Talar y LE Gama) con listas y códigos distintos.
 -- Hasta acá el producto era de toda la empresa y el código único por empresa, así que importar la lista
@@ -193,4 +193,4 @@ begin
 end
 $mig$;
 
-insert into public.schema_migrations (version) values ('242_productos_por_local') on conflict do nothing;
+insert into public.schema_migrations (version) values ('244_productos_por_local') on conflict do nothing;
