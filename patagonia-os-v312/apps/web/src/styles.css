@@ -1635,7 +1635,7 @@ button.ws-card-button:hover { border-color: #c3cad5; }
 .wa-empty { padding: 16px; }
 .wa-conversation { display: flex; flex-direction: column; min-width: 0; }
 .wa-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line); }
-.wa-messages { flex: 1; overflow-y: auto; max-height: 520px; min-height: 260px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; background: var(--bg); }
+.wa-messages { flex: 1; overflow-y: auto; max-height: 520px; min-height: 160px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; background: var(--bg); }
 .wa-bubble { max-width: 78%; padding: 8px 10px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line-soft); }
 .wa-bubble.out { align-self: flex-end; background: var(--ok-soft); border-color: transparent; }
 .wa-bubble.failed { background: var(--danger-soft); }
@@ -1650,6 +1650,15 @@ button.ws-card-button:hover { border-color: #c3cad5; }
 .wa-cats { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .wa-cat { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
 .wa-preview-text { white-space: pre-wrap; max-height: 220px; overflow-y: auto; margin: 0; padding: 10px; background: var(--surface-2); border-radius: var(--r-sm); font: inherit; font-size: 13px; }
+/* En pantallas anchas el panel ocupa el alto que queda en la ventana (--wa-fit, lo calcula WhatsApp.tsx): la lista de
+   chats y los mensajes se mueven adentro y la caja de respuesta queda siempre a la vista. */
+@media (min-width: 761px) {
+  .wa-layout { height: var(--wa-fit, 640px); min-height: 0; }
+  .wa-chats { min-height: 0; }
+  .wa-conversation { min-height: 0; overflow-y: auto; }
+  .wa-chats ul { flex: 1; max-height: none; }
+  .wa-messages { max-height: none; min-height: 120px; }
+}
 @media (max-width: 760px) {
   .wa-layout { grid-template-columns: 1fr; }
   .wa-chats { border-right: 0; border-bottom: 1px solid var(--line); }
