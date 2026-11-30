@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Product } from "@patagonia/domain";
 import { useAuth } from "../auth/AuthProvider";
 import { useActiveBranch } from "../branches/BranchProvider";
@@ -49,6 +49,37 @@ function useVisiblePolling(fn: () => Promise<unknown> | void, ms: number, enable
   }, [ms, enabled]);
 }
 
+/** Alto del panel de chats para que entre en la ventana con la caja de respuesta a la vista (en la notebook de la caja
+ *  quedaba abajo y había que bajar la página). Lo usa el CSS como --wa-fit, solo en pantallas anchas. */
+function useFitToWindow(ref: RefObject<HTMLElement | null>, active: boolean) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!active || !el) return;
+    const fit = () => {
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      el.style.setProperty("--wa-fit", `${Math.max(380, Math.round(window.innerHeight - top - 20))}px`);
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    // Si cambia lo de arriba (la barra de conexión, un aviso que aparece o se va), cambia dónde empieza el panel.
+    const parent = el.parentElement;
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    const watchSiblings = () => {
+      resize?.disconnect();
+      if (parent) for (const child of Array.from(parent.children)) if (child !== el) resize?.observe(child);
+      fit();
+    };
+    const mutation = parent && typeof MutationObserver !== "undefined" ? new MutationObserver(watchSiblings) : null;
+    if (parent) mutation?.observe(parent, { childList: true });
+    watchSiblings();
+    return () => {
+      window.removeEventListener("resize", fit);
+      resize?.disconnect();
+      mutation?.disconnect();
+    };
+  }, [ref, active]);
+}
+
 export function WhatsApp() {
   const { profile } = useAuth();
   const { branchId, activeBranch } = useActiveBranch();
@@ -62,7 +93,10 @@ export function WhatsApp() {
   const [search, setSearch] = useState("");
   const [showList, setShowList] = useState(false);
   const [tab, setTab] = useState<"chats" | "contacts">("chats");
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const layoutRef = useRef<HTMLElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  // Si la persona subió a leer mensajes viejos, no la bajamos de golpe cuando llega uno nuevo.
+  const stickToBottom = useRef(true);
 
   const reloadChats = useCallback(async () => {
     try {
@@ -107,9 +141,39 @@ export function WhatsApp() {
     void reloadMessages(selectedId);
   }, [selectedId, reloadMessages]);
 
+  // Solo se mueve la lista de mensajes, nunca la página (antes scrollIntoView bajaba toda la página y la caja de
+  // respuesta quedaba fuera de la vista).
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end" });
+    const el = messagesRef.current;
+    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
+
+  useEffect(() => {
+    stickToBottom.current = true;
+    // Al abrir un chat, si la caja de respuesta quedó abajo de la ventana (pantalla chica), la página se acomoda una
+    // sola vez para que se vea entera. Después, los mensajes nuevos no mueven la página.
+    const el = layoutRef.current;
+    if (!selectedId || !el) return;
+    const below = el.getBoundingClientRect().bottom - window.innerHeight;
+    if (below > 0) window.scrollBy({ top: below + 12, behavior: "smooth" });
+  }, [selectedId]);
+
+  // Las fotos y videos terminan de cargar después y estiran la lista: si estaba abajo de todo, sigue abajo.
+  useEffect(() => {
+    const el = messagesRef.current;
+    if (!el) return;
+    const onLoad = () => {
+      if (stickToBottom.current) el.scrollTop = el.scrollHeight;
+    };
+    el.addEventListener("load", onLoad, true);
+    el.addEventListener("loadedmetadata", onLoad, true);
+    return () => {
+      el.removeEventListener("load", onLoad, true);
+      el.removeEventListener("loadedmetadata", onLoad, true);
+    };
+  }, [selectedId]);
+
+  useFitToWindow(layoutRef, tab === "chats");
 
   const visibleChats = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -173,7 +237,7 @@ export function WhatsApp() {
       {tab === "chats" && <WhatsAppConnection onConnected={() => void reloadChats()} />}
 
       {tab === "chats" && (
-      <section className="panel wa-layout">
+      <section className="panel wa-layout" ref={layoutRef}>
         <aside className="wa-chats">
           <input placeholder="Buscar por nombre o teléfono" value={search} onChange={(e) => setSearch(e.target.value)} />
           {loaded && chats.length === 0 && (
@@ -212,7 +276,14 @@ export function WhatsApp() {
                 {selected.provider !== "web" && <span className={`badge ${windowOpen ? "ok" : "warn"}`}>{windowLabel(selected.lastInboundAt)}</span>}
               </div>
 
-              <div className="wa-messages">
+              <div
+                className="wa-messages"
+                ref={messagesRef}
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+                }}
+              >
                 {messages.map((m) => (
                   <div key={m.id} className={`wa-bubble ${m.direction}${m.status === "failed" ? " failed" : ""}`}>
                     {m.kind !== "text" && m.kind !== "button" && m.kind !== "interactive" && m.kind !== "location" && m.kind !== "reaction" && m.kind !== "contacts" && (
@@ -226,7 +297,6 @@ export function WhatsApp() {
                     {m.status === "failed" && m.error && <div className="wa-error">{m.error}</div>}
                   </div>
                 ))}
-                <div ref={bottomRef} />
               </div>
 
               {showList && (
