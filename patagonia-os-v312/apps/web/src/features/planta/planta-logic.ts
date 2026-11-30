@@ -1,6 +1,7 @@
 // Planta (migración 194, plan Planta): lógica pura de los paquetes con código. Sin Supabase, para poder probarla.
 
-export type PackageStatus = "en_planta" | "en_viaje" | "en_local" | "vendido" | "anulado";
+// decomisado (migración 234): dado de baja por vencido o mal estado; descontó el stock como un decomiso.
+export type PackageStatus = "en_planta" | "en_viaje" | "en_local" | "vendido" | "anulado" | "decomisado";
 
 export interface PlantaPackage {
   id: string;
@@ -25,7 +26,8 @@ export const STATUS_LABELS: Record<PackageStatus, string> = {
   en_viaje: "En viaje",
   en_local: "En el local",
   vendido: "Vendido",
-  anulado: "Anulado"
+  anulado: "Anulado",
+  decomisado: "Dado de baja"
 };
 
 /** El código de un paquete: PQ + 8 dígitos (correlativo por empresa, lo da la base). */
@@ -102,6 +104,7 @@ export function saleScanProblem(pkg: Pick<PlantaPackage, "code" | "status"> | un
   if (!pkg) return "Ese paquete no está en el sistema. Buscá el producto y cargalo a mano.";
   if (pkg.status === "vendido") return `El paquete ${pkg.code} ya se cobró. Si es un error, cargá el producto a mano.`;
   if (pkg.status === "anulado") return `El paquete ${pkg.code} está anulado. Cargá el producto a mano y avisá a la planta.`;
+  if (pkg.status === "decomisado") return `El paquete ${pkg.code} se dio de baja (vencido o en mal estado): no se puede vender.`;
   return null;
 }
 
@@ -128,4 +131,28 @@ export function code39Bars(code: string): { bars: { x: number; w: number }[]; wi
     x += 1; // espacio entre caracteres
   }
   return { bars, width: x - 1 };
+}
+
+/* ---------------- Vencimientos (migración 234) ---------------- */
+
+export type ExpiryGroup = "vencido" | "hoy" | "pronto";
+export const EXPIRY_GROUP_LABELS: Record<ExpiryGroup, string> = { vencido: "Vencidos", hoy: "Vencen hoy", pronto: "Vencen pronto" };
+
+/**
+ * Paquetes que están en este local (en la planta o en el local) y vencen dentro de `withinDays` días, separados en
+ * vencidos, los que vencen hoy y los que vencen pronto. Los más viejos primero.
+ */
+export function expiryGroups(packages: PlantaPackage[], todayIso: string, withinDays: number): Record<ExpiryGroup, PlantaPackage[]> {
+  const groups: Record<ExpiryGroup, PlantaPackage[]> = { vencido: [], hoy: [], pronto: [] };
+  for (const p of packages) {
+    if (p.status !== "en_planta" && p.status !== "en_local") continue;
+    const left = daysToExpire(p.expiresOn, todayIso);
+    if (left === null || left > withinDays) continue;
+    groups[left < 0 ? "vencido" : left === 0 ? "hoy" : "pronto"].push(p);
+  }
+  const byExpiry = (a: PlantaPackage, b: PlantaPackage) => (a.expiresOn ?? "").localeCompare(b.expiresOn ?? "") || a.number - b.number;
+  groups.vencido.sort(byExpiry);
+  groups.hoy.sort(byExpiry);
+  groups.pronto.sort(byExpiry);
+  return groups;
 }

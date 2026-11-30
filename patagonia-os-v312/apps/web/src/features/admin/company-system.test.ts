@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { systemFeatureSteps, systemOfFeatures } from "./company-system";
+import { SYSTEM_PLAN, systemFeatureSteps, systemOfFeatures } from "./company-system";
 
 describe("Sistema de la empresa (panel de plataforma)", () => {
   it("lee el sistema de las marcas", () => {
@@ -33,5 +33,22 @@ describe("Sistema de la empresa (panel de plataforma)", () => {
   it("si ya está, no manda nada", () => {
     assert.deepEqual(systemFeatureSteps(["sistema_frigorifico", "frigorifico"], "frigorifico"), []);
     assert.deepEqual(systemFeatureSteps([], "comercial"), []);
+  });
+});
+
+describe("Sistema Envasado (234)", () => {
+  it("se lee de 'sistema_envasado' y Frigorífico le gana", () => {
+    assert.equal(systemOfFeatures(["sistema_envasado"]), "envasado");
+    assert.equal(systemOfFeatures(["sistema_envasado", "sistema_frigorifico"]), "frigorifico");
+  });
+
+  it("pasar a Envasado apaga los otros sistemas y va con el plan Planta", () => {
+    assert.deepEqual(systemFeatureSteps(["reparto"], "envasado"), [
+      { feature: "reparto", enabled: false },
+      { feature: "sistema_envasado", enabled: true }
+    ]);
+    assert.deepEqual(systemFeatureSteps(["sistema_envasado"], "comercial"), [{ feature: "sistema_envasado", enabled: false }]);
+    assert.equal(SYSTEM_PLAN.envasado, "planta");
+    assert.equal(SYSTEM_PLAN.frigorifico, undefined);
   });
 });

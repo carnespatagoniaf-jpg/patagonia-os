@@ -204,6 +204,14 @@ Owner request: third product next to Comercial and Reparto (219). A company is F
 - Without 233 the web still works: `listDts` falls back to the old columns and `listByproducts` returns [].
 - Tests: `tests/sql/233_frigorifico_costos_terceros.sql` (passed on staging inside a forced rollback, 2026-11-29).
 
+## Sistema Envasado + vencimientos de paquetes (migration 234, 2026-11-29, NOT published)
+
+Owner request: fourth product (Comercial, Reparto, Frigorífico, Envasado) for the butcher that deboned at a plant, vacuum-packs with a label and sells in self-service shops. A company is Envasado when `companies.features` has `sistema_envasado`; it goes with plan `planta` (the panel sets it: `SYSTEM_PLAN` in `features/admin/company-system.ts`), which already brings Planta (194) and transfers between shops (190).
+- Web: `isEnvasado`, `ENVASADO_HIDDEN` (route.sell, frigo, freezer, scales) in `permissions.ts`; `envasadoNavGroups` in `nav.ts` (Inicio, then Planta: Envasado/Despiece/Entre locales, then Ventas, Mercadería, Plata, Equipo, Reportes). Precedence in `companySystem`: frigorífico > envasado > reparto > comercial.
+- Vencimientos: Planta has a new tab "Vencimientos" (`ExpiryTab`, `expiryGroups` in `planta-logic.ts`) listing packages en_planta/en_local of the active shop that expire within 0/1/3/7 days, grouped vencidos / hoy / pronto. "Dar de baja" calls `planta_discard_packages(branch, ids, reason, notes)` (planta_caller roles: owner, admin, manager, production; package must be in that shop), which runs the normal `register_stock_waste` per package (stock out as 'waste', shows in Merma, `barcode` = package code) and sets the package to new status `decomisado` with `stock_waste_id`. Mostrador refuses a `decomisado` package (`saleScanProblem`). Voiding that stock waste later returns the stock but leaves the package decomisado.
+- Demo builds can set `VITE_DEMO_PLAN` (AuthProvider) to preview plan-only screens.
+- Tests: `tests/sql/234_sistema_envasado.sql` (passed on staging inside a forced rollback with 232, 2026-11-29); web tests in `nav.test.ts`, `company-system.test.ts`, `planta-logic.test.ts`.
+
 ## Listas de precios / mayorista (migration 167, 2026-10-28, LIVE on prod (checked 2026-11-03); all plans since 193)
 
 **All plans since migration 193 (2026-11-03, owner: "más simple"):** `save_price_list` no longer has `require_plan('full')` (the only plan check lists ever had). Stock shows a "Mayorista" column to owner/admin even with no list (`NEW_WHOLESALE` in `Inventory.tsx`); each cell is an input saved on blur, and the first price typed creates the list (retail + 0%, so an empty cell = normal price). `PriceListsPanel` (rules with %) stays under "Más opciones".

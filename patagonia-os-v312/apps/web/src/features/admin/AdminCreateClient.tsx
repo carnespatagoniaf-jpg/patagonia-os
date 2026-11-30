@@ -7,7 +7,7 @@ import {
   listScaleSupportReports, resetUserPassword, saveLead, type CompanyPayment, type CompanyPlanInfo, type CompanySummary, type CreateClientResult
 } from "./admin-service";
 import { PLAN_LABELS, PLAN_LIMITS, type CompanySystem, type Plan } from "../auth/permissions";
-import { SYSTEM_DESCRIPTIONS, SYSTEM_LABELS, systemFeatureSteps, systemOfFeatures } from "./company-system";
+import { SYSTEM_DESCRIPTIONS, SYSTEM_LABELS, SYSTEM_PLAN, systemFeatureSteps, systemOfFeatures } from "./company-system";
 import { billingLabel, billingReminderMessage, billingStatus, formatDayMonth, revenueSummary, matchesBillingFilter, matchesCompanySearch, STATUS_ORDER, type BillingStatus } from "./company-billing";
 import type { CompanyUsage } from "./sales-pipeline";
 import { HEALTH_LABEL, HEALTH_RANK, clientHealth, healthMessage, upsellCandidates, type Health, type HealthLevel } from "./client-health";
@@ -296,6 +296,12 @@ export function AdminCreateClient() {
         const next = await setCompanyFeature(company.id, step.feature, step.enabled);
         setFeatures((prev) => ({ ...prev, [company.id]: next }));
       }
+      // Envasado (234) va con el plan Planta: trae la pantalla Planta y los envíos entre locales.
+      const plan = SYSTEM_PLAN[target];
+      if (plan && plans[company.id]?.plan !== plan) {
+        await setCompanyPlan(company.id, plan);
+        await reloadCompanies();
+      }
       if (target === "reparto" && plans[company.id]?.plan === "basico") setMessage("Ojo: Reparto necesita el plan Estándar o más para la venta en ruta. Cambiale el plan.");
     } catch (error) {
       setMessage((error as { message?: string } | null)?.message ?? "No se pudo cambiar el sistema.");
@@ -514,7 +520,8 @@ export function AdminCreateClient() {
       });
       try {
         // Reparto usa la venta en ruta, que pide el plan Estándar o más.
-        await setCompanyPlan(created.companyId, draft.system === "reparto" && draft.plan === "basico" ? "estandar" : draft.plan);
+        // Reparto usa la venta en ruta (Estándar o más); Envasado va con el plan Planta.
+        await setCompanyPlan(created.companyId, SYSTEM_PLAN[draft.system] ?? (draft.system === "reparto" && draft.plan === "basico" ? "estandar" : draft.plan));
       } catch {
         setMessage("El cliente se creó, pero no se pudo guardar el plan. Elegilo desde su tarjeta.");
       }
@@ -865,12 +872,13 @@ export function AdminCreateClient() {
               <h3 className="pa-section-title">Plan y pantallas</h3>
               {features[company.id] && (
                 <div className="pa-row" style={{ alignItems: "flex-end" }}>
-                  <Field label="Sistema" hint="Reparto y Frigorífico tienen su propio menú corto, sin Mostrador ni Despiece">
+                  <Field label="Sistema" hint="Cada sistema tiene su propio menú: Reparto y Frigorífico sin Mostrador; Envasado arranca por la Planta">
                     {(id) => (
                       <Select id={id} value={systemOfFeatures(features[company.id])} disabled={featureBusyId === company.id} onChange={(e) => void changeSystem(company, e.target.value as CompanySystem)}>
                         <option value="comercial">Comercial</option>
                         <option value="reparto">Reparto</option>
                         <option value="frigorifico">Frigorífico</option>
+                        <option value="envasado">Envasado</option>
                       </Select>
                     )}
                   </Field>
@@ -1179,6 +1187,7 @@ export function AdminCreateClient() {
                     <option value="comercial">Comercial (carnicería, comercio)</option>
                     <option value="reparto">Reparto</option>
                     <option value="frigorifico">Frigorífico</option>
+                    <option value="envasado">Envasado al vacío (plan Planta)</option>
                   </Select>
                 )}
               </Field>

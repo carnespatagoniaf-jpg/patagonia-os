@@ -255,10 +255,22 @@ export const FRIGO_PAGES: readonly string[] = [
 const FRIGO_FEATURES = ["frigorifico", "reporte_ventas", "gastos"];
 const FRIGO_HIDDEN: Permission[] = ["pos.sell", "route.sell", "carcass.manage", "scales.manage", "recipes.manage", "freezer.manage", "transfers.manage"];
 
-/** Qué producto usa la empresa. Si por error tuviera las dos marcas, gana Frigorífico (el panel deja una sola). */
-export type CompanySystem = "comercial" | "reparto" | "frigorifico";
+/**
+ * Sistema Envasado (migración 234, pedido del dueño 29/11/2026): companies.features 'sistema_envasado', con el plan
+ * Planta (el panel lo pone). La carnicería que deposta, envasa al vacío con etiqueta y vende en locales de
+ * autoservicio: menú propio (envasadoNavGroups en nav.ts) que arranca por la Planta. Todo lo de la carnicería sigue,
+ * menos venta en ruta, Frigorífico, Freezer y balanzas (el peso va en la etiqueta del paquete).
+ */
+export function isEnvasado(profile: UserProfile | null): boolean {
+  return companySystem(profile) === "envasado";
+}
+const ENVASADO_HIDDEN: Permission[] = ["route.sell", "frigo.manage", "freezer.manage", "scales.manage"];
+
+/** Qué producto usa la empresa. Si por error tuviera dos marcas, gana Frigorífico, después Envasado (el panel deja una sola). */
+export type CompanySystem = "comercial" | "reparto" | "frigorifico" | "envasado";
 export function companySystem(profile: UserProfile | null): CompanySystem {
   if (profile?.features?.includes("sistema_frigorifico")) return "frigorifico";
+  if (profile?.features?.includes("sistema_envasado")) return "envasado";
   if (profile?.features?.includes("reparto")) return "reparto";
   return "comercial";
 }
@@ -293,6 +305,8 @@ export function can(profile: UserProfile | null, permission: Permission) {
   if (isReparto(profile) && REPARTO_HIDDEN.includes(permission)) return false;
   // Sistema Frigorífico (232): sin Mostrador, venta en ruta, Despiece, balanzas, recetas, freezer ni entre locales.
   if (isFrigoSystem(profile) && FRIGO_HIDDEN.includes(permission)) return false;
+  // Sistema Envasado (234): sin venta en ruta, Frigorífico, Freezer ni balanzas.
+  if (isEnvasado(profile) && ENVASADO_HIDDEN.includes(permission)) return false;
   // denied_permissions solo puede sacar permisos que el rol ya daba, nunca agregar.
   return !profile.denied_permissions?.includes(permission);
 }
