@@ -15,25 +15,31 @@ export interface PosShift {
   cashierName?: string | null;
 }
 
-export async function getOpenPosShift(branchId: string): Promise<PosShift | null> {
+/**
+ * El turno abierto de la sucursal. Con varias cajas (migración 253, Supermercado) se pasa el número de caja de esta PC;
+ * sin número, como siempre (una sola caja por sucursal).
+ */
+export async function getOpenPosShift(branchId: string, registerNo: number | null = null): Promise<PosShift | null> {
   if (!supabase) return null;
 
   const columns = "id,opened_at,opening_cash,cashier_employee_id";
-  let result = await supabase
-    .from("pos_shifts")
-    .select(`${columns},cashier_name`)
-    .eq("branch_id", branchId)
-    .eq("status", "open")
-    .maybeSingle();
+  const query = (cols: string, byRegister: boolean) => {
+    let q = supabase!.from("pos_shifts").select(cols).eq("branch_id", branchId).eq("status", "open");
+    if (byRegister && registerNo !== null) q = q.eq("register_no", registerNo);
+    return q.maybeSingle();
+  };
+  let result = await query(`${columns},cashier_name`, true);
+  // Base sin la migración 253 (no tiene register_no): una sola caja, como antes.
+  if (result.error?.code === "42703" && registerNo !== null) result = await query(`${columns},cashier_name`, false);
   // Base sin la migración 172 (no tiene cashier_name): como antes.
   if (result.error?.code === "42703") {
-    result = await supabase.from("pos_shifts").select(columns).eq("branch_id", branchId).eq("status", "open").maybeSingle();
+    result = await query(columns, false);
   }
 
   const { data, error } = result;
   if (error) throw toError(error);
   if (!data) return null;
-  const row = data as { id: string; opened_at: string; opening_cash: number | null; cashier_employee_id?: string | null; cashier_name?: string | null };
+  const row = data as unknown as { id: string; opened_at: string; opening_cash: number | null; cashier_employee_id?: string | null; cashier_name?: string | null };
   const cashierEmployeeId = row.cashier_employee_id ?? null;
   let cashierName: string | null = row.cashier_name?.trim() || null;
   if (cashierEmployeeId) {
@@ -67,7 +73,9 @@ export async function openPosShift(
   openingCash = 0,
   cashier?: { employeeId: string; pin: string; fullName: string } | null,
   /** Nombre escrito a mano en "Inicio de caja" (migración 172): solo cuando no hay cajeras con PIN. */
-  cashierName?: string | null
+  cashierName?: string | null,
+  /** Número de caja de esta PC (migración 253, Supermercado). Sin número: la caja 1, como siempre. */
+  registerNo: number | null = null
 ): Promise<PosShift> {
   if (!supabase) throw new Error("Supabase no está configurado.");
 
@@ -78,7 +86,12 @@ export async function openPosShift(
   }
   const typedName = cashier ? null : cashierName?.trim().replace(/\s+/g, " ").slice(0, 60) || null;
   if (typedName) params.p_cashier_name = typedName;
+  if (registerNo !== null && registerNo !== 1) params.p_register_no = registerNo;
   let { data, error } = await supabase.rpc("open_pos_shift", params);
+  // Base sin la migración 253: no hay varias cajas.
+  if (error && params.p_register_no && (error.code === "PGRST202" || error.code === "42883")) {
+    throw new Error("Varias cajas por sucursal todavía no está activo: usá la caja 1.");
+  }
   // Base sin la migración 172: abre igual, sin el nombre.
   if (error && typedName && (error.code === "PGRST202" || error.code === "42883")) {
     delete params.p_cashier_name;

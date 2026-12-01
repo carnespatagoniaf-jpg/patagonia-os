@@ -11,6 +11,8 @@ import { SYSTEL_PILOT_COMPANIES } from "../inventory/systel/systel-pilot";
 import { can, isSupermercado, planAllows } from "../auth/permissions";
 import { barcodeMap, type ProductBarcode } from "../products/barcode-scan";
 import { listBarcodes } from "../products/barcodes-service";
+import { readRegisterNo, saveRegisterNo } from "./register-no";
+import { ReturnPanel } from "./ReturnPanel";
 import { getScaleControl, type ScaleControlState } from "./scale-control-service";
 import { listProductsForBranch } from "../inventory/inventory-service";
 import { listProductCategories, type ProductCategory } from "../inventory/product-categories-service";
@@ -91,6 +93,14 @@ export function Sale() {
     listBarcodes().then(setBarcodeList).catch(() => undefined);
   }, [supermercado, branchId]);
   const barcodes = useMemo(() => (supermercado ? barcodeMap(barcodeList) : null), [supermercado, barcodeList]);
+  // Varias cajas por sucursal (migración 253): el número de caja de esta PC, guardado en el navegador. Solo Supermercado.
+  const [registerNo, setRegisterNoState] = useState<number>(() => (branchId ? readRegisterNo(branchId) : 1));
+  useEffect(() => {
+    if (branchId) setRegisterNoState(readRegisterNo(branchId));
+  }, [branchId]);
+  const shiftRegister = supermercado ? registerNo : null;
+  const stockById = useMemo(() => (supermercado ? new Map(products.map((p) => [p.id, p.stock])) : null), [supermercado, products]);
+  const [showReturn, setShowReturn] = useState(false);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [message, setMessage] = useState("");
@@ -204,7 +214,7 @@ export function Sale() {
       cancelled = true;
     };
   }, [branchId]);
-  const ticket = useSaleTicket({ products, barcodes, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")) });
+  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")) });
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.
@@ -266,7 +276,7 @@ export function Sale() {
     }
     setShiftLoading(true);
     try {
-      const open = await getOpenPosShift(branchId);
+      const open = await getOpenPosShift(branchId, shiftRegister);
       // El turno se muestra aunque después falle traer sus ventas (nunca "Abrir turno" con uno abierto).
       setShift(open);
       if (open) {
@@ -299,7 +309,7 @@ export function Sale() {
     try {
       const [freshProducts, open, sales, adjustments, vales] = await Promise.all([
         listProductsForBranch(branchId),
-        getOpenPosShift(branchId),
+        getOpenPosShift(branchId, shiftRegister),
         listPosShiftSales(shiftId),
         listPosShiftAdjustments(shiftId),
         listPosShiftVales(shiftId)
@@ -359,6 +369,17 @@ export function Sale() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId]);
 
+  // Supermercado: al cambiar el número de caja de esta PC se muestra el turno de esa caja.
+  const firstRegister = useRef(true);
+  useEffect(() => {
+    if (firstRegister.current) {
+      firstRegister.current = false;
+      return;
+    }
+    void reloadShift();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shiftRegister]);
+
   useEffect(() => {
     void getMostradorPin().then(setMostradorPinValue);
     void hasPosVoidPin().then(setVoidPinRequired).catch(() => setVoidPinRequired(false));
@@ -393,7 +414,7 @@ export function Sale() {
       saleId = (await createPosSale(sale.input)).saleId;
     } catch (err) {
       if (!isShiftClosedError(err)) throw err;
-      const open = await getOpenPosShift(sale.input.branchId);
+      const open = await getOpenPosShift(sale.input.branchId, shiftRegister);
       if (!open) {
         updatePendingSale(sale.localId, { note: "su turno ya se cerró; se sube sola apenas abras un turno nuevo" });
         return;
@@ -632,7 +653,8 @@ export function Sale() {
         branchId,
         openingCash,
         cashier ? { employeeId: cashier.employeeId, pin: openCashierPin.trim(), fullName: cashier.fullName } : null,
-        cashier ? null : openCashierName
+        cashier ? null : openCashierName,
+        shiftRegister
       ));
       setShiftSales([]);
       setOpeningCashInput("");
@@ -1206,6 +1228,25 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           <h1>Mostrador</h1>
           <p className="muted">Escaneá la etiqueta de la balanza (carga el peso solo) o buscá por nombre para lo que no tiene código.</p>
         </div>
+        {supermercado && branchId && (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto", marginRight: 8 }}>
+            <label className="muted" style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+              Esta PC es la
+              <select
+                value={registerNo}
+                aria-label="Número de caja de esta PC"
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  saveRegisterNo(branchId, n);
+                  setRegisterNoState(n);
+                }}
+              >
+                {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>Caja {n}</option>)}
+              </select>
+            </label>
+            {shift && <button className="secondary" onClick={() => setShowReturn((v) => !v)}>Devolución</button>}
+          </div>
+        )}
         <button
           className="secondary"
           title="Configuración de impresora y balanza"
@@ -1216,6 +1257,22 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           <Settings size={18} />
         </button>
       </header>
+
+      {showReturn && shift && branchId && (
+        <ReturnPanel
+          branchId={branchId}
+          shiftId={shift.id}
+          accounts={accounts}
+          pinRequired={voidPinRequired}
+          onClose={() => setShowReturn(false)}
+          onDone={async (text) => {
+            setShowReturn(false);
+            setMessage(text);
+            await reloadShift();
+            await reloadProducts();
+          }}
+        />
+      )}
 
       <SaleConfigPanel
         visible={showConfigPanel}
@@ -1349,6 +1406,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       ) : (
         <div className="pos-grid">
           <SaleTicketPanel
+            stockById={stockById}
             ticket={ticket}
             accounts={accounts}
             busy={busy}

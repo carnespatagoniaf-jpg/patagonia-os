@@ -23,7 +23,7 @@ Se trabaja por etapas y **no se pasa a la siguiente sin el OK del dueño**.
 | Etapa | Qué | Estado |
 |---|---|---|
 | 1 | Sistema y menú propio; **varios códigos de barras por producto** (unidad, pack, caja del proveedor con sus unidades); cargarlos escaneando o desde Importar; la caja los lee y acepta "12*código". | **Hecha** (migración 252) |
-| 2 | Caja rápida: atajos de teclado para todo, cobro con un solo Enter, devoluciones con nota de crédito, varias cajas por sucursal con su propio turno, precio y stock visibles al escanear. | Pendiente |
+| 2 | Caja rápida: atajos de teclado, devoluciones parciales con nota de crédito, varias cajas por sucursal con su propio turno, stock visible en el renglón. | **Hecha** (migración 253) |
 | 3 | Precios masivos (aumento por rubro o proveedor, lista del proveedor), carteles de góndola en masa y **promociones**: 2x1, N x M, segunda al X %, precio por cantidad, combos, descuento por medio de pago y por día. | Pendiente |
 | 4 | Compras: orden de compra, recepción escaneando contra la orden, diferencias, cuentas a pagar, **pedido sugerido** por stock mínimo y venta promedio; inventario por conteo con lector. | Pendiente |
 | 5 | Caja instalable con base local + servidor de sucursal (sin internet para toda la sucursal), sincronización con la nube sin duplicados. | Pendiente |
@@ -44,6 +44,25 @@ Se trabaja por etapas y **no se pasa a la siguiente sin el OK del dueño**.
   (uno o varios por celda).
 - Pruebas: `tests/sql/252_sistema_supermercado.sql` (staging, con rollback), `barcode-scan.test.ts`, `nav.test.ts`,
   `company-system.test.ts`.
+
+## Etapa 2 (migración 253)
+
+- **Varias cajas por sucursal**: `pos_shifts.register_no` (1 por defecto) y el índice único pasa a ser "un turno
+  abierto por caja" (`pos_shifts_one_open_per_register`). `open_pos_shift(..., p_register_no default 1)`. Las demás
+  empresas siguen en la caja 1 sin cambios. En la web, "Esta PC es la Caja N" (solo Supermercado, guardado en el
+  navegador por sucursal: `register-no.ts`); `getOpenPosShift(branch, registerNo)` y `openPosShift(..., registerNo)`.
+- **Devoluciones parciales**: `pos_sale_returns` + `pos_sale_return_items`, `pos_sale_return(venta, [{item_id,
+  quantity}], motivo, turno, cuenta, PIN, clave)`. Importe proporcional con el descuento/recargo del ticket; stock de
+  vuelta (`sale_return`); la plata sale del turno (`treasury_movements` 'devolucion', efectivo de esa caja por defecto),
+  que el cierre ya cuenta; nota de crédito parcial (`arca_queue_partial_credit_note`: neto, IVA y desglose en
+  proporción) si la venta tenía factura autorizada; PIN de autorización si la empresa tiene. Una venta con devoluciones
+  no se anula entera (trigger `pos_sales_block_void_with_returns`). Web: botón "Devolución" en la Caja
+  (`ReturnPanel.tsx`, `returns-logic.ts` probado, `returns-service.ts`).
+- **Atajos** (solo Supermercado, buscador vacío): "+" y "−" cambian la cantidad del último renglón por unidad, Supr lo
+  saca, F12 cancela el ticket; siguen F1–F9 (medio de pago), Enter (cobrar) y "12*código".
+- **Stock** de cada producto en el renglón de la Caja.
+- Pendiente de esta etapa: que los reportes de ventas resten las devoluciones (hoy Tesorería y stock quedan bien, pero
+  los reportes de ventas cuentan la venta original entera) y el ticket impreso de la devolución.
 
 ## Para confirmar con el contador o un especialista
 

@@ -42,6 +42,9 @@ export interface SaleTicketDeps {
   products: Product[];
   /** Sistema Supermercado (migración 252): códigos de barras de cada producto (varios por producto), y "12*código". */
   barcodes?: ReadonlyMap<string, ProductBarcode> | null;
+  /** Supermercado (etapa 2): con el buscador vacío, "+" y "-" cambian la cantidad del último renglón, Supr lo saca y
+   * F12 cancela el ticket. */
+  supermarketKeys?: boolean;
   categories: ProductCategory[];
   scaleConfig: ScaleConfig;
   accounts: TreasuryAccount[];
@@ -62,7 +65,7 @@ export interface SaleTicketDeps {
   freezer?: boolean;
 }
 
-export function useSaleTicket({ products, barcodes = null, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false }: SaleTicketDeps) {
+export function useSaleTicket({ products, barcodes = null, supermarketKeys = false, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false }: SaleTicketDeps) {
   const [search, setSearch] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -391,6 +394,29 @@ export function useSaleTicket({ products, barcodes = null, categories, scaleConf
     if (e.key === "Escape") {
       setSearch("");
       setHighlightedIndex(-1);
+      return;
+    }
+    // Supermercado: atajos sobre el último renglón con el buscador vacío (la pistola nunca manda "+", "-" ni Supr).
+    if (supermarketKeys && search.trim() === "" && (e.key === "+" || e.key === "-" || e.key === "Delete")) {
+      const last = [...cart].reverse().find((l) => l.kind === "product" && !l.scaleTicket && !l.packageCode);
+      if (!last) return;
+      e.preventDefault();
+      if (e.key === "Delete") {
+        removeFromCart(last.key);
+        setMessage(`Sacado: ${last.name}.`);
+        return;
+      }
+      const step = last.unit === "kg" ? 0 : e.key === "+" ? 1 : -1;
+      if (step === 0) {
+        setMessage(`${last.name} va por kilo: corregí los kilos en el renglón.`);
+        return;
+      }
+      if (last.quantity + step <= 0) {
+        removeFromCart(last.key);
+        setMessage(`Sacado: ${last.name}.`);
+        return;
+      }
+      updateCartQuantity(last.key, String(last.quantity + step));
       return;
     }
     if (e.key !== "Enter") return;
@@ -1021,6 +1047,12 @@ ${l.name} ${qty}`);
         setConfirmCharge(false);
         return;
       }
+      // Supermercado: F12 cancela el ticket (con confirmación).
+      if (supermarketKeys && e.key === "F12" && cart.length > 0 && !busy) {
+        e.preventDefault();
+        if (window.confirm("¿Cancelar este ticket? Se borran todos los renglones.")) clearTicket();
+        return;
+      }
       if (isSplit || busy || cart.length === 0 || !shift) return;
       const match = /^F([1-9])$/.exec(e.key);
       if (!match) return;
@@ -1032,7 +1064,7 @@ ${l.name} ${qty}`);
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSplit, busy, cart.length, shift, accounts, confirmCharge]);
+  }, [isSplit, busy, cart.length, shift, accounts, confirmCharge, supermarketKeys]);
 
   /** Lista con la que se muestran los precios al buscar: la elegida o la zona del local. */
   const displayListId = priceListId ?? zoneListId;
