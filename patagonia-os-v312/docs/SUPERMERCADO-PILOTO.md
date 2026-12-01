@@ -14,6 +14,21 @@ Para entregarle al súper: `Supermercado - Prueba piloto.pdf` (cómo es la prueb
 | Precios masivos, carteles de góndola, padrones de IIBB (sin tocar facturas) | Venta online: fuera del piloto. |
 | Reportes de cadena y programa de puntos | Rendimiento con su catálogo real: medido en staging con 30.000 productos (ver abajo), falta con sus datos y su internet. |
 
+## Calendario (al 01/12/2026; PDF: `Supermercado - Planificación.pdf`)
+
+| Semana | Qué | Quién |
+|---|---|---|
+| 1–4 dic | Cerrar pendientes (puntos en devoluciones, ajuste de puntos, promo por venta, remito sin internet); publicar sistemas en orden; precio; reunión con el súper | Claude, dueño |
+| 7–11 dic | Migraciones a producción con OK; el súper manda catálogo, proveedores y clientes; el contador contesta | Dueño, súper, contador |
+| 14–18 dic | Catálogo real en staging; visita para probar los equipos de la caja | Claude, dueño + súper |
+| 21 dic–1 ene | Fiestas: no se arranca nada (salvo la 6b si ya hay respuestas) | — |
+| 4–8 ene | Empresa real en producción; capacitación; 6b si el contador contestó | Claude, dueño |
+| 11–15 ene | Piloto semana 1: una caja en paralelo | Súper |
+| 18–29 ene | Piloto semanas 2 y 3: caja solo con Patagonia; ajustes | Súper, Claude |
+| 1–5 feb | Números y decisión | Dueño + súper |
+
+Opción si el súper quiere antes: paralelo del 14 al 18/12, fiestas con su sistema y retomar el 4/1.
+
 ## Alcance propuesto
 
 - **Una sucursal, una o dos cajas, cuatro semanas.** Las otras cajas siguen con su sistema.
