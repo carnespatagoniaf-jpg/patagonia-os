@@ -42,6 +42,7 @@ const PurchaseOrders = lazyPage(() => import("./features/purchases/PurchaseOrder
 const StockTake = lazyPage(() => import("./features/inventory/StockTake"), "StockTake");
 const IibbPadrones = lazyPage(() => import("./features/invoicing/IibbPadrones"), "IibbPadrones");
 const ChainReport = lazyPage(() => import("./features/reports/ChainReport"), "ChainReport");
+const RemitosX = lazyPage(() => import("./features/sale/RemitosX"), "RemitosX");
 const LoyaltyProgram = lazyPage(() => import("./features/loyalty/LoyaltyProgram"), "LoyaltyProgram");
 const WhatsApp = lazyPage(() => import("./features/whatsapp/WhatsApp"), "WhatsApp");
 const Scales = lazyPage(() => import("./features/scales/Scales"), "Scales");
@@ -144,6 +145,7 @@ export default function App() {
         {allowed && page === "iibb" && <IibbPadrones />}
         {allowed && page === "chain_report" && <ChainReport />}
         {allowed && page === "loyalty" && <LoyaltyProgram />}
+        {allowed && page === "remitos" && <RemitosX />}
         {allowed && page === "whatsapp" && <WhatsApp />}
         {allowed && page === "scales" && <Scales />}
         {allowed && page === "reconciliation" && <Reconciliation />}

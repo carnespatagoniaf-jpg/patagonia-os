@@ -28,6 +28,8 @@ Para entregarle al súper: `Supermercado - Prueba piloto.pdf` (cómo es la prueb
   **Número propio** (migración 259, pedido del dueño 01/12): correlativo por sucursal (N° 00000001, 2, 3…), uno por
   venta (`issue_remito_x`, un reintento devuelve el mismo; guarda cliente y documento en `pos_remitos`). Sin conexión
   el papel sale "N° pendiente" y ese remito queda sin número.
+  **Caja → Remitos X** (`RemitosX.tsx`, también la cajera): buscar por número ("42" o "00000042"), cliente o CUIT/DNI
+  en un período (hasta 500), ver el detalle y reimprimirlo por la térmica o el diálogo de impresión.
 
 ## Qué medir
 

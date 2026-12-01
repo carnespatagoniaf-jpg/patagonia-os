@@ -18,8 +18,9 @@ import { consumerLegendLines } from "../../lib/consumer-legend";
 // comprobante de venta, el de un movimiento de caja/pago/vale y el detalle del
 // turno cerrado. Son solo vista: reciben todo por props.
 
-export function ReceiptView({ receipt, branchName, thermalPrintBusy, onPrint, onThermalPrint }: {
+export function ReceiptView({ receipt, branchName, thermalPrintBusy, onPrint, onThermalPrint, title = "Último comprobante" }: {
   receipt: ReceiptState;
+  title?: string;
   branchName: string;
   thermalPrintBusy: boolean;
   onPrint: (copies?: number) => void;
@@ -28,7 +29,7 @@ export function ReceiptView({ receipt, branchName, thermalPrintBusy, onPrint, on
   return (
     <section className="panel print-area receipt-ticket" style={{ marginTop: 18 }}>
       <div className="panel-title">
-        <h2>Último comprobante</h2>
+        <h2>{title}</h2>
         <div className="no-print ticket-actions">
           <button className="ticket-action-btn" onClick={() => onPrint()}>Reimprimir</button>
           <button className="ticket-action-btn" onClick={() => onPrint(2)}>2 copias</button>

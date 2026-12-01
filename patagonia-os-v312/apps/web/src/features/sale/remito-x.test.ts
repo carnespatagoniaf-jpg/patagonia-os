@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { remitoHeaderLines, remitoRef, remitoXError } from "./remito-x";
+import { remitoHeaderLines, remitoMatches, remitoRef, remitoXError } from "./remito-x";
 
 test("remito X: encabezado con referencia y cliente", () => {
   assert.equal(remitoRef("a1b2c3d4-0000-4000-8000-000000000000"), "A1B2C3D4");
@@ -18,4 +18,15 @@ test("remito X: el documento, si se escribe, tiene que ser DNI o CUIT", () => {
   assert.equal(remitoXError({ wanted: true, name: "", doc: "20-12345678-9" }), null);
   assert.match(remitoXError({ wanted: true, name: "", doc: "123" }) ?? "", /DNI/);
   assert.equal(remitoXError({ wanted: false, name: "", doc: "123" }), null);
+});
+
+test("buscar remitos por número, cliente o CUIT", () => {
+  const r = { id: "1", number: 42, branchId: "b", branchName: "Centro", saleId: "s", createdAt: "", customerName: "Kiosco Ana", customerDoc: "27234567894", total: 0, discount: 0, surcharge: 0, voided: false, items: [] };
+  assert.ok(remitoMatches(r, ""));
+  assert.ok(remitoMatches(r, "42"));
+  assert.ok(remitoMatches(r, "00000042"));
+  assert.ok(!remitoMatches(r, "43"));
+  assert.ok(remitoMatches(r, "kiosco"));
+  assert.ok(remitoMatches(r, "23456789"));
+  assert.ok(remitoMatches(r, "27-23456789-4"));
 });

@@ -44,3 +44,36 @@ export function remitoHeaderLines(r: RemitoXPrint): string[] {
   if (doc) lines.push(doc.length === 11 ? `CUIT: ${doc.slice(0, 2)}-${doc.slice(2, 10)}-${doc.slice(10)}` : `DNI: ${doc}`);
   return lines;
 }
+
+/** Un remito guardado (migración 259) con su venta, para buscarlo y reimprimirlo. */
+export interface SavedRemito {
+  id: string;
+  number: number;
+  branchId: string;
+  branchName: string;
+  saleId: string;
+  createdAt: string;
+  customerName: string;
+  customerDoc: string;
+  total: number;
+  discount: number;
+  surcharge: number;
+  voided: boolean;
+  items: Array<{ name: string; unit: "kg" | "unit"; quantity: number; unitPrice: number; discount: number }>;
+}
+
+/**
+ * Filtro de la pantalla Remitos X: un número busca ese número; texto con letras busca en el cliente; 7 a 11 números
+ * buscan el DNI/CUIT. Vacío: todos (los del período).
+ */
+export function remitoMatches(r: SavedRemito, query: string): boolean {
+  const q = query.trim();
+  if (!q) return true;
+  const digits = q.replace(/\D/g, "");
+  if (/^[\d\s.\-/]+$/.test(q)) {
+    // "00000042" es el número 42 (como sale impreso); 7 a 11 cifras de verdad son DNI/CUIT.
+    if (digits.length >= 7 && Number(digits) >= 1_000_000) return r.customerDoc.includes(digits);
+    return r.number === Number(digits);
+  }
+  return r.customerName.toLowerCase().includes(q.toLowerCase());
+}

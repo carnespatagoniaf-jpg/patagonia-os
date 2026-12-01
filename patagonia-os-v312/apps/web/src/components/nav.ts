@@ -281,7 +281,7 @@ export const supermercadoNavGroups: Array<{ heading: string | null; items: NavIt
   {
     heading: "Ventas",
     items: [
-      { page: "sale", label: "Caja", icon: Receipt },
+      { page: "sale", label: "Caja", icon: Receipt, tabs: [{ page: "sale", label: "Caja" }, { page: "remitos", label: "Remitos X" }] },
       { page: "customers", label: "Clientes", icon: Handshake, tabs: [{ page: "customers", label: "Clientes" }, { page: "loyalty", label: "Puntos" }] },
       { page: "orders", label: "Pedidos", icon: NotebookPen },
       { page: "whatsapp", label: "WhatsApp", icon: MessageCircle },
