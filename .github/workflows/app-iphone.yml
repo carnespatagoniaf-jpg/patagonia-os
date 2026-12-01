@@ -62,8 +62,9 @@ jobs:
           xcrun simctl install "$DEVICE" "$APP"
           curl -s -o /dev/null -w "Sistema desde la Mac: %{http_code}\n" https://app.patagoniasystem.com.ar/ || true
           xcrun simctl launch --console-pty "$DEVICE" ar.com.patagoniasystem.app > capturas/consola-app.txt 2>&1 &
-          for t in 15 45 90; do
-            sleep $([ $t = 15 ] && echo 15 || ([ $t = 45 ] && echo 30 || echo 45))
+          # El simulador en la Mac de GitHub es lento (corre la app emulada): capturas cada 30 s hasta 4 minutos.
+          for t in 030 060 090 120 150 180 210 240; do
+            sleep 30
             xcrun simctl io "$DEVICE" screenshot "capturas/1-abre-la-app-${t}s.png"
           done
           xcrun simctl spawn "$DEVICE" log show --last 3m --style compact \
