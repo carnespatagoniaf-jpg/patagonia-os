@@ -1,0 +1,60 @@
+# Supermercado: prueba piloto
+
+Plan para probar el Sistema Supermercado (`docs/SUPERMERCADO.md`) en el súper que se interesó. Armado el 01/12/2026.
+Para entregarle al súper: `Supermercado - Prueba piloto.pdf` (cómo es la prueba y qué necesitamos de ellos).
+
+## Qué está listo y qué no
+
+| Listo para el piloto | Falta / con cuidado |
+|---|---|
+| Caja con lector, varias cajas por sucursal, atajos, devoluciones parciales con nota de crédito | **Percepciones de IIBB en la factura y CAEA (etapa 6b)**: esperan al contador del súper y a ARCA homologación. Si el súper es agente de percepción, las facturas A a responsables inscriptos todavía no llevan la percepción. |
+| Varios códigos de barras por producto, "12*código", carga desde Excel (ahora en tandas: 30.000 productos en menos de un minuto) | Caja sin internet: probada en la PC de desarrollo, falta probarla en su red con un corte real (sesión vencida, cambio de turno durante el corte). Sin internet no hay factura con CAE. |
+| Promociones (2x1, N x M, 2.ª al %, precio por cantidad, % por medio de pago o día) | Qué promoción se aplicó en cada venta no queda guardado todavía (para el reporte de promociones). |
+| Órdenes de compra, recepción escaneando, pedido sugerido, inventario con lector | Puntos: no vencen, las devoluciones no restan puntos, los ajustes a mano no tienen pantalla. |
+| Precios masivos, carteles de góndola, padrones de IIBB (sin tocar facturas) | Venta online: fuera del piloto. |
+| Reportes de cadena y programa de puntos | Rendimiento con su catálogo real: medido en staging con 30.000 productos (ver abajo), falta con sus datos y su internet. |
+
+## Alcance propuesto
+
+- **Una sucursal, una o dos cajas, cuatro semanas.** Las otras cajas siguen con su sistema.
+- **Semana 1, en paralelo:** la caja de prueba cobra con Patagonia y la de al lado con su sistema; al final del día se
+  comparan ventas, medios de pago y stock de 20 productos elegidos.
+- **Semanas 2 a 4:** la caja de prueba solo con Patagonia. Recepción de mercadería y un inventario parcial con lector.
+- Factura: **solo consumidor final (B)** mientras no esté la 6b, salvo que el contador confirme que no son agentes de
+  percepción en la provincia de la sucursal. Las A van por su sistema actual hasta entonces.
+
+## Qué medir
+
+- Tiempo por ticket (de la primera lectura al ticket impreso) y tickets por hora en hora pico.
+- Lecturas que fallan (código sin cargar, código de balanza) y cuántas veces hay que buscar a mano.
+- Diferencias de caja al cerrar el turno; diferencias de stock en los 20 productos de control.
+- Cortes de internet: cuántos, cuánto duraron, si la caja siguió vendiendo y si las ventas subieron solas.
+- Errores de ARCA (facturas rechazadas o pendientes).
+
+## Rendimiento medido en staging (01/12, con vuelta atrás)
+
+- Carga desde Excel: 2.000 productos por tanda en 3,3 s (crear) y 2,9 s (actualizar); 2.000 códigos de barras en 0,3 s.
+  30.000 productos ≈ 50 s.
+- Caja con 30.000 productos y 300.000 movimientos de stock: bajar el catálogo entero son 30 páginas, ~6 s de base (más
+  la red). Por eso, desde 3.000 productos la caja **ya no baja el catálogo después de cada venta**: descuenta el stock en
+  pantalla y lo baja entero cada 10 minutos (`shouldReloadCatalog` en `sale-stock.ts`). Un cambio de precio llega a la
+  caja en hasta 10 minutos o al volver a entrar a la Caja.
+
+## Pasos técnicos (cada uno con el OK del dueño)
+
+1. Mergear en orden: #121 (Reparto) → #124 (Frigorífico) → #126 (Envasado) → #136 (Fiambrería) → #139 (Supermercado).
+   Mergear `main` publica la web (Netlify): las pantallas nuevas están detrás de `companies.features`, nadie las ve sin
+   el sistema prendido.
+2. Migraciones 245–258 en staging (con "aplicala vos") y probar ahí con **una copia de su catálogo**.
+3. Las mismas migraciones en producción (otra vez con "aplicala vos").
+4. Crear la empresa en el panel con el sistema **Supermercado**, sus sucursales y cajas; ARCA: certificado y punto de
+   venta propios del súper (los carga su contador o el dueño del súper; nunca los cargamos nosotros).
+5. Importar productos, códigos de barras, proveedores y clientes (con CUIT para los padrones).
+6. Configurar cada caja: "Esta PC es la Caja N", impresora, lector, balanza, y "Esta PC trabaja sin internet".
+7. Capacitación (una hora con las cajeras, una con el encargado) y arranque en paralelo.
+
+## Decisiones pendientes del dueño
+
+- Precio del Sistema Supermercado (la idea era cobrar por caja) y si el piloto es gratis o con descuento.
+- Fecha de arranque y qué sucursal.
+- Si se espera la etapa 6b antes del piloto o se arranca solo con consumidor final.

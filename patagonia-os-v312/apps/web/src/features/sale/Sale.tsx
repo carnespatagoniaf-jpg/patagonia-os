@@ -48,7 +48,7 @@ import { ShiftPanel } from "./ShiftPanel";
 import { SaleConfigPanel } from "./SaleConfigPanel";
 import { SaleTicketPanel } from "./SaleTicketPanel";
 import { useSaleTicket } from "./useSaleTicket";
-import { applySoldToStock } from "./sale-stock";
+import { applySoldToStock, shouldReloadCatalog } from "./sale-stock";
 import { gramsToKg, suspiciousKgLines, suspiciousKgQuestion } from "./kilos-check";
 import { getMostradorPin } from "./company-settings-service";
 import { PriceListToggle } from "../pricing/PriceListToggle";
@@ -287,11 +287,15 @@ export function Sale() {
   const activeShiftSales = shiftSales.filter((s) => !s.voidedAt);
   const shiftTotal = activeShiftSales.reduce((sum, s) => sum + s.total, 0);
 
+  // Última vez que se bajó el catálogo entero (con catálogo grande no se baja después de cada venta: shouldReloadCatalog).
+  const catalogLoadedAtRef = useRef(0);
+
   async function reloadProducts() {
     if (!isSupabaseConfigured || !branchId) return;
     setLoading(true);
     try {
       setProducts(await listProductsForBranch(branchId));
+      catalogLoadedAtRef.current = Date.now();
     } finally {
       setLoading(false);
     }
@@ -335,15 +339,19 @@ export function Sale() {
     const seq = ++refreshSeqRef.current;
     const span = Sentry.startInactiveSpan({ name: "Mostrador: recarga después de cobrar", op: "mostrador.recarga", forceTransaction: true });
     try {
+      const reloadCatalog = shouldReloadCatalog(products.length, catalogLoadedAtRef.current, Date.now());
       const [freshProducts, open, sales, adjustments, vales] = await Promise.all([
-        listProductsForBranch(branchId),
+        reloadCatalog ? listProductsForBranch(branchId) : Promise.resolve(null),
         getOpenPosShift(branchId, shiftRegister),
         listPosShiftSales(shiftId),
         listPosShiftAdjustments(shiftId),
         listPosShiftVales(shiftId)
       ]);
       if (seq !== refreshSeqRef.current) return;
-      setProducts(freshProducts);
+      if (freshProducts) {
+        setProducts(freshProducts);
+        catalogLoadedAtRef.current = Date.now();
+      }
       if (open?.id !== shiftId) {
         // El turno se cerró o cambió desde otra caja: recarga completa.
         await reloadShift();

@@ -10,6 +10,7 @@ import { listProductsForBranch, setProductsVatRate } from "../inventory/inventor
 import { listSuppliers } from "../purchases/suppliers-service";
 import { listCustomers } from "../customers/customers-service";
 import { importCustomers, importProducts, importSuppliers, type ImportCounts } from "./import-service";
+import { chunks, IMPORT_CHUNK } from "./import-chunks";
 import {
   mapBarcodesToCodes,
   FIELD_LABELS,
@@ -51,6 +52,8 @@ export function ImportData() {
   const [result, setResult] = useState<{ counts: ImportCounts; kind: ImportKind } | null>(null);
   /** Si el archivo vino de un programa de balanza (sin encabezados), cuál. */
   const [scaleSource, setScaleSource] = useState<string | null>(null);
+  /** Importaciones grandes (se mandan en tandas): cuántas filas van. */
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
   async function loadExisting(target: ImportKind) {
     if (!isSupabaseConfigured) return setExisting(new Set());
@@ -161,22 +164,25 @@ export function ImportData() {
     setError("");
     try {
       const payloads = sendable.map((r) => r.payload);
+      const onProgress = (done: number, total: number) => setProgress(total > IMPORT_CHUNK ? { done, total } : null);
       let counts: ImportCounts;
       if (kind === "products") {
         if (!branchId) throw new Error("Elegí una sucursal primero.");
-        counts = await importProducts(branchId, payloads as never, updateExisting);
+        counts = await importProducts(branchId, payloads as never, updateExisting, onProgress);
         // IVA por producto (columna "IVA", opcional): se pone por código, una llamada por alícuota.
         const byRate = new Map<number, string[]>();
         for (const p of payloads as ProductPayload[]) {
           if (p.vat_rate === null) continue;
           byRate.set(p.vat_rate, [...(byRate.get(p.vat_rate) ?? []), p.code]);
         }
-        for (const [rate, codes] of byRate) await setProductsVatRate({ codes, rate, branchId: perBranchProducts ? branchId : null });
+        for (const [rate, codes] of byRate) {
+          for (const part of chunks(codes, 5000)) await setProductsVatRate({ codes: part, rate, branchId: perBranchProducts ? branchId : null });
+        }
       } else if (kind === "suppliers") {
-        counts = await importSuppliers(payloads as never);
+        counts = await importSuppliers(payloads as never, onProgress);
       } else {
         if (!branchId) throw new Error("Elegí una sucursal primero.");
-        counts = await importCustomers(branchId, payloads as never);
+        counts = await importCustomers(branchId, payloads as never, onProgress);
       }
       setResult({ counts, kind });
       setTable(null);
@@ -187,6 +193,7 @@ export function ImportData() {
       setError(err instanceof Error ? err.message : "No se pudo importar.");
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   }
 
@@ -312,7 +319,7 @@ export function ImportData() {
               {summary.errors > 0 && <p className="muted" style={{ fontSize: 13 }}>Las filas con error no se importan. Corregilas en el archivo y subilo de nuevo cuando quieras.</p>}
 
               <button className="price-tools-apply" disabled={busy || sendable.length === 0} onClick={() => void handleImport()}>
-                {busy ? "Importando…" : sendable.length > 0 ? `Importar ${sendable.length} ${KIND_LABELS[kind].toLowerCase()}` : "No hay filas para importar"}
+                {busy ? (progress ? `Importando ${progress.done.toLocaleString("es-AR")} de ${progress.total.toLocaleString("es-AR")}…` : "Importando…") : sendable.length > 0 ? `Importar ${sendable.length} ${KIND_LABELS[kind].toLowerCase()}` : "No hay filas para importar"}
               </button>
             </>
           )}
