@@ -879,6 +879,7 @@ export function AdminCreateClient() {
                         <option value="reparto">Reparto</option>
                         <option value="frigorifico">Frigorífico</option>
                         <option value="envasado">Envasado</option>
+                        <option value="fiambreria">Fiambrería</option>
                       </Select>
                     )}
                   </Field>
@@ -1188,6 +1189,7 @@ export function AdminCreateClient() {
                     <option value="reparto">Reparto</option>
                     <option value="frigorifico">Frigorífico</option>
                     <option value="envasado">Envasado al vacío (plan Planta)</option>
+                    <option value="fiambreria">Fiambrería, quesería</option>
                   </Select>
                 )}
               </Field>

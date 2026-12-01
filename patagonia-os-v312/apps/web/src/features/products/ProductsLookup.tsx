@@ -9,7 +9,8 @@ import { ScaleButton } from "../scales/ScaleButton";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { useBranchZone } from "../pricing/useBranchZone";
-import { planAllows } from "../auth/permissions";
+import { isFiambreria, planAllows } from "../auth/permissions";
+import { pricePer100g } from "./fiambreria";
 import { compareByCode, getCompanyName, listProductPrices, type ProductPriceRow } from "./products-service";
 import { buildPosterHtml, defaultDetail } from "./price-poster";
 
@@ -72,6 +73,8 @@ export function ProductsLookup() {
   const labelRef = useRef<HTMLElement>(null);
   const [companyName, setCompanyName] = useState(isSupabaseConfigured ? "" : "Carnes Patagonia");
   const { profile } = useAuth();
+  // Sistema Fiambrería (250): el precio por kilo también por 100 g ("200 de jamón").
+  const per100 = isFiambreria(profile);
   const { branchId } = useActiveBranch();
   // Plan Empresa (migración 192): el precio de la zona de este local (consulta, cartel y balanza).
   const zone = useBranchZone(branchId);
@@ -126,7 +129,13 @@ export function ProductsLookup() {
   const sizeStyle = labelSize === "cartel" ? null : LABEL_SIZE_STYLES[labelSize];
   const posterHtml =
     labelProduct && labelSize === "cartel"
-      ? buildPosterHtml({ business: companyName, name: labelProduct.name, price: labelProduct.priceRetail, detail: defaultDetail(labelProduct.unit) })
+      ? buildPosterHtml({
+          business: companyName,
+          name: labelProduct.name,
+          price: labelProduct.priceRetail,
+          // Fiambrería (250): el cartel dice también cuánto son 100 g.
+          detail: per100 && labelProduct.unit === "kg" ? `el kilo · ${formatMoney(pricePer100g(labelProduct.priceRetail))} los 100 g` : defaultDetail(labelProduct.unit)
+        })
       : "";
 
   function handlePrint() {
@@ -170,6 +179,7 @@ export function ProductsLookup() {
               <th>Código</th>
               <th>Producto</th>
               <th className="num">Precio</th>
+              {per100 && <th className="num">100 g</th>}
               <th></th>
             </tr>
           </thead>
@@ -179,6 +189,7 @@ export function ProductsLookup() {
                 <td>{product.code}</td>
                 <td>{product.name} <span className="muted">({UNIT_LABELS[product.unit]})</span></td>
                 <td className="num">{formatMoney(product.priceRetail)}</td>
+                {per100 && <td className="num">{product.unit === "kg" ? formatMoney(pricePer100g(product.priceRetail)) : ""}</td>}
                 <td>
                   <button className="secondary" onClick={() => setLabelProduct(product)}>Preparar etiqueta</button>
                 </td>
@@ -258,6 +269,7 @@ export function ProductsLookup() {
             <p style={{ fontSize: sizeStyle.name, fontWeight: 700, margin: 0 }}>{labelProduct.name}</p>
             <p style={{ fontSize: sizeStyle.price, fontWeight: 800, margin: "10px 0 0" }}>{formatMoney(labelProduct.priceRetail)}</p>
             <p className="muted" style={{ marginTop: 4 }}>por {UNIT_LABELS[labelProduct.unit]}</p>
+            {per100 && labelProduct.unit === "kg" && <p style={{ margin: "4px 0 0", fontWeight: 700 }}>{formatMoney(pricePer100g(labelProduct.priceRetail))} los 100 g</p>}
           </div>
           )}
         </section>

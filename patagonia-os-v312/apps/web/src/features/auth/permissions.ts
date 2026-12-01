@@ -267,10 +267,21 @@ export function isEnvasado(profile: UserProfile | null): boolean {
 const ENVASADO_HIDDEN: Permission[] = ["route.sell", "frigo.manage", "freezer.manage", "scales.manage"];
 
 /** Qué producto usa la empresa. Si por error tuviera dos marcas, gana Frigorífico, después Envasado (el panel deja una sola). */
-export type CompanySystem = "comercial" | "reparto" | "frigorifico" | "envasado";
+/**
+ * Sistema Fiambrería (migración 250, pedido del dueño 30/11/2026): companies.features 'sistema_fiambreria'. Fiambrería,
+ * quesería o almacén que vende por peso con balanza pero compra la mercadería hecha: menú propio (fiambreriaNavGroups
+ * en nav.ts) sin Despiece, Frigorífico, venta en ruta, Freezer ni Planta. Precios también por 100 g (fiambreria.ts).
+ */
+export function isFiambreria(profile: UserProfile | null): boolean {
+  return companySystem(profile) === "fiambreria";
+}
+const FIAMBRERIA_HIDDEN: Permission[] = ["carcass.manage", "frigo.manage", "route.sell", "freezer.manage", "planta.manage"];
+
+export type CompanySystem = "comercial" | "reparto" | "frigorifico" | "envasado" | "fiambreria";
 export function companySystem(profile: UserProfile | null): CompanySystem {
   if (profile?.features?.includes("sistema_frigorifico")) return "frigorifico";
   if (profile?.features?.includes("sistema_envasado")) return "envasado";
+  if (profile?.features?.includes("sistema_fiambreria")) return "fiambreria";
   if (profile?.features?.includes("reparto")) return "reparto";
   return "comercial";
 }
@@ -307,6 +318,8 @@ export function can(profile: UserProfile | null, permission: Permission) {
   if (isFrigoSystem(profile) && FRIGO_HIDDEN.includes(permission)) return false;
   // Sistema Envasado (249): sin venta en ruta, Frigorífico, Freezer ni balanzas.
   if (isEnvasado(profile) && ENVASADO_HIDDEN.includes(permission)) return false;
+  // Sistema Fiambrería (250): sin Despiece, Frigorífico, venta en ruta, Freezer ni Planta.
+  if (isFiambreria(profile) && FIAMBRERIA_HIDDEN.includes(permission)) return false;
   // denied_permissions solo puede sacar permisos que el rol ya daba, nunca agregar.
   return !profile.denied_permissions?.includes(permission);
 }
@@ -321,6 +334,8 @@ export const PAGE_PERMISSIONS = {
   orders: "orders.view",
   branches: "branches.manage",
   products: "products.view",
+  // Piezas (migración 251, Sistema Fiambrería): abrir y terminar hormas y bondiolas, con su merma. También la cajera.
+  pieces: "products.view",
   shifts: "sales.create",
   inventory: "inventory.view",
   purchases: "purchases.manage",
@@ -367,7 +382,7 @@ export const PAGE_PERMISSIONS = {
 export type Page = keyof typeof PAGE_PERMISSIONS;
 
 /** Pantallas que solo ve una empresa que las pidió (companies.features, migración 143). Hoy: Martínez, La primera (venta en ruta) y los frigoríficos (migración 169). */
-const PAGE_REQUIRED_FEATURE: Partial<Record<string, string>> = { accounts: "cuentas", expenses: "gastos", sales_report: "reporte_ventas", route: "venta_ruta", route_trucks: "venta_ruta", delivery_routes: "venta_ruta", frigorifico: "frigorifico", orders: "pedidos", freezer: "freezer" };
+const PAGE_REQUIRED_FEATURE: Partial<Record<string, string>> = { accounts: "cuentas", expenses: "gastos", sales_report: "reporte_ventas", route: "venta_ruta", route_trucks: "venta_ruta", delivery_routes: "venta_ruta", frigorifico: "frigorifico", orders: "pedidos", freezer: "freezer", pieces: "sistema_fiambreria" };
 
 /** WhatsApp en la caja (migraciones 217 y 241): viene con el plan Full o más; a un plan menor se le prende a pedido
  * (companies.features 'whatsapp'). Igual que whatsapp_company_enabled en la base. */

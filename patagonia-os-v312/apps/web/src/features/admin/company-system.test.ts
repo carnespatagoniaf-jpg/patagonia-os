@@ -52,3 +52,14 @@ describe("Sistema Envasado (249)", () => {
     assert.equal(SYSTEM_PLAN.frigorifico, undefined);
   });
 });
+
+describe("Sistema Fiambrería (250)", () => {
+  it("se lee de 'sistema_fiambreria' y pasar a Fiambrería apaga los otros", () => {
+    assert.equal(systemOfFeatures(["sistema_fiambreria"]), "fiambreria");
+    assert.deepEqual(systemFeatureSteps(["sistema_envasado"], "fiambreria"), [
+      { feature: "sistema_envasado", enabled: false },
+      { feature: "sistema_fiambreria", enabled: true }
+    ]);
+    assert.equal(SYSTEM_PLAN.fiambreria, undefined);
+  });
+});

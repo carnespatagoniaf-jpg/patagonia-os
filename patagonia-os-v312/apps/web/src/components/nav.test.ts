@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { UserProfile } from "../features/auth/AuthProvider";
 import { canAccessPage, companySystem, firstAccessiblePage } from "../features/auth/permissions";
-import { envasadoNavGroups, frigoNavGroups, navGroups, repartoNavGroups, visibleItem } from "./nav";
+import { envasadoNavGroups, fiambreriaNavGroups, frigoNavGroups, navGroups, repartoNavGroups, visibleItem } from "./nav";
 
 const profile = (role: UserProfile["role"], plan: UserProfile["plan"] = "full", features: string[] = []): UserProfile =>
   ({ id: "u", company_id: "c", branch_id: "b", full_name: "X", role, active: true, plan, features }) as UserProfile;
@@ -147,5 +147,24 @@ describe("Sistema Envasado (migración 249): menú propio que arranca por la pla
   it("el envasador (producción) ve la planta", () => {
     assert.ok(labels(profile("production", "planta", ["sistema_envasado"])).includes("Entre locales"));
     assert.ok(labels(profile("production", "planta", ["sistema_envasado"])).includes("Envasado"));
+  });
+});
+
+describe("Sistema Fiambrería (migración 250): mostrador sin Despiece", () => {
+  const labels = (p: UserProfile) =>
+    fiambreriaNavGroups.flatMap((g) => g.items.map((i) => visibleItem(i, (page) => canAccessPage(p, page)))).filter((i) => i !== null).map((i) => i!.label);
+
+  it("el dueño ve Mostrador, Precios, Stock y lo demás, sin Despiece", () => {
+    const owner = profile("owner", "full", ["sistema_fiambreria"]);
+    assert.equal(companySystem(owner), "fiambreria");
+    const l = labels(owner);
+    for (const x of ["Inicio", "Mostrador", "Clientes", "Precios", "Stock", "Compras", "Caja", "Usuarios", "Reportes"]) assert.ok(l.includes(x), x);
+    assert.ok(!l.includes("Despiece"));
+  });
+
+  it("sin Despiece, Frigorífico, venta en ruta, Freezer ni Planta, pero con balanza y recetas", () => {
+    const admin = profile("admin", "planta", ["sistema_fiambreria", "frigorifico", "venta_ruta", "freezer"]);
+    for (const page of ["carcass", "frigorifico", "route", "freezer", "planta"] as const) assert.equal(canAccessPage(admin, page), false, page);
+    for (const page of ["sale", "products", "inventory", "recipes", "purchases"] as const) assert.equal(canAccessPage(admin, page), true, page);
   });
 });
