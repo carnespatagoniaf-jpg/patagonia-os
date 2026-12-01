@@ -1,0 +1,75 @@
+# App de iPhone (patagonia-os-v312/apps/mobile): se compila en una Mac de GitHub, porque en la PC (Windows) no se puede.
+# Por ahora: compila para el simulador, abre la app en un iPhone simulado y guarda capturas (en "Artifacts" de cada corrida).
+# No publica nada ni toca la web. Cuando esté la cuenta de Apple, acá se suma la firma y la subida a TestFlight.
+name: App iPhone
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [proyecto/app-movil]
+    paths:
+      - "patagonia-os-v312/apps/mobile/**"
+      - ".github/workflows/app-iphone.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulador:
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: patagonia-os-v312/apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar Capacitor
+        run: npm ci --no-workspaces --no-audit --no-fund
+
+      - name: Preparar el proyecto (plugins y pods)
+        run: npx cap sync ios
+
+      - name: Compilar para el simulador
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tail -n 40
+
+      - name: Abrir la app en un iPhone simulado y sacar capturas
+        run: |
+          mkdir -p capturas
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d, reverse=True) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')))")
+          echo "Simulador: $DEVICE"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          APP=$(find build/Build/Products/Debug-iphonesimulator -maxdepth 1 -name "*.app" | head -n 1)
+          xcrun simctl install "$DEVICE" "$APP"
+          xcrun simctl launch "$DEVICE" ar.com.patagoniasystem.app
+          sleep 30
+          xcrun simctl io "$DEVICE" screenshot capturas/1-abre-la-app.png
+          xcrun simctl terminate "$DEVICE" ar.com.patagoniasystem.app || true
+          xcrun simctl io "$DEVICE" screenshot capturas/2-pantalla-de-inicio.png || true
+
+      - name: Guardar capturas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-iphone
+          path: patagonia-os-v312/apps/mobile/capturas
+          if-no-files-found: ignore
