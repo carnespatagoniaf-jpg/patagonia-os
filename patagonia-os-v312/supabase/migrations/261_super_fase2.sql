@@ -29,8 +29,10 @@ grant select on public.pos_supervisor_rules to authenticated;
 drop policy if exists pos_supervisor_rules_company_read on public.pos_supervisor_rules;
 create policy pos_supervisor_rules_company_read on public.pos_supervisor_rules for select to authenticated using (company_id = public.current_company_id());
 
-create or replace function public.save_pos_supervisor_rules(p_remove_line boolean, p_cancel_ticket boolean, p_discount_pct numeric, p_strict_blind_close boolean)
-returns void
+-- Cambiar las reglas pide la clave (si ya hay una): las cajeras suelen usar el usuario del dueño y si no las apagarían.
+drop function if exists public.save_pos_supervisor_rules(boolean, boolean, numeric, boolean);
+create or replace function public.save_pos_supervisor_rules(p_pin text, p_remove_line boolean, p_cancel_ticket boolean, p_discount_pct numeric, p_strict_blind_close boolean)
+returns jsonb
 language plpgsql
 security definer
 set search_path = public
@@ -38,6 +40,7 @@ as $$
 declare
   v_company uuid;
   v_role text;
+  v_matches boolean;
 begin
   select company_id, role into v_company, v_role from public.profiles where id = auth.uid() and active = true;
   if v_company is null then raise exception 'Perfil inválido'; end if;
@@ -45,6 +48,15 @@ begin
   if (coalesce(p_remove_line, false) or coalesce(p_cancel_ticket, false) or p_discount_pct is not null or coalesce(p_strict_blind_close, false))
      and not exists (select 1 from public.company_void_pins where company_id = v_company) then
     raise exception 'Primero cargá la clave de autorización (Caja → Control de caja)';
+  end if;
+  if exists (select 1 from public.company_void_pins where company_id = v_company) then
+    -- Con la clave mala se devuelve {ok:false} (no excepción): así el intento fallido queda contado para el bloqueo.
+    if public.pos_void_pin_locked(v_company) then return jsonb_build_object('ok', false, 'error', 'Clave bloqueada por intentos fallidos: probá en 15 minutos'); end if;
+    v_matches := public.pos_void_pin_matches(v_company, coalesce(p_pin, ''));
+    if not coalesce(v_matches, false) then
+      insert into public.pos_void_pin_failures (company_id, created_by) values (v_company, auth.uid());
+      return jsonb_build_object('ok', false, 'error', 'Clave incorrecta');
+    end if;
   end if;
   if p_discount_pct is not null and (p_discount_pct < 0 or p_discount_pct > 100) then raise exception 'El %% va de 0 a 100'; end if;
   insert into public.pos_supervisor_rules (company_id, pin_remove_line, pin_cancel_ticket, pin_discount_pct, strict_blind_close, updated_by)
@@ -54,10 +66,11 @@ begin
   insert into public.audit_log (company_id, user_id, action, entity_type, entity_id, new_data)
   values (v_company, auth.uid(), 'pos.supervisor_rules', 'company', v_company::text,
     jsonb_build_object('remove_line', p_remove_line, 'cancel_ticket', p_cancel_ticket, 'discount_pct', p_discount_pct, 'strict_blind_close', p_strict_blind_close));
+  return jsonb_build_object('ok', true);
 end;
 $$;
-revoke all on function public.save_pos_supervisor_rules(boolean, boolean, numeric, boolean) from public, anon;
-grant execute on function public.save_pos_supervisor_rules(boolean, boolean, numeric, boolean) to authenticated;
+revoke all on function public.save_pos_supervisor_rules(text, boolean, boolean, numeric, boolean) from public, anon;
+grant execute on function public.save_pos_supervisor_rules(text, boolean, boolean, numeric, boolean) to authenticated;
 
 -- {ok} o {ok:false, locked} / {ok:false, reason:'sin_clave'}. Cada intento fallido suma al bloqueo de 149.
 create or replace function public.verify_supervisor_pin(p_pin text, p_action text, p_detail jsonb default null)

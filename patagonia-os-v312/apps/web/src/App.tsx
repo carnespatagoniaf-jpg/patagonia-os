@@ -40,6 +40,7 @@ const ProductBarcodes = lazyPage(() => import("./features/products/ProductBarcod
 const Promotions = lazyPage(() => import("./features/pricing/Promotions"), "Promotions");
 const PurchaseOrders = lazyPage(() => import("./features/purchases/PurchaseOrders"), "PurchaseOrders");
 const StockTake = lazyPage(() => import("./features/inventory/StockTake"), "StockTake");
+const Expiries = lazyPage(() => import("./features/inventory/Expiries"), "Expiries");
 const IibbPadrones = lazyPage(() => import("./features/invoicing/IibbPadrones"), "IibbPadrones");
 const ChainReport = lazyPage(() => import("./features/reports/ChainReport"), "ChainReport");
 const RemitosX = lazyPage(() => import("./features/sale/RemitosX"), "RemitosX");
@@ -142,6 +143,7 @@ export default function App() {
         {allowed && page === "promotions" && <Promotions />}
         {allowed && page === "purchase_orders" && <PurchaseOrders />}
         {allowed && page === "stock_take" && <StockTake />}
+        {allowed && page === "expiries" && <Expiries />}
         {allowed && page === "iibb" && <IibbPadrones />}
         {allowed && page === "chain_report" && <ChainReport />}
         {allowed && page === "loyalty" && <LoyaltyProgram />}

@@ -70,9 +70,12 @@ export interface SaleTicketDeps {
   boxLabels?: boolean;
   /** Pantalla a pedido 'freezer' (migración 214): una etiqueta guardada en el freezer del local sale de ahí al venderla. */
   freezer?: boolean;
+  /** Supermercado, fase 2 (migración 261): la clave del supervisor para quitar un producto o cancelar el ticket. Sin
+   * esto (o devolviendo true) se quita como siempre. */
+  guardRemoval?: { line?: (name: string, amount: number) => Promise<boolean>; ticket?: (amount: number, lines: number) => Promise<boolean> };
 }
 
-export function useSaleTicket({ products, barcodes = null, supermarketKeys = false, promotions = null, promoBranchId = null, loyaltyDiscount = 0, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false }: SaleTicketDeps) {
+export function useSaleTicket({ products, barcodes = null, supermarketKeys = false, promotions = null, promoBranchId = null, loyaltyDiscount = 0, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false, guardRemoval }: SaleTicketDeps) {
   const [search, setSearch] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -431,8 +434,7 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
       if (!last) return;
       e.preventDefault();
       if (e.key === "Delete") {
-        removeFromCart(last.key);
-        setMessage(`Sacado: ${last.name}.`);
+        void userRemoveLine(last.key);
         return;
       }
       const step = last.unit === "kg" ? 0 : e.key === "+" ? 1 : -1;
@@ -441,8 +443,12 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
         return;
       }
       if (last.quantity + step <= 0) {
-        removeFromCart(last.key);
-        setMessage(`Sacado: ${last.name}.`);
+        void userRemoveLine(last.key);
+        return;
+      }
+      if (step < 0 && guardRemoval?.line) {
+        // Bajar la cantidad también es sacar un producto del ticket.
+        void guardRemoval.line(`1 ${last.name}`, last.unitPrice).then((ok) => ok && updateCartQuantity(last.key, String(last.quantity - 1)));
         return;
       }
       updateCartQuantity(last.key, String(last.quantity + step));
@@ -775,6 +781,40 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
     });
   }
 
+  /** Quitar un renglón a pedido de la cajera (botón ×, Supr): con la regla de supervisor, pide la clave antes. */
+  async function userRemoveLine(key: string) {
+    const line = cart.find((l) => l.key === key);
+    if (!line) return;
+    if (guardRemoval?.line && !(await guardRemoval.line(line.name, lineGross(line)))) {
+      searchInputRef.current?.focus();
+      return;
+    }
+    removeFromCart(key);
+    setMessage(`Sacado: ${line.name}.`);
+    searchInputRef.current?.focus();
+  }
+
+  /** Con la regla de supervisor, bajar la cantidad a mano también pide la clave (es sacar producto del ticket). */
+  const guardsQuantity = Boolean(guardRemoval?.line);
+  async function userLowerQuantity(key: string, quantity: number) {
+    const line = cart.find((l) => l.key === key);
+    if (!line || !(quantity > 0) || quantity >= line.quantity) return;
+    const qtyText = `${(line.quantity - quantity).toLocaleString("es-AR", { maximumFractionDigits: 3 })}${line.unit === "kg" ? " kg de" : ""} ${line.name}`;
+    if (guardRemoval?.line && !(await guardRemoval.line(qtyText, (line.quantity - quantity) * line.unitPrice))) return;
+    updateCartQuantity(key, String(quantity));
+  }
+
+  /** Cancelar el ticket entero a pedido de la cajera (botón, F12). Después de cobrar se usa clearTicket directo. */
+  async function userCancelTicket(confirmFirst = false) {
+    if (cart.length === 0) return;
+    if (confirmFirst && !window.confirm("¿Cancelar este ticket? Se borran todos los renglones.")) return;
+    if (guardRemoval?.ticket && !(await guardRemoval.ticket(total, cart.length))) {
+      searchInputRef.current?.focus();
+      return;
+    }
+    clearTicket();
+  }
+
   function updateCartQuantity(key: string, raw: string) {
     const parsed = Number(raw);
     setCart((current) =>
@@ -1079,7 +1119,7 @@ ${l.name} ${qty}`);
       // Supermercado: F12 cancela el ticket (con confirmación).
       if (supermarketKeys && e.key === "F12" && cart.length > 0 && !busy) {
         e.preventDefault();
-        if (window.confirm("¿Cancelar este ticket? Se borran todos los renglones.")) clearTicket();
+        void userCancelTicket(true);
         return;
       }
       if (isSplit || busy || cart.length === 0 || !shift) return;
@@ -1097,7 +1137,7 @@ ${l.name} ${qty}`);
 
   /** Lista con la que se muestran los precios al buscar: la elegida o la zona del local. */
   const displayListId = priceListId ?? zoneListId;
-  return { promo, promoTicketDiscount, totalBeforeLoyalty, priceListId, setPriceListId: choosePriceList, applyPriceListToAll, setLinePriceList, mixedPrices, displayListId, search, setSearch, highlightedIndex, setHighlightedIndex, showProductTable, setShowProductTable, cart, setCart, itemDiscounts, setItemDiscounts, saleDiscount, setSaleDiscount, saleDiscountMode, setSaleDiscountMode, saleSurcharge, setSaleSurcharge, saleSurchargeMode, setSaleSurchargeMode, showDiscountForm, setShowDiscountForm, showManualForm, setShowManualForm, weighing, setWeighing, manualDesc, setManualDesc, manualPrice, setManualPrice, manualQty, setManualQty, manualUnit, setManualUnit, payments, setPayments, confirmCharge, setConfirmCharge, cashTendered, setCashTendered, focusRowIndex, setFocusRowIndex, searchInputRef, accountSelectRefs, amountInputRefs, cashTenderedRef, chargeButtonRef, grossTotal, itemDiscountTotal, saleSurchargeRaw, saleSurchargeValue, saleDiscountRaw, saleDiscountValue, total, hasAdjustment, isSplit, singleAccount, isSingleCash, tenderedValue, change, splitPaymentsTotal, splitRemaining, filteredProducts, CATEGORY_LESS_LABEL, productGroups, searchMatches, activeMatchIndex, quickAdd, addProductFromSearch, addManualItem, handleSearchKeyDown, removeFromCart, updateCartQuantity, clearTicket, detailing, startTicketDetail, stopTicketDetail, commitScaleTickets, papers, readingScaleTicket, scaleTicketChoices, setScaleTicketChoices, addScaleTicket, addPaymentRow, removePaymentRow, updatePaymentRow, selectSinglePaymentAccount };
+  return { promo, promoTicketDiscount, totalBeforeLoyalty, priceListId, setPriceListId: choosePriceList, applyPriceListToAll, setLinePriceList, mixedPrices, displayListId, search, setSearch, highlightedIndex, setHighlightedIndex, showProductTable, setShowProductTable, cart, setCart, itemDiscounts, setItemDiscounts, saleDiscount, setSaleDiscount, saleDiscountMode, setSaleDiscountMode, saleSurcharge, setSaleSurcharge, saleSurchargeMode, setSaleSurchargeMode, showDiscountForm, setShowDiscountForm, showManualForm, setShowManualForm, weighing, setWeighing, manualDesc, setManualDesc, manualPrice, setManualPrice, manualQty, setManualQty, manualUnit, setManualUnit, payments, setPayments, confirmCharge, setConfirmCharge, cashTendered, setCashTendered, focusRowIndex, setFocusRowIndex, searchInputRef, accountSelectRefs, amountInputRefs, cashTenderedRef, chargeButtonRef, grossTotal, itemDiscountTotal, saleSurchargeRaw, saleSurchargeValue, saleDiscountRaw, saleDiscountValue, total, hasAdjustment, isSplit, singleAccount, isSingleCash, tenderedValue, change, splitPaymentsTotal, splitRemaining, filteredProducts, CATEGORY_LESS_LABEL, productGroups, searchMatches, activeMatchIndex, quickAdd, addProductFromSearch, addManualItem, handleSearchKeyDown, removeFromCart, userRemoveLine, userCancelTicket, guardsQuantity, userLowerQuantity, updateCartQuantity, clearTicket, detailing, startTicketDetail, stopTicketDetail, commitScaleTickets, papers, readingScaleTicket, scaleTicketChoices, setScaleTicketChoices, addScaleTicket, addPaymentRow, removePaymentRow, updatePaymentRow, selectSinglePaymentAccount };
 }
 
 export type SaleTicket = ReturnType<typeof useSaleTicket>;

@@ -31,12 +31,15 @@ declare
 begin
   -- Sin clave de autorización no se pueden prender los controles.
   begin
-    perform public.save_pos_supervisor_rules(true, false, null, false);
+    perform public.save_pos_supervisor_rules(null, true, false, null, false);
     raise exception 'prendió sin clave';
   exception when raise_exception then if sqlerrm = 'prendió sin clave' then raise; end if;
   end;
   perform public.set_pos_void_pin(null, '4321');
-  perform public.save_pos_supervisor_rules(true, true, 10, true);
+  -- Con clave cargada, cambiar las reglas la pide.
+  if (public.save_pos_supervisor_rules('9999', true, true, 10, true)->>'ok')::boolean then raise exception 'guardó con la clave mala'; end if;
+  if exists (select 1 from pos_supervisor_rules where company_id = '00000000-0000-0000-0000-0000000d2611') then raise exception 'quedaron reglas con la clave mala'; end if;
+  if not (public.save_pos_supervisor_rules('4321', true, true, 10, true)->>'ok')::boolean then raise exception 'no guardó con la clave buena'; end if;
   if not (select strict_blind_close from pos_supervisor_rules where company_id = '00000000-0000-0000-0000-0000000d2611') then raise exception 'no guardó las reglas'; end if;
 
   -- Clave del supervisor: bien, mal; queda en la auditoría.
@@ -77,7 +80,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000d2619
 do $$
 begin
   begin
-    perform public.save_pos_supervisor_rules(false, false, null, false);
+    perform public.save_pos_supervisor_rules('4321', false, false, null, false);
     raise exception 'la cajera cambió las reglas';
   exception when raise_exception then if sqlerrm = 'la cajera cambió las reglas' then raise; end if;
   end;
@@ -91,5 +94,10 @@ begin
 end $$;
 
 reset role;
+-- Los intentos fallidos (la regla con clave mala y la verificación con clave mala) cuentan para el bloqueo de 149.
+do $$
+begin
+  if (select count(*) from pos_void_pin_failures where company_id = '00000000-0000-0000-0000-0000000d2611') <> 2 then raise exception 'no contó los intentos fallidos'; end if;
+end $$;
 select 'ok 261_super_fase2';
 rollback;

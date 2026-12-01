@@ -44,6 +44,11 @@ import { buildTestTicket, getThermalPrintSettings, isThermalPrinterPaired, print
 import { pingPrintAgent } from "./printer-agent";
 import { DEFAULT_SCALE_CONFIG, getBranchScaleConfig, type ScaleConfig } from "./scale-config-service";
 import { CloseSummaryView, MovementReceiptView, ReceiptView } from "./SaleReceipts";
+import { useSupervisor } from "./useSupervisor";
+import { usePointCharge } from "./usePointCharge";
+import { pointReference } from "./point";
+import { linkTerminalOrderSale, listPaymentTerminals, type PaymentTerminal, type PointOrder } from "./point-service";
+import { discountNeedsPin, manualDiscountPct, NO_SUPERVISOR_RULES } from "./supervisor";
 import { ShiftPanel } from "./ShiftPanel";
 import { SaleConfigPanel } from "./SaleConfigPanel";
 import { SaleTicketPanel } from "./SaleTicketPanel";
@@ -104,6 +109,9 @@ export function Sale() {
     listBarcodes().then(setBarcodeList).catch(() => undefined);
   }, [supermercado, branchId]);
   const barcodes = useMemo(() => (supermercado ? barcodeMap(barcodeList) : null), [supermercado, barcodeList]);
+  // Clave del supervisor (Supermercado, fase 2, migración 261). Las reglas valen solo con el PIN para anular cargado
+  // (es la misma clave): si el dueño la saca, la caja sigue como antes en vez de quedar trabada.
+  const supervisor = useSupervisor(supermercado);
   // Promociones (migración 255): la caja las aplica sola; la lista queda guardada para usarla sin internet.
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   useEffect(() => {
@@ -116,6 +124,19 @@ export function Sale() {
     if (branchId) setRegisterNoState(readRegisterNo(branchId));
   }, [branchId]);
   const shiftRegister = supermercado ? registerNo : null;
+  // Posnet integrado (Supermercado, fase 2, migración 261): el posnet de ESTA caja (sucursal + número de caja).
+  const [terminals, setTerminals] = useState<PaymentTerminal[]>([]);
+  useEffect(() => {
+    if (!supermercado || !isSupabaseConfigured) return;
+    listPaymentTerminals().then(setTerminals).catch(() => setTerminals([]));
+  }, [supermercado, branchId]);
+  const myTerminal = useMemo(
+    () => terminals.find((t) => t.active && t.branchId === branchId && t.registerNo === registerNo) ?? null,
+    [terminals, branchId, registerNo]
+  );
+  const point = usePointCharge();
+  /** Cobro aprobado en el posnet cuya venta todavía no se guardó (si falla el guardado, reintentar no cobra de nuevo). */
+  const pointPaidRef = useRef<{ fingerprint: string; order: PointOrder; amount: number } | null>(null);
   const stockById = useMemo(() => (supermercado ? new Map(products.map((p) => [p.id, p.stock])) : null), [supermercado, products]);
   const [showReturn, setShowReturn] = useState(false);
   // Puntos (etapa 7, migración 258): el cliente que se identificó en esta venta y cuántos canjea.
@@ -141,6 +162,23 @@ export function Sale() {
   // ninguno configurado (en ese caso no se pide nada, como antes).
   const [mostradorPin, setMostradorPinValue] = useState<string | null>(null);
   const [voidPinRequired, setVoidPinRequired] = useState(false);
+  const [voidPinKnown, setVoidPinKnown] = useState(false);
+  const supRules = voidPinRequired ? supervisor.rules : NO_SUPERVISOR_RULES;
+  const strictBlindClose = supRules.strictBlindClose;
+  const { authorize } = supervisor;
+  const guardRemoval = useMemo(() => ({
+    line: supRules.removeLine
+      ? (name: string, amount: number) => authorize("quitar_producto", `Quitar ${name} (${formatMoney(amount)}) del ticket.`, { producto: name, importe: Math.round(amount * 100) / 100 })
+      : undefined,
+    ticket: supRules.cancelTicket
+      ? (amount: number, lines: number) => authorize("cancelar_ticket", `Cancelar el ticket de ${formatMoney(amount)} (${lines} renglón${lines === 1 ? "" : "es"}).`, { importe: amount, renglones: lines })
+      : undefined
+  }), [supRules.removeLine, supRules.cancelTicket, authorize]);
+  /** Descuento a mano que ya autorizó el supervisor en este ticket (si lo agrandan, la pide de nuevo). */
+  const discountAuthRef = useRef(0);
+  // Caja a ciegas estricta: el resultado del cierre se ve recién con la clave.
+  const [closeRevealed, setCloseRevealed] = useState(false);
+  const pendingClosePrintRef = useRef<Uint8Array | null>(null);
   const [pinUnlocked, setPinUnlocked] = useState(false);
   const [pinPromptFor, setPinPromptFor] = useState<null | "movements" | "caja">(null);
   // Arranca siempre oculto, incluso para quien SÍ puede verlo -- la idea no
@@ -242,7 +280,7 @@ export function Sale() {
       cancelled = true;
     };
   }, [branchId]);
-  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")) });
+  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval });
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.
@@ -260,6 +298,10 @@ export function Sale() {
     setMessage(missing.length > 0 ? `Del pedido no se encontró: ${missing.join(", ")}. Agregalo a mano si corresponde.` : "");
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando llegan los productos de la sucursal
   }, [products.length > 0, branchId]);
+  // Ticket vacío (cobrado o cancelado): la próxima venta arranca sin descuento autorizado.
+  useEffect(() => {
+    if (ticket.cart.length === 0) discountAuthRef.current = 0;
+  }, [ticket.cart.length]);
   // Si se vacía el ticket a mano, ya no es el pedido.
   useEffect(() => {
     if (chargingOrder && ticket.cart.length === 0 && !busy) setChargingOrder(null);
@@ -425,7 +467,7 @@ export function Sale() {
 
   useEffect(() => {
     void getMostradorPin().then(setMostradorPinValue);
-    void hasPosVoidPin().then(setVoidPinRequired).catch(() => setVoidPinRequired(false));
+    void hasPosVoidPin().then((has) => { setVoidPinRequired(has); setVoidPinKnown(true); }).catch(() => setVoidPinRequired(false));
   }, []);
 
   useEffect(() => {
@@ -769,7 +811,7 @@ export function Sale() {
         setMessage("Ingresá cuánto te dio el cliente (tiene que alcanzar para el total).");
         return;
       }
-      if (!isSingleCash && !payments[0].reference.trim()) {
+      if (!isSingleCash && !payments[0].reference.trim() && !(myTerminal && payments[0].accountId === myTerminal.accountId)) {
         setMessage("Cargá el cupón o número de operación de este pago.");
         return;
       }
@@ -788,6 +830,18 @@ export function Sale() {
       }
     }
 
+    // Descuento a mano grande (Supermercado, 261): pide la clave del supervisor antes de cobrar.
+    const manualDiscount = cart.reduce((sum, l) => sum + (parseAmount(itemDiscounts[l.key] || "0") || 0), 0) + saleDiscountValue;
+    if (discountNeedsPin(supRules, ticket.grossTotal, manualDiscount, discountAuthRef.current)) {
+      const pct = Math.round(manualDiscountPct(ticket.grossTotal, manualDiscount) * 10) / 10;
+      const ok = await authorize("descuento", `Descuento a mano de ${formatMoney(manualDiscount)} (${pct.toLocaleString("es-AR")}% del ticket de ${formatMoney(ticket.grossTotal)}).`, { descuento: manualDiscount, porcentaje: pct, subtotal: ticket.grossTotal });
+      if (!ok) {
+        setMessage("Sin la clave del supervisor no se cobra con ese descuento: bajalo o sacalo.");
+        return;
+      }
+      discountAuthRef.current = manualDiscount;
+    }
+
     // El medio de pago ya es válido -- pero todavía no se cobra. Primer
     // Enter/clic solo arma el cartel de confirmación (ver el botón más
     // abajo); recién el segundo, con el cartel ya armado, cobra de
@@ -799,6 +853,27 @@ export function Sale() {
       return;
     }
     setConfirmCharge(false);
+
+    // Posnet integrado: con la cuenta del posnet de esta caja, primero se cobra en el posnet y recién aprobado se
+    // guarda la venta. Si el guardado falla, el cobro aprobado queda para el reintento con el mismo ticket.
+    let pointOrder: PointOrder | null = null;
+    if (isSupabaseConfigured && myTerminal && !isSplit && payments[0]?.accountId === myTerminal.accountId) {
+      const fingerprint = JSON.stringify([shift.id, total, cart.map((l) => [l.key, l.quantity])]);
+      if (pointPaidRef.current?.fingerprint === fingerprint) {
+        pointOrder = pointPaidRef.current.order;
+      } else {
+        if (pointPaidRef.current && !window.confirm(`Ya se cobró ${formatMoney(pointPaidRef.current.amount)} con el posnet para un ticket que no se guardó y el ticket cambió. ¿Mandar un cobro NUEVO al posnet? (El anterior se devuelve desde Mercado Pago.)`)) return;
+        setBusy(true);
+        setMessage("");
+        pointOrder = await point.run(myTerminal, total, crypto.randomUUID(), `Venta caja ${registerNo}`);
+        setBusy(false);
+        if (!pointOrder) {
+          setMessage("No se cobró con el posnet: el ticket sigue abierto.");
+          return;
+        }
+        pointPaidRef.current = { fingerprint, order: pointOrder, amount: total };
+      }
+    }
 
     setBusy(true);
     setMessage("");
@@ -867,7 +942,7 @@ export function Sale() {
       }));
       const paymentsPayload = isSplit
         ? payments.map((p) => ({ accountId: p.accountId, amount: parseAmount(p.amount || "0") || 0, reference: p.reference.trim() || undefined }))
-        : [{ accountId: payments[0].accountId, amount: total, reference: payments[0].reference.trim() || undefined }];
+        : [{ accountId: payments[0].accountId, amount: total, reference: pointOrder ? pointReference(pointOrder) : payments[0].reference.trim() || undefined }];
 
       const salePayload: CreatePosSaleInput = {
         branchId,
@@ -957,6 +1032,11 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       };
       // Venta guardada (o en la cola con su clave): la próxima es otra venta, con otra clave.
       saleKeyRef.current = null;
+      // El cobro del posnet queda unido a su venta (sin conexión no hay número de venta: queda el cupón en el pago).
+      if (pointOrder) {
+        pointPaidRef.current = null;
+        if (saleId && !queuedOffline) void linkTerminalOrderSale(pointOrder.reference, saleId).catch(() => undefined);
+      }
       // La factura se pide recién con la venta guardada (necesita su número de venta)
       // y antes de imprimir: si ARCA la autoriza, el papel sale como factura con CAE y QR.
       let invoiceText = "";
@@ -1043,7 +1123,10 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         : typeof err === "object" && err !== null && "message" in err && typeof (err as { message?: unknown }).message === "string"
           ? (err as { message: string }).message
           : "";
-      setMessage(raw || "No se pudo registrar la venta.");
+      const pointNote = pointOrder
+        ? ` OJO: el posnet ya cobró ${formatMoney(total)} (${pointReference(pointOrder)}). Corregí y tocá Cobrar de nuevo con el mismo ticket: no se vuelve a cobrar. Si no se puede, devolvé el pago desde Mercado Pago.`
+        : "";
+      setMessage((raw || "No se pudo registrar la venta.") + pointNote);
     } finally {
       setBusy(false);
       chargeSpan.end();
@@ -1130,9 +1213,11 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       setShowCloseConfirm(false);
       // Ticket del cierre, solo con "Imprimir automáticamente" prendido (igual que el de cada venta). Antes de la 164
       // se veía el detalle y se imprimía con un botón; con el cierre a ciegas la cajera se quedaba sin ticket.
-      void autoPrintCloseTicket(
-        buildCloseTicketBytes({ summary: result, branchName: currentBranchName(), accounts, adjustments: adjustmentsSnapshot, vales: valesSnapshot, supplierPayments: supplierPayments ?? [] })
-      );
+      const closeBytes = buildCloseTicketBytes({ summary: result, branchName: currentBranchName(), accounts, adjustments: adjustmentsSnapshot, vales: valesSnapshot, supplierPayments: supplierPayments ?? [] });
+      // Caja a ciegas estricta (261): el ticket del cierre dice cuánto tendría que haber; sale cuando el supervisor lo ve.
+      setCloseRevealed(!strictBlindClose);
+      pendingClosePrintRef.current = strictBlindClose ? closeBytes : null;
+      if (!strictBlindClose) void autoPrintCloseTicket(closeBytes);
       await reloadShift();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudo cerrar el turno.");
@@ -1515,6 +1600,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             accounts={accounts}
             busy={busy}
             onCheckout={checkout}
+            pointAccountId={myTerminal?.accountId ?? null}
             priceLists={priceLists}
             priceSlot={
               priceLists.length > 0 ? (
@@ -1545,6 +1631,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             branchId={branchId ?? null}
             shift={shift}
             canSeeShiftTotals={canSeeShiftTotals}
+            strictBlindClose={strictBlindClose}
             canManageTreasury={canManageTreasury}
             canUseEmployees={planAllows(profile, "estandar")}
             products={products}
@@ -1615,6 +1702,9 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           refreshKey={shiftSales.length - activeShiftSales.length}
           scaleCloseControl={scaleCloseControl}
           onScaleCloseControlChange={setScaleCloseOverride}
+          supervisor={supermercado ? { rules: supervisor.rules, hasPin: voidPinKnown ? voidPinRequired : null, onSaved: supervisor.setRules } : undefined}
+          requireUnlock={strictBlindClose ? () => authorize("control_caja", "El control de caja muestra cómo cerró cada cajera.") : undefined}
+          point={supermercado ? { accounts, onChanged: () => void listPaymentTerminals().then(setTerminals).catch(() => undefined) } : undefined}
         />
       )}
 
@@ -1638,7 +1728,28 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         />
       )}
 
-      {closeSummary && !canSeeShiftTotals && (
+      {closeSummary && strictBlindClose && !closeRevealed && (
+        <section className="panel" style={{ marginTop: 18 }}>
+          <h2 style={{ marginTop: 0 }}>Caja cerrada</h2>
+          <p style={{ marginTop: 0 }}>Lo que contaste quedó guardado. El resultado del cierre lo ve el supervisor.</p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              onClick={async () => {
+                if (!(await authorize("ver_cierre", "Ver si la caja dio bien, faltó o sobró."))) return;
+                setCloseRevealed(true);
+                const bytes = pendingClosePrintRef.current;
+                pendingClosePrintRef.current = null;
+                if (bytes) void autoPrintCloseTicket(bytes);
+              }}
+            >
+              Ver resultado (clave del supervisor)
+            </button>
+            <button className="secondary" onClick={() => { setCloseSummary(null); pendingClosePrintRef.current = null; }}>Listo</button>
+          </div>
+        </section>
+      )}
+
+      {closeSummary && !canSeeShiftTotals && (!strictBlindClose || closeRevealed) && (
         <section className="panel" style={{ marginTop: 18 }}>
           <h2 style={{ marginTop: 0 }}>Caja cerrada</h2>
           {closeSummary.difference === null ? (
@@ -1653,7 +1764,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         </section>
       )}
 
-      {closeSummary && (
+      {closeSummary && (!strictBlindClose || closeRevealed) && (
         <CloseSummaryView
           summary={closeSummary}
           accounts={accounts}
@@ -1669,6 +1780,8 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           onPrint={() => handlePrint()}
         />
       )}
+      {supervisor.dialog}
+      {point.dialog}
     </>
   );
 }
