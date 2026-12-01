@@ -8,6 +8,8 @@ import { listProductsForBranch, setProductsVatRate } from "../inventory/inventor
 import { listSuppliers } from "../purchases/suppliers-service";
 import { listCustomers } from "../customers/customers-service";
 import { importCustomers, importProducts, importSuppliers, type ImportCounts } from "./import-service";
+import { buildPriceListTable, type ReadPriceItem } from "./price-list-photo";
+import { readPriceListFile } from "./price-list-reader-service";
 import {
   FIELD_LABELS,
   TEMPLATES,
@@ -47,6 +49,9 @@ export function ImportData() {
   const [result, setResult] = useState<{ counts: ImportCounts; kind: ImportKind } | null>(null);
   /** Si el archivo vino de un programa de balanza (sin encabezados), cuál. */
   const [scaleSource, setScaleSource] = useState<string | null>(null);
+  /** Lo que avisó la lectura de la foto de la lista de precios (si los datos vinieron de ahí). */
+  const [photoNotes, setPhotoNotes] = useState<string[] | null>(null);
+  const [photoProgress, setPhotoProgress] = useState("");
 
   async function loadExisting(target: ImportKind) {
     if (!isSupabaseConfigured) return setExisting(new Set());
@@ -72,6 +77,7 @@ export function ImportData() {
   function reset(nextKind?: ImportKind) {
     setTable(null);
     setScaleSource(null);
+    setPhotoNotes(null);
     setFileName("");
     setPasteText("");
     setError("");
@@ -100,12 +106,51 @@ export function ImportData() {
       const scale = kind === "products" ? convertScaleExport(data) : null;
       if (scale) data = scale.table;
       setScaleSource(scale?.source ?? null);
+      setPhotoNotes(null);
       if (data.length < 2) throw new Error("El archivo no tiene filas de datos (tiene que haber una fila de encabezados y al menos una fila más).");
       setFileName(file.name);
       setTable(data);
     } catch (err) {
       setTable(null);
       setError(err instanceof Error ? err.message : "No se pudo leer el archivo.");
+    }
+  }
+
+  /** Fotos (o PDF) de la lista de precios: la misma vista previa que un Excel. */
+  async function handlePhotos(files: File[]) {
+    if (files.length === 0 || photoProgress) return;
+    setError("");
+    setResult(null);
+    setTable(null);
+    setScaleSource(null);
+    setPhotoNotes(null);
+    try {
+      if (!branchId) throw new Error("Elegí una sucursal primero.");
+      const items: ReadPriceItem[] = [];
+      const notes: string[] = [];
+      const prefix = (i: number) => (files.length > 1 ? `Foto ${i + 1}: ` : "");
+      for (const [i, file] of files.entries()) {
+        setPhotoProgress(files.length > 1 ? `Leyendo la foto ${i + 1} de ${files.length}…` : "Leyendo la foto…");
+        const list = await readPriceListFile(file);
+        items.push(...list.items);
+        notes.push(...list.warnings.map((w) => prefix(i) + w));
+        if (list.items.length === 0 && list.warnings.length === 0) notes.push(`${prefix(i)}no se encontraron productos con precio.`);
+      }
+      if (items.length === 0) throw new Error(["No se encontraron productos con precio en la foto.", ...notes].join(" "));
+      const current = (await listProductsForBranch(branchId, true)).map((p) => ({ code: p.code, name: p.name }));
+      const built = buildPriceListTable(items, current);
+      if (built.duplicates > 0) notes.push(`${built.duplicates} repetido(s) entre las fotos: quedó el primero.`);
+      if (built.matchedExisting > 0) {
+        notes.push(`${built.matchedExisting} ya estaba(n) cargado(s) con el mismo nombre: se les actualiza el precio.`);
+        setUpdateExisting(true);
+      }
+      setPhotoNotes(notes);
+      setFileName(files.length > 1 ? `${files.length} fotos de la lista de precios` : "foto de la lista de precios");
+      setTable(built.table);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo leer la foto.");
+    } finally {
+      setPhotoProgress("");
     }
   }
 
@@ -116,6 +161,7 @@ export function ImportData() {
     const scale = kind === "products" ? convertScaleExport(data) : null;
     if (scale) data = scale.table;
     setScaleSource(scale?.source ?? null);
+    setPhotoNotes(null);
     if (data.length < 2) {
       setTable(null);
       setError("Pegá la fila de encabezados y al menos una fila de datos, copiadas desde Excel.");
@@ -190,6 +236,28 @@ export function ImportData() {
           ))}
         </div>
 
+        {kind === "products" && (
+          <div className="import-photo">
+            <p style={{ margin: "0 0 6px" }}>
+              <strong>¿No tenés Excel?</strong> Sacale una foto a la lista de precios (impresa, escrita a mano o la pizarra) y el sistema arma los productos solo.
+              Si son varias hojas, elegí todas las fotos juntas.
+            </p>
+            <label className="import-file">
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                multiple
+                disabled={Boolean(photoProgress)}
+                onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; void handlePhotos(f); }}
+              />
+            </label>
+            {photoProgress && <p className="muted" style={{ margin: "6px 0 0" }}>{photoProgress} (tarda unos segundos por foto)</p>}
+            <p className="muted" style={{ margin: "8px 0 0", fontSize: 13 }}>
+              ¿Ya los tenés cargados en la balanza (Kretz o Systel)? Conectala en <strong>Stock → Mis balanzas</strong> y tocá <strong>Traer productos a Patagonia</strong>: entran con el mismo número, nombre y precio.
+            </p>
+          </div>
+        )}
+
         <ol className="import-steps">
           <li>
             <strong>Bajá la plantilla</strong> y completala con tus datos (o usá tu propio archivo: reconocemos columnas como Código, Nombre, Precio, Costo, Stock, Categoría).
@@ -230,6 +298,12 @@ export function ImportData() {
             <button className="secondary" onClick={() => reset()}>Empezar de nuevo</button>
           </div>
 
+          {photoNotes && (
+            <div className="message" style={{ margin: "0 0 8px" }}>
+              <strong>Leído de la foto.</strong> Revisá los precios y si cada producto va por kg o por unidad antes de importar; después se pueden cambiar en Stock.
+              {photoNotes.length > 0 && <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{photoNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+            </div>
+          )}
           {scaleSource && (
             <p className="message" style={{ margin: "0 0 8px" }}>
               Archivo del {scaleSource}: se tomaron la sección (como categoría), el código PLU, el nombre, el precio y si va por peso o por unidad.
@@ -274,13 +348,14 @@ export function ImportData() {
               <div className="import-preview">
                 <table className="data-table">
                   <thead>
-                    <tr><th>Fila</th><th>Dato</th><th>Estado</th><th>Detalle</th></tr>
+                    <tr><th>Fila</th><th>Dato</th>{kind === "products" && <th>Precio</th>}<th>Estado</th><th>Detalle</th></tr>
                   </thead>
                   <tbody>
                     {rows.slice(0, PREVIEW_LIMIT).map((r) => (
                       <tr key={r.row}>
                         <td>{r.row}</td>
                         <td>{r.label}</td>
+                        {kind === "products" && <td>{productPriceText(r.payload as ProductPayload | undefined)}</td>}
                         <td><span className={`import-chip import-${r.status}`}>{STATUS_LABELS[r.status]}</span></td>
                         <td className="muted" style={{ fontSize: 12 }}>{[...r.errors, ...r.warnings].join(" · ")}</td>
                       </tr>
@@ -301,4 +376,11 @@ export function ImportData() {
       )}
     </>
   );
+}
+
+/** "$12.500 / kg" para la vista previa de productos. */
+function productPriceText(p: ProductPayload | undefined): string {
+  if (!p || p.price_retail === null) return "";
+  const unit = p.unit === "kg" ? "kg" : p.unit === "box" ? "caja" : "unidad";
+  return `$${p.price_retail.toLocaleString("es-AR", { maximumFractionDigits: 2 })} / ${unit}`;
 }

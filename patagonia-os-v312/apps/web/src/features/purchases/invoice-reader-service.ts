@@ -5,7 +5,7 @@ import { parseReadInvoice, type ReadInvoice } from "./invoice-draft";
 const MAX_SIDE = 2000;
 const MAX_PDF_BYTES = 6 * 1024 * 1024;
 
-function blobToBase64(blob: Blob): Promise<string> {
+export function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -18,10 +18,10 @@ function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /** Achica la foto del celular (suele tener 4000 px y 5 MB) a JPEG de 2000 px. */
-async function shrinkImage(file: File): Promise<{ data: string; mediaType: string }> {
+export async function shrinkImage(file: File, maxSide = MAX_SIDE): Promise<{ data: string; mediaType: string }> {
   const bitmap = await createImageBitmap(file).catch(() => null);
   if (!bitmap) throw new Error("No se pudo abrir la foto. Probá con otra (JPG o PNG).");
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
