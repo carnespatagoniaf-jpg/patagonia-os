@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  Apple, Baby, Beef, Candy, Carrot, Check, ChevronLeft, ChevronRight, Clock, Cookie, Croissant, CupSoda, Egg, Fish, MapPin, Megaphone,
+  Apple, Baby, Banknote, Beef, CalendarDays, Candy, Carrot, Check, CreditCard, Landmark, QrCode, ChevronLeft, ChevronRight, Clock, Cookie, Croissant, CupSoda, Egg, Fish, MapPin, Megaphone,
   MessageCircle, Milk, Minus, Package, PawPrint, Plus, Sandwich, Search, ShoppingBag, ShoppingCart, Snowflake, Sparkles, SprayCan,
   Store as StoreIcon, Tag, Truck, Utensils, Wine, X
 } from "lucide-react";
 import { argentinaToday } from "../pricing/promo-engine";
 import { ICON_TINT, categoryIcon, groupForHome, type CategoryIcon } from "./category-look";
 import {
-  addToCart, cartTotals, cleanCart, money, orderDays, promoBadge, promoFor, promoSavings, qtyText, whatsappLink,
-  type Cart, type StoreProduct, type StorePromotion
+  ALL_PAYMENTS, PAYMENT_LABELS, addToCart, cartTotals, cleanCart, money, orderDays, promoBadge, promoFor, promoSavings, qtyText, whatsappLink,
+  type Cart, type PaymentMethod, type StoreProduct, type StorePromotion
 } from "./storefront-logic";
+import { isOffImage } from "./product-photos";
 import { loadPublicStore, placeOrder, type PublicStore as Store } from "./storefront-service";
 import "./storefront.css";
 
@@ -44,7 +45,10 @@ export function PublicStore({ slug }: { slug: string }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const [onlyOffers, setOnlyOffers] = useState(false);
-  const [form, setForm] = useState({ name: "", phone: "", delivery: "retiro" as "retiro" | "envio", address: "", day: argentinaToday().date, notes: "", website: "" });
+  const [form, setForm] = useState({
+    name: "", phone: "", delivery: "retiro" as "retiro" | "envio", address: "", day: argentinaToday().date, slot: "" as "" | "manana" | "tarde",
+    payment: "" as PaymentMethod | "", cashWith: "", notes: "", website: ""
+  });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ code: string; total: number; day: string } | null>(null);
@@ -92,6 +96,7 @@ export function PublicStore({ slug }: { slug: string }) {
   if (data === null) return <Shell><Empty title="Esta tienda no está disponible" text="Puede que esté cerrada por ahora. Probá más tarde o escribile al negocio." /></Shell>;
 
   const { store } = data;
+  const offPhotos = data.products.some((p) => isOffImage(p.image));
   const totals = cartTotals(store, byId, cart, form.delivery);
   const savings = promoSavings(cart, byId, promos);
   const step = (p: StoreProduct, dir: 1 | -1) => setCart((c) => addToCart(c, p, dir));
@@ -113,9 +118,16 @@ export function PublicStore({ slug }: { slug: string }) {
     if (form.phone.replace(/\D/g, "").length < 8) return setError("Poné tu teléfono con característica.");
     if (form.delivery === "envio" && form.address.trim().length < 5) return setError("Poné la dirección de entrega.");
     if (totals.belowMin) return setError(`La compra mínima es ${money(store.minOrder)}.`);
+    if (!form.payment) return setError("Elegí cómo vas a pagar.");
+    const cashWith = form.payment === "efectivo" && form.cashWith.trim() ? Number(form.cashWith.replace(/\./g, "").replace(",", ".")) : null;
+    if (cashWith !== null && !(cashWith > 0)) return setError("Revisá con cuánto pagás.");
     setSending(true);
     try {
-      const r = await placeOrder(slug, { ...form, items: Object.entries(cart).map(([product_id, quantity]) => ({ product_id, quantity })) });
+      const r = await placeOrder(slug, {
+        name: form.name, phone: form.phone, delivery: form.delivery, address: form.address, day: form.day, slot: form.slot,
+        payment: form.payment, cash_with: cashWith, notes: form.notes, website: form.website,
+        items: Object.entries(cart).map(([product_id, quantity]) => ({ product_id, quantity }))
+      });
       if (!r.ok) return setError(r.error);
       setDone({ code: r.code, total: Math.max(0, (r.total || totals.total) - savings), day: r.day });
       setCart({});
@@ -174,7 +186,7 @@ export function PublicStore({ slug }: { slug: string }) {
             <button className="sf-btn sf-btn-ghost" onClick={() => goShop({})}>Volver a la tienda</button>
           </section>
         </div>
-        <StoreFooter store={store} />
+        <StoreFooter store={store} offPhotos={offPhotos} />
       </Shell>
     );
   }
@@ -222,10 +234,43 @@ export function PublicStore({ slug }: { slug: string }) {
 
               <h2><span className="sf-step">3</span> ¿Para cuándo?</h2>
               <div className="sf-days">
-                {days.slice(0, 6).map((d) => (
+                {days.slice(0, 3).map((d) => (
                   <button key={d.value} type="button" className={`sf-opt${form.day === d.value ? " on" : ""}`} onClick={() => setForm({ ...form, day: d.value })}>{d.label}</button>
                 ))}
+                <label className={`sf-opt sf-date${days.slice(0, 3).some((d) => d.value === form.day) ? "" : " on"}`}>
+                  <CalendarDays size={16} />
+                  <input type="date" aria-label="Elegir otra fecha" min={days[0].value} max={days[days.length - 1].value} value={form.day}
+                    onChange={(e) => e.target.value && setForm({ ...form, day: e.target.value })} />
+                </label>
               </div>
+              <div className="sf-days">
+                {([["", "Me da igual"], ["manana", "Por la mañana"], ["tarde", "Por la tarde"]] as const).map(([v, label]) => (
+                  <button key={v || "igual"} type="button" className={`sf-opt${form.slot === v ? " on" : ""}`} onClick={() => setForm({ ...form, slot: v })}>{label}</button>
+                ))}
+              </div>
+
+              <h2><span className="sf-step">4</span> ¿Cómo pagás?</h2>
+              <div className="sf-choice sf-pay-choice">
+                {(store.paymentMethods ?? ALL_PAYMENTS).map((m) => {
+                  const Icon = { efectivo: Banknote, transferencia: Landmark, tarjeta: CreditCard, mercadopago: QrCode }[m];
+                  const promo = m === "mercadopago" ? paymentPromos.find((p) => p.accountName && /mercado\s*pago/i.test(p.accountName)) : undefined;
+                  return (
+                    <button key={m} className={`sf-opt${form.payment === m ? " on" : ""}`} onClick={() => setForm({ ...form, payment: m })}>
+                      <Icon size={22} />
+                      <strong>{PAYMENT_LABELS[m].title}</strong>
+                      <span>{promo?.pct ? `${promo.pct}% off · ` : ""}{PAYMENT_LABELS[m].help}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {form.payment === "efectivo" && (
+                <label>
+                  ¿Con cuánto pagás? (opcional)
+                  <input inputMode="numeric" placeholder={`Ej. ${money(Math.ceil(Math.max(0, totals.total - savings) / 1000) * 1000 + 1000)}`} value={form.cashWith}
+                    onChange={(e) => setForm({ ...form, cashWith: e.target.value.replace(/[^\d.,]/g, "") })} />
+                  <small>Así te llevamos el vuelto justo.</small>
+                </label>
+              )}
               <label>Aclaraciones (opcional)<textarea rows={2} maxLength={200} placeholder="Ej. la carne en bifes finos, timbre B" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
               <input className="sf-hp" tabIndex={-1} autoComplete="off" aria-hidden="true" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
             </section>
@@ -235,7 +280,7 @@ export function PublicStore({ slug }: { slug: string }) {
               <CartLines cart={cart} byId={byId} iconOf={iconOf} onStep={step} />
               <Totals totals={totals} savings={savings} delivery={form.delivery} />
               {totals.hasKg && <p className="sf-note-inline">Lo que va por kilo se pesa al armar el pedido: el total puede variar un poco.</p>}
-              <p className="sf-pay">Pagás al recibir: efectivo, transferencia o tarjeta.{paymentPromos[0]?.accountName ? ` Con ${paymentPromos[0].accountName} tenés ${paymentPromos[0].pct}% off.` : ""}</p>
+              <p className="sf-pay">{form.payment ? `${PAYMENT_LABELS[form.payment].title}: pagás al recibir.` : "Pagás al recibir."}</p>
               {error && <p className="sf-error">{error}</p>}
               <button className="sf-btn" disabled={sending || totals.items === 0} onClick={() => void send()}>
                 {sending ? "Enviando…" : `Confirmar pedido · ${money(Math.max(0, totals.total - savings))}`}
@@ -243,7 +288,7 @@ export function PublicStore({ slug }: { slug: string }) {
             </aside>
           </div>
         </div>
-        <StoreFooter store={store} />
+        <StoreFooter store={store} offPhotos={offPhotos} />
       </Shell>
     );
   }
@@ -313,7 +358,7 @@ export function PublicStore({ slug }: { slug: string }) {
         </div>
       )}
       {drawer}
-      <StoreFooter store={store} />
+      <StoreFooter store={store} offPhotos={offPhotos} />
     </Shell>
   );
 }
@@ -394,8 +439,8 @@ function ProductCard({ p, icon, qty, badge, onStep }: { p: StoreProduct; icon: C
   const Icon = ICONS[icon];
   return (
     <article className={`sf-card${p.inStock ? "" : " out"}${qty > 0 ? " in-cart" : ""}`}>
-      <div className="sf-thumb" style={{ background: ICON_TINT[icon] }}>
-        <Icon size={40} strokeWidth={1.4} />
+      <div className={`sf-thumb${p.image ? " photo" : ""}`} style={p.image ? undefined : { background: ICON_TINT[icon] }}>
+        {p.image ? <Photo src={p.image} alt={p.name} fallback={<Icon size={40} strokeWidth={1.4} />} /> : <Icon size={40} strokeWidth={1.4} />}
         {badge && <span className="sf-promo">{badge.label}</span>}
         {!p.inStock && <span className="sf-badge">Sin stock</span>}
       </div>
@@ -443,7 +488,9 @@ function CartLines({ cart, byId, iconOf, onStep }: { cart: Cart; byId: ReadonlyM
         const Icon = ICONS[icon];
         return (
           <li key={id}>
-            <span className="sf-line-thumb" style={{ background: ICON_TINT[icon] }}><Icon size={18} strokeWidth={1.8} /></span>
+            <span className={`sf-line-thumb${p.image ? " photo" : ""}`} style={p.image ? undefined : { background: ICON_TINT[icon] }}>
+              {p.image ? <Photo src={p.image} alt="" fallback={<Icon size={18} strokeWidth={1.8} />} /> : <Icon size={18} strokeWidth={1.8} />}
+            </span>
             <div className="sf-line-name">{p.name}<small>{money(p.price)}{p.unit === "kg" ? " el kg" : ""}</small></div>
             <div className="sf-line-right">
               <strong>{money(Math.round(p.price * qty))}</strong>
@@ -498,7 +545,7 @@ function CartPanel({ store, cart, byId, iconOf, onStep, totals, savings, deliver
   );
 }
 
-function StoreFooter({ store }: { store: Store["store"] }) {
+function StoreFooter({ store, offPhotos = false }: { store: Store["store"]; offPhotos?: boolean }) {
   return (
     <footer className="sf-foot">
       <div className="sf-wrap sf-foot-grid">
@@ -520,6 +567,7 @@ function StoreFooter({ store }: { store: Store["store"] }) {
         </div>
       </div>
       <p className="sf-foot-by">Tienda online hecha con <b>Patagonia OS</b></p>
+      {offPhotos && <p className="sf-foot-by">Algunas fotos de productos: <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">Open Food Facts</a> (CC BY-SA)</p>}
     </footer>
   );
 }
@@ -536,4 +584,11 @@ function Empty({ title, text }: { title: string; text: string }) {
 
 function Shell({ children }: { children: ReactNode }) {
   return <div className="sf">{children}</div>;
+}
+
+/** Foto del producto; si no carga, el ícono del rubro. */
+function Photo({ src, alt, fallback }: { src: string; alt: string; fallback: ReactNode }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) return <>{fallback}</>;
+  return <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setBroken(true)} />;
 }

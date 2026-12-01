@@ -6,6 +6,8 @@ import { useActiveBranch } from "../branches/BranchProvider";
 import { listProductsForBranch } from "../inventory/inventory-service";
 import { listProductCategories, type ProductCategory } from "../inventory/product-categories-service";
 import { formatMoney } from "../shifts/format";
+import { ProductPhotosPanel } from "./ProductPhotosPanel";
+import { ALL_PAYMENTS, PAYMENT_LABELS } from "./storefront-logic";
 import { getOnlineStore, listOnlineProductIds, saveOnlineStore, setProductsOnline, slugFrom, type OnlineStoreSettings as Settings } from "./online-store-service";
 
 // Tienda online (migración 266, Sistema Supermercado): el dueño o un administrador la configura (link, sucursal que
@@ -40,7 +42,7 @@ export function OnlineStoreSettings() {
       const base: Settings = s ?? {
         slug: "", name: "", active: false, branchId: branchId ?? first?.id ?? "", pickup: true, delivery: false, deliveryFee: 0,
         freeDeliveryFrom: null, minOrder: 0, deliveryZones: "", hours: "", whatsapp: "", message: "", hideOutOfStock: true,
-        bannerTitle: "", bannerText: ""
+        bannerTitle: "", bannerText: "", paymentMethods: [...ALL_PAYMENTS]
       };
       setSettings(base);
       setText({ fee: base.deliveryFee ? String(base.deliveryFee) : "", free: base.freeDeliveryFrom ? String(base.freeDeliveryFrom) : "", min: base.minOrder ? String(base.minOrder) : "" });
@@ -92,6 +94,7 @@ export function OnlineStoreSettings() {
       minOrder: parseAmount(text.min) || 0
     };
     if (!next.name.trim()) return setMessage("Poné el nombre de la tienda.");
+    if (next.paymentMethods.length === 0) return setMessage("Elegí al menos un medio de pago.");
     if (next.active && online.size === 0) return setMessage("Antes de abrir la tienda, elegí qué productos se venden online (abajo).");
     setBusy(true);
     setMessage("");
@@ -191,6 +194,16 @@ export function OnlineStoreSettings() {
           <label>Banner: título (opcional)<input maxLength={60} placeholder="Ej. Ofertas de la semana" value={s.bannerTitle} onChange={(e) => set({ bannerTitle: e.target.value })} /></label>
           <label style={{ gridColumn: "span 2" }}>Banner: texto (opcional)<input maxLength={140} placeholder="Ej. Hacé tu compra y recibila en tu casa. Envío gratis desde $30.000." value={s.bannerText} onChange={(e) => set({ bannerText: e.target.value })} /></label>
         </div>
+        <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginTop: 12 }}>
+          <strong style={{ fontSize: 14 }}>Medios de pago (al recibir):</strong>
+          {ALL_PAYMENTS.map((m) => (
+            <label key={m} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input type="checkbox" style={{ width: "auto" }} checked={s.paymentMethods.includes(m)}
+                onChange={(e) => set({ paymentMethods: e.target.checked ? [...s.paymentMethods, m] : s.paymentMethods.filter((x) => x !== m) })} />
+              {PAYMENT_LABELS[m].title}
+            </label>
+          ))}
+        </div>
         <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>Vacío, la tienda arma el banner sola con el envío y el retiro. Las promociones de Precios → Promociones aparecen solas como "Ofertas".</p>
         <div className="form-actions" style={{ marginTop: 12 }}>
           <button disabled={busy} onClick={() => void save()}>{busy ? "Guardando…" : "Guardar"}</button>
@@ -243,6 +256,7 @@ export function OnlineStoreSettings() {
           )}
         </div>
       </section>
+      <ProductPhotosPanel products={products} online={online} />
     </div>
   );
 }

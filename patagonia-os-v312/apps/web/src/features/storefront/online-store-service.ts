@@ -21,6 +21,8 @@ export interface OnlineStoreSettings {
   /** Banner de la tienda (migración 267). */
   bannerTitle: string;
   bannerText: string;
+  /** Medios de pago que acepta (migración 268). */
+  paymentMethods: string[];
 }
 
 export async function getOnlineStore(): Promise<OnlineStoreSettings | null> {
@@ -48,7 +50,8 @@ export async function getOnlineStore(): Promise<OnlineStoreSettings | null> {
     message: (r.message as string | null) ?? "",
     hideOutOfStock: r.hide_out_of_stock !== false,
     bannerTitle: (r.banner_title as string | null) ?? "",
-    bannerText: (r.banner_text as string | null) ?? ""
+    bannerText: (r.banner_text as string | null) ?? "",
+    paymentMethods: Array.isArray(r.payment_methods) ? (r.payment_methods as string[]) : ["efectivo", "transferencia", "tarjeta", "mercadopago"]
   };
 }
 
@@ -74,6 +77,8 @@ export async function saveOnlineStore(s: OnlineStoreSettings): Promise<void> {
   // El banner va aparte (migración 267); en una base sin la 267 no se guarda, sin frenar el resto.
   const banner = await supabase.rpc("save_online_store_banner", { p_title: s.bannerTitle, p_text: s.bannerText });
   if (banner.error && banner.error.code !== "PGRST202" && banner.error.code !== "42883") throw toError(banner.error);
+  const pays = await supabase.rpc("save_online_store_payments", { p_methods: s.paymentMethods });
+  if (pays.error && pays.error.code !== "PGRST202" && pays.error.code !== "42883") throw toError(pays.error);
 }
 
 /** Productos de la tienda: por lista, por rubro o todos. Devuelve cuántos cambiaron. */

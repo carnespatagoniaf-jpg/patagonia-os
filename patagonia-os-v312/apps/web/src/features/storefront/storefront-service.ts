@@ -1,5 +1,5 @@
 import { supabase } from "../../lib/supabase";
-import type { StoreInfo, StoreProduct, StorePromotion } from "./storefront-logic";
+import { ALL_PAYMENTS, type PaymentMethod, type StoreInfo, type StoreProduct, type StorePromotion } from "./storefront-logic";
 
 // Tienda online (migración 266). La tienda pública solo usa store_public y store_place_order (habilitadas sin usuario).
 // Si la página no tiene servidor (vista previa demo), muestra una tienda de ejemplo para ver cómo queda.
@@ -66,7 +66,8 @@ export async function loadPublicStore(slug: string): Promise<PublicStore | null>
       message: (s.message as string | null) ?? null,
       branch: (s.branch as string | null) ?? null,
       bannerTitle: (s.banner_title as string | null) ?? null,
-      bannerText: (s.banner_text as string | null) ?? null
+      bannerText: (s.banner_text as string | null) ?? null,
+      paymentMethods: Array.isArray(s.payment_methods) ? (s.payment_methods as PaymentMethod[]) : ALL_PAYMENTS
     },
     categories: ((r.categories ?? []) as Array<{ id: string; name: string }>).map((c) => ({ id: String(c.id), name: String(c.name) })),
     products: ((r.products ?? []) as Array<Record<string, unknown>>).map((p) => ({
@@ -75,7 +76,8 @@ export async function loadPublicStore(slug: string): Promise<PublicStore | null>
       unit: p.unit as StoreProduct["unit"],
       price: Number(p.price),
       categoryId: (p.category_id as string | null) ?? null,
-      inStock: p.in_stock === true
+      inStock: p.in_stock === true,
+      image: (p.image as string | null) ?? null
     })),
     promotions: ((r.promotions ?? []) as Array<Record<string, unknown>>).map(toPromotion)
   };
@@ -110,6 +112,9 @@ export interface PlaceOrderInput {
   delivery: "retiro" | "envio";
   address: string;
   day: string;
+  slot: "" | "manana" | "tarde";
+  payment: PaymentMethod;
+  cash_with: number | null;
   notes: string;
   website: string;
   items: Array<{ product_id: string; quantity: number }>;
