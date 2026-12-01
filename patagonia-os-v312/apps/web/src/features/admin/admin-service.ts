@@ -219,7 +219,8 @@ export const COMPANY_FEATURES: { key: string; label: string; short: string }[] =
   { key: "etiquetas_caja", label: "Etiquetas de cajas del frigorífico: Mostrador lee producto y kilos de la caja", short: "Etiquetas de cajas" },
   { key: "precios_excel", label: "Precios por local desde Excel (Sucursales → Precios por zona: bajar y subir la planilla)", short: "Precios por local en Excel" },
   { key: "freezer", label: "Freezer: qué hay guardado en el freezer de cada local (con la etiqueta de la balanza; sale solo al venderlo)", short: "Freezer" },
-  { key: "whatsapp", label: "WhatsApp en la caja: los mensajes del WhatsApp del local, contestar y mandar la lista de precios (hay que conectar su número)", short: "WhatsApp" }
+  { key: "productos_por_local", label: "Productos propios de cada local: lo que se carga o importa en un local queda solo para ese local (sus códigos no chocan con los del otro)", short: "Productos por local" },
+  { key: "whatsapp", label: "WhatsApp en la caja para un plan menor a Full (en Full, Empresa y Planta ya viene)", short: "WhatsApp" }
 ];
 
 export async function listCompanyFeatures(): Promise<Record<string, string[]>> {

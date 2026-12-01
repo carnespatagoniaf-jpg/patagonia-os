@@ -22,7 +22,7 @@ const TABS: { id: FrigoTab; label: string }[] = [
   { id: "faena", label: "Faena y etiquetas" },
   { id: "camaras", label: "Cámaras" },
   { id: "salidas", label: "Salidas" },
-  // Migración 233: costo de la hacienda, rendimiento, ganancia, subproductos y faena a terceros.
+  // Migración 248: costo de la hacienda, rendimiento, ganancia, subproductos y faena a terceros.
   { id: "tropas", label: "Tropas y ganancia" },
   { id: "traza", label: "Trazabilidad" }
 ];

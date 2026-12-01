@@ -1,4 +1,4 @@
-// Sistema de cada empresa (Comercial, Reparto 219, Frigorífico 232): qué marcas de companies.features hay que prender
+// Sistema de cada empresa (Comercial, Reparto 246, Frigorífico 247): qué marcas de companies.features hay que prender
 // o apagar para pasar de uno a otro. Lógica pura, para probarla sin Supabase.
 import type { CompanySystem } from "../auth/permissions";
 

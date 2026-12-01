@@ -101,7 +101,7 @@ export const rolePermissions: Record<UserProfile["role"], (Permission | "*")[]> 
     "planta.manage",
     // freezer.manage (migración 214): la pantalla solo existe si la empresa tiene 'freezer'.
     "freezer.manage",
-    // whatsapp.use (migración 217): la pantalla solo existe si la empresa tiene 'whatsapp'.
+    // whatsapp.use (migración 217): la pantalla viene con el plan Full (241) o se prende a pedido ('whatsapp').
     "whatsapp.use",
     // Pedidos: solo en empresas con 'pedidos_tienda' (196); sin eso PAGE_ONLY_ROLES se los sigue sacando.
     "orders.view",
@@ -224,7 +224,7 @@ export function isNotButcher(profile: UserProfile | null): boolean {
 const NOT_BUTCHER_HIDDEN: Permission[] = ["carcass.manage", "scales.manage", "frigo.manage"];
 
 /**
- * Sistema de Reparto (migración 217, decisión del dueño 29/11/2026): companies.features 'reparto'. Es otro producto,
+ * Sistema de Reparto (migración 246, decisión del dueño 29/11/2026): companies.features 'reparto'. Es otro producto,
  * con su propio menú corto (repartoNavGroups en nav.ts): solo estas pantallas, sin Mostrador, Despiece ni Sucursales.
  * 'reparto' trae incluidas las pantallas a pedido que un reparto necesita (venta en ruta, reporte de ventas, gastos).
  */
@@ -239,7 +239,7 @@ const REPARTO_FEATURES = ["venta_ruta", "reporte_ventas", "gastos"];
 const REPARTO_HIDDEN: Permission[] = ["pos.sell", "carcass.manage", "scales.manage", "recipes.manage", "frigo.manage", "planta.manage", "freezer.manage", "transfers.manage"];
 
 /**
- * Sistema Frigorífico (migración 232, pedido del dueño 29/11/2026): companies.features 'sistema_frigorifico'. Tercer
+ * Sistema Frigorífico (migración 247, pedido del dueño 29/11/2026): companies.features 'sistema_frigorifico'. Tercer
  * producto, con su propio menú (frigoNavGroups en nav.ts): faena, cámaras, salidas y REC, clientes con cuenta corriente,
  * compras, caja, empleados y reportes. Sin Mostrador, Despiece ni balanzas. Trae incluida la pantalla Frigorífico
  * ('frigorifico'), el reporte de ventas y los gastos. Un frigorífico que además tiene carnicerías propias con mostrador
@@ -289,9 +289,9 @@ export function can(profile: UserProfile | null, permission: Permission) {
   if (profile.features?.includes(`no:${permission}`)) return false;
   // Negocio que no es carnicería (migración 196, ej. mates and chill): sin Despiece, Balanzas ni Frigorífico.
   if (isNotButcher(profile) && NOT_BUTCHER_HIDDEN.includes(permission)) return false;
-  // Sistema de Reparto (219): sin Mostrador, Despiece, balanzas, recetas, freezer ni planta.
+  // Sistema de Reparto (246): sin Mostrador, Despiece, balanzas, recetas, freezer ni planta.
   if (isReparto(profile) && REPARTO_HIDDEN.includes(permission)) return false;
-  // Sistema Frigorífico (232): sin Mostrador, venta en ruta, Despiece, balanzas, recetas, freezer ni entre locales.
+  // Sistema Frigorífico (247): sin Mostrador, venta en ruta, Despiece, balanzas, recetas, freezer ni entre locales.
   if (isFrigoSystem(profile) && FRIGO_HIDDEN.includes(permission)) return false;
   // denied_permissions solo puede sacar permisos que el rol ya daba, nunca agregar.
   return !profile.denied_permissions?.includes(permission);
@@ -335,7 +335,7 @@ export const PAGE_PERMISSIONS = {
   // A pedido (Martínez): ventas a cuenta de un período con detalle y PDF.
   sales_report: "customers.manage",
   route_trucks: "treasury.manage",
-  // Recorridos (migración 216, módulo Reparto): pestaña de Camiones. La hoja de ruta del repartidor va en Venta en ruta.
+  // Recorridos (migración 245, módulo Reparto): pestaña de Camiones. La hoja de ruta del repartidor va en Venta en ruta.
   delivery_routes: "treasury.manage",
   // Frigorífico (migración 169, a pedido): stock de medias por tropa, garrón y kilo.
   frigorifico: "frigo.manage",
@@ -353,7 +353,13 @@ export const PAGE_PERMISSIONS = {
 export type Page = keyof typeof PAGE_PERMISSIONS;
 
 /** Pantallas que solo ve una empresa que las pidió (companies.features, migración 143). Hoy: Martínez, La primera (venta en ruta) y los frigoríficos (migración 169). */
-const PAGE_REQUIRED_FEATURE: Partial<Record<string, string>> = { accounts: "cuentas", expenses: "gastos", sales_report: "reporte_ventas", route: "venta_ruta", route_trucks: "venta_ruta", delivery_routes: "venta_ruta", frigorifico: "frigorifico", orders: "pedidos", freezer: "freezer", whatsapp: "whatsapp" };
+const PAGE_REQUIRED_FEATURE: Partial<Record<string, string>> = { accounts: "cuentas", expenses: "gastos", sales_report: "reporte_ventas", route: "venta_ruta", route_trucks: "venta_ruta", delivery_routes: "venta_ruta", frigorifico: "frigorifico", orders: "pedidos", freezer: "freezer" };
+
+/** WhatsApp en la caja (migraciones 217 y 241): viene con el plan Full o más; a un plan menor se le prende a pedido
+ * (companies.features 'whatsapp'). Igual que whatsapp_company_enabled en la base. */
+export function whatsappEnabled(profile: UserProfile | null): boolean {
+  return Boolean(profile?.features?.includes("whatsapp")) || planAllows(profile, "full");
+}
 
 /** Pantallas que son solo del local, no de la administración: ni el dueño ("*") ni el administrador las ven.
  * Pedidos (migración 187) es el cuaderno de cada sucursal: solo cajero y encargado (la base exige lo mismo). */
@@ -371,6 +377,7 @@ export function canAccessPage(profile: UserProfile | null, page: Page) {
   if (isFrigoSystem(profile) && !FRIGO_PAGES.includes(page)) return false;
   const feature = PAGE_REQUIRED_FEATURE[page];
   if (feature && !hasCompanyFeature(profile, feature)) return false;
+  if (page === "whatsapp" && !whatsappEnabled(profile)) return false;
   const minPlan = PAGE_MIN_PLAN[page];
   if (minPlan && !planAllows(profile, minPlan)) return false;
   return can(profile, PAGE_PERMISSIONS[page]);
@@ -378,7 +385,7 @@ export function canAccessPage(profile: UserProfile | null, page: Page) {
 
 /** Primera página del menú a la que el perfil tiene acceso — para no aterrizar a un rol como "cashier" en Inicio, que ya no ve. */
 export function firstAccessiblePage(profile: UserProfile | null): Page {
-  // Sistema Frigorífico (232): no tiene Inicio, entra directo a la pantalla Frigorífico (su Resumen hace de inicio).
+  // Sistema Frigorífico (247): no tiene Inicio, entra directo a la pantalla Frigorífico (su Resumen hace de inicio).
   if (isFrigoSystem(profile) && canAccessPage(profile, "frigorifico")) return "frigorifico";
   const order = Object.keys(PAGE_PERMISSIONS) as Page[];
   return order.find((page) => canAccessPage(profile, page)) ?? "dashboard";

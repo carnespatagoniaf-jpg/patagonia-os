@@ -33,11 +33,17 @@ export function listableProducts(products: Product[]): Product[] {
   return products.filter((p) => p.active !== false && p.priceRetail > 0);
 }
 
+export interface PriceListSection {
+  /** null = una sola sección sin categorías (no se muestra el título). */
+  title: string | null;
+  items: { name: string; price: number; unit: Product["unit"]; priceText: string; unitText: string }[];
+}
+
 /**
- * La lista de precios como texto de WhatsApp: título en negrita, un bloque por categoría (en el orden de Stock),
- * los productos por nombre. Sin costos ni stock.
+ * La lista de precios en secciones: una por categoría (en el orden de Stock, "Otros" al final), los productos por
+ * nombre, al precio del local. La usan el texto de WhatsApp y el PDF. Sin costos ni stock.
  */
-export function buildPriceList(products: Product[], categories: PriceListCategory[], opts: PriceListOptions): string {
+export function priceListSections(products: Product[], categories: PriceListCategory[], opts: Pick<PriceListOptions, "categoryIds" | "listId">): PriceListSection[] {
   const order = new Map(categories.map((c, i) => [c.id, { name: c.name, pos: c.sortOrder ?? i }]));
   const groups = new Map<string, Product[]>();
   for (const p of listableProducts(products)) {
@@ -52,14 +58,34 @@ export function buildPriceList(products: Product[], categories: PriceListCategor
     if (b === "") return -1;
     return (order.get(a)!.pos - order.get(b)!.pos) || order.get(a)!.name.localeCompare(order.get(b)!.name, "es");
   });
+  return keys.map((key) => ({
+    title: keys.length > 1 || key !== "" ? (key === "" ? "Otros" : order.get(key)!.name) : null,
+    items: groups
+      .get(key)!
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name, "es"))
+      .map((p) => {
+        const price = productPrice(p, opts.listId);
+        return { name: p.name, price, unit: p.unit, priceText: money(price), unitText: UNIT_LABEL[p.unit] ?? "" };
+      })
+  }));
+}
+
+/** La lista de precios como texto de WhatsApp: título en negrita, un bloque por categoría. */
+export function buildPriceList(products: Product[], categories: PriceListCategory[], opts: PriceListOptions): string {
   const lines: string[] = [`*Lista de precios · ${opts.businessName}*`, `_Precios del ${opts.dateLabel}_`];
-  for (const key of keys) {
-    const items = groups.get(key)!.slice().sort((a, b) => a.name.localeCompare(b.name, "es"));
+  for (const section of priceListSections(products, categories, opts)) {
     lines.push("");
-    if (keys.length > 1 || key !== "") lines.push(`*${key === "" ? "Otros" : order.get(key)!.name}*`);
-    for (const p of items) lines.push(`${p.name}: ${money(productPrice(p, opts.listId))} ${UNIT_LABEL[p.unit] ?? ""}`.trimEnd());
+    if (section.title) lines.push(`*${section.title}*`);
+    for (const it of section.items) lines.push(`${it.name}: ${it.priceText} ${it.unitText}`.trimEnd());
   }
   return lines.join("\n");
+}
+
+/** Nombre del PDF: "Lista de precios - Carnes Patagonia - 30-11-2026.pdf" (sin nombre: "Lista de precios - 30-11-2026.pdf"). */
+export function priceListFileName(businessName: string, dateLabel: string): string {
+  const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+  return `${["Lista de precios", safe(businessName), safe(dateLabel.replace(/\//g, "-"))].filter(Boolean).join(" - ")}.pdf`;
 }
 
 /**
@@ -122,6 +148,7 @@ export function messageTime(iso: string, now: Date = new Date()): string {
 }
 
 export const STATUS_LABEL: Record<string, string> = {
+  queued: "Enviando…",
   sent: "Enviado",
   delivered: "Entregado",
   read: "Leído",

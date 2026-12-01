@@ -1,9 +1,9 @@
--- 219: Sistema de Reparto (decisión del dueño 29/11/2026: "los sistemas tienen que ser sencillos, no podemos tener
+-- 246: Sistema de Reparto (decisión del dueño 29/11/2026: "los sistemas tienen que ser sencillos, no podemos tener
 -- 20 módulos"). Dos productos: Comercial (las carnicerías, como hasta hoy) y Reparto (achureros, polleros, medias
 -- reses, cerdo). Una empresa es de Reparto si companies.features tiene 'reparto' (se elige en el panel de plataforma).
 --
 --   * La web le arma un menú propio y corto (nav.ts, repartoNavGroups) en vez del de la carnicería.
---   * 'reparto' trae incluida la venta en ruta: route_caller (161) y delivery_routes_enabled (218) aceptan
+--   * 'reparto' trae incluida la venta en ruta: route_caller (161) y delivery_routes_enabled (245) aceptan
 --     'venta_ruta' o 'reparto', así no hay que prender las dos.
 --   * Las empresas que ya existen no cambian (ninguna tiene 'reparto').
 
@@ -68,4 +68,4 @@ begin
 end
 $mig$;
 
-insert into public.schema_migrations (version) values ('219_sistema_reparto') on conflict do nothing;
+insert into public.schema_migrations (version) values ('246_sistema_reparto') on conflict do nothing;

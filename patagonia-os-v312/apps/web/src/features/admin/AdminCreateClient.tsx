@@ -93,7 +93,7 @@ interface Draft {
   province: string;
   city: string;
   plan: Plan;
-  /** Sistema de Reparto (219) o Frigorífico (232): otro producto, con su propio menú. */
+  /** Sistema de Reparto (246) o Frigorífico (247): otro producto, con su propio menú. */
   system: CompanySystem;
 }
 

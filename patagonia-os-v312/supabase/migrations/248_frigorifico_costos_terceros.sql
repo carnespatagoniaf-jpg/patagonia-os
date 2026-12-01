@@ -1,4 +1,4 @@
--- 233: Frigorífico, etapa 2 (pedido del dueño 29/11/2026, junto con el Sistema Frigorífico de la 232).
+-- 248: Frigorífico, etapa 2 (pedido del dueño 29/11/2026, junto con el Sistema Frigorífico de la 247).
 --
 --   1) Costo de la hacienda en cada DT: kilos vivos, precio (por kilo vivo, por kilo al gancho o por cabeza),
 --      comisión, flete y otros gastos. Con eso la web calcula el rendimiento (gancho / vivo), el costo por kilo y la
@@ -368,7 +368,7 @@ begin
   end loop;
   if v_count <> cardinality(v_ids) then raise exception 'Alguna media no existe'; end if;
 
-  -- De quién es la hacienda (233).
+  -- De quién es la hacienda (248).
   select array_agg(distinct d.owner_customer_id) filter (where d.owner_customer_id is not null),
          bool_or(d.owner_customer_id is null)
   into v_owners, v_has_own
@@ -489,4 +489,4 @@ grant execute on function public.frigo_void_byproduct(uuid, text) to authenticat
 revoke all on function public.frigo_create_salida(uuid, date, text, uuid, uuid, uuid, numeric, uuid[], text) from public, anon;
 grant execute on function public.frigo_create_salida(uuid, date, text, uuid, uuid, uuid, numeric, uuid[], text) to authenticated;
 
-insert into public.schema_migrations (version) values ('233_frigorifico_costos_terceros') on conflict do nothing;
+insert into public.schema_migrations (version) values ('248_frigorifico_costos_terceros') on conflict do nothing;

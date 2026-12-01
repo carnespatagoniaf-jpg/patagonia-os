@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { demoProducts } from "../../lib/demo-data";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { formatMoney } from "../shifts/format";
@@ -77,13 +77,38 @@ export function ProductsLookup() {
   const zone = useBranchZone(branchId);
   const products = zone.withZonePrices(rawProducts);
 
-  useEffect(() => {
+  // Productos propios de cada local (migración 244): se filtra por local SOLO con esa pantalla prendida. Sin ella
+  // todos son de todos los locales, y una base sin la 244 no tiene products_price_list.branch_id: el filtro
+  // hacía fallar la consulta y Productos quedaba vacío en todas las empresas (real, 30/11).
+  const perBranchProducts = Boolean(profile?.features?.includes("productos_por_local"));
+  const filterBranch = perBranchProducts ? branchId : null;
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Si la carga falla (internet que se corta, sesión vencida) se prueba una vez más y después se avisa con
+  // "Reintentar": antes quedaba la lista vacía con "0 productos", como si el local no tuviera ninguno.
+  const loadProducts = useCallback(async (autoRetry: boolean) => {
     if (!isSupabaseConfigured) return;
     setLoading(true);
-    listProductPrices()
-      .then(setProducts)
-      .finally(() => setLoading(false));
-  }, []);
+    setLoadError(null);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        setProducts(await listProductPrices(filterBranch));
+        break;
+      } catch (err) {
+        if (autoRetry && attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          continue;
+        }
+        setLoadError(err instanceof Error ? err.message : String(err));
+        break;
+      }
+    }
+    setLoading(false);
+  }, [filterBranch]);
+
+  useEffect(() => {
+    void loadProducts(true);
+  }, [loadProducts]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -130,7 +155,7 @@ export function ProductsLookup() {
       <section className="panel">
         <div className="panel-title">
           <h2>Buscar producto</h2>
-          <span>{loading ? "Cargando…" : `${filtered.length} productos`}</span>
+          <span>{loading ? "Cargando…" : loadError ? "" : `${filtered.length} productos`}</span>
         </div>
         <input
           type="text"
@@ -161,7 +186,14 @@ export function ProductsLookup() {
             ))}
           </tbody>
         </table>
-        {filtered.length === 0 && !loading && <p className="muted">No se encontraron productos.</p>}
+        {loadError && !loading && (
+          <div className="form-box" role="alert" style={{ marginTop: 12 }}>
+            <p><strong>No se pudieron cargar los productos.</strong> Revisá que haya internet y tocá Reintentar.</p>
+            <p className="muted">Detalle: {loadError}</p>
+            <button onClick={() => void loadProducts(false)}>Reintentar</button>
+          </div>
+        )}
+        {filtered.length === 0 && !loading && !loadError && <p className="muted">No se encontraron productos.</p>}
       </section>
 
       {labelProduct && (

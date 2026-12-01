@@ -1,4 +1,4 @@
--- Pruebas de la migración 217 (Sistema de Reparto). Se deshace al final.
+-- Pruebas de la migración 246 (Sistema de Reparto). Se deshace al final.
 \set ON_ERROR_STOP 1
 begin;
 
@@ -48,5 +48,5 @@ begin
 end $$;
 
 reset role;
-select 'ok 219_sistema_reparto';
+select 'ok 246_sistema_reparto';
 rollback;

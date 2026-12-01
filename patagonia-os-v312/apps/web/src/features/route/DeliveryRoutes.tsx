@@ -21,7 +21,7 @@ function normalize(text: string): string {
   return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
-/** Recorridos (migración 216): qué clientes visita cada camión, en qué orden y qué días. Dueño/admin, pestaña de Camiones. */
+/** Recorridos (migración 245): qué clientes visita cada camión, en qué orden y qué días. Dueño/admin, pestaña de Camiones. */
 export function DeliveryRoutes() {
   const [routes, setRoutes] = useState<DeliveryRoute[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);

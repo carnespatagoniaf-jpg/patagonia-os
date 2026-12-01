@@ -1,4 +1,4 @@
--- 218: Recorridos y hoja de ruta (módulo Reparto, etapa 1). Pedido del dueño 29/11/2026: un sistema para repartos
+-- 245: Recorridos y hoja de ruta (módulo Reparto, etapa 1). Pedido del dueño 29/11/2026: un sistema para repartos
 -- de todo tipo (achureros, polleros, medias reses, cerdo). Se apoya en la venta en ruta (161): misma marca
 -- companies.features 'venta_ruta', mismos camiones (branches.is_vehicle) y mismas ventas (route_sales).
 --
@@ -295,4 +295,4 @@ begin
   end loop;
 end $$;
 
-insert into public.schema_migrations (version) values ('218_delivery_routes') on conflict do nothing;
+insert into public.schema_migrations (version) values ('245_delivery_routes') on conflict do nothing;

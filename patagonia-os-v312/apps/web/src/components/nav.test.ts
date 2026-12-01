@@ -16,9 +16,9 @@ const labels = (p: UserProfile) => menu(p).flatMap((g) => g.items.map((i) => i!.
 const item = (p: UserProfile, label: string) => menu(p).flatMap((g) => g.items).find((i) => i!.label === label);
 
 describe("Menú más simple (aprobado por el dueño 30/10)", () => {
-  it("cliente normal (administrador, Full): 16 botones con los grupos de siempre (antes 21)", () => {
+  it("cliente normal (administrador, Full): 17 botones con los grupos de siempre (antes 21; WhatsApp viene con Full desde 241)", () => {
     const admin = profile("admin");
-    assert.deepEqual(labels(admin), ["Inicio", "Mostrador", "Clientes", "Productos", "Stock", "Compras", "Despiece", "Tesorería", "Bancos", "Contable", "Deudas", "Sucursales", "Empleados", "Usuarios", "Reportes", "Importar y exportar"]);
+    assert.deepEqual(labels(admin), ["Inicio", "Mostrador", "WhatsApp", "Clientes", "Productos", "Stock", "Compras", "Despiece", "Tesorería", "Bancos", "Contable", "Deudas", "Sucursales", "Empleados", "Usuarios", "Reportes", "Importar y exportar"]);
     assert.deepEqual(menu(admin).map((g) => g.heading), [null, "Ventas", "Producto y stock", "Finanzas", "Equipo", "Reportes"]);
   });
 
@@ -53,7 +53,7 @@ describe("Menú más simple (aprobado por el dueño 30/10)", () => {
   });
 });
 
-describe("Sistema de Reparto (migración 217): menú propio y corto", () => {
+describe("Sistema de Reparto (migración 246): menú propio y corto", () => {
   const repartoMenu = (p: UserProfile) =>
     repartoNavGroups
       .map((g) => ({ heading: g.heading, items: g.items.map((i) => visibleItem(i, (page) => canAccessPage(p, page))).filter((i) => i !== null) }))
@@ -88,7 +88,7 @@ describe("Sistema de Reparto (migración 217): menú propio y corto", () => {
   });
 });
 
-describe("Sistema Frigorífico (migración 232): menú propio", () => {
+describe("Sistema Frigorífico (migración 247): menú propio", () => {
   const frigoLabels = (p: UserProfile) =>
     frigoNavGroups.flatMap((g) => g.items.map((i) => visibleItem(i, (page) => canAccessPage(p, page)))).filter((i) => i !== null).map((i) => i!.label);
 

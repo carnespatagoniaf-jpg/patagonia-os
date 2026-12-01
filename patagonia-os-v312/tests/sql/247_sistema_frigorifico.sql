@@ -1,4 +1,4 @@
--- Pruebas de la migración 232 (Sistema Frigorífico). Se deshace al final.
+-- Pruebas de la migración 247 (Sistema Frigorífico). Se deshace al final.
 \set ON_ERROR_STOP 1
 begin;
 
@@ -28,5 +28,5 @@ begin
 end $$;
 reset role;
 
-select 'ok 232_sistema_frigorifico';
+select 'ok 247_sistema_frigorifico';
 rollback;

@@ -86,7 +86,7 @@ export const navGroups: Array<{ heading: string | null; items: NavItem[] }> = [
 ];
 
 /**
- * Menú del Sistema de Reparto (migración 217, companies.features 'reparto'): otro producto, corto, aprobado por el dueño
+ * Menú del Sistema de Reparto (migración 246, companies.features 'reparto'): otro producto, corto, aprobado por el dueño
  * el 29/11/2026. Sin Mostrador, Despiece, Sucursales ni balanzas. Pedidos se suma en la etapa 2.
  */
 export const repartoNavGroups: Array<{ heading: string | null; items: NavItem[] }> = [
@@ -117,7 +117,7 @@ export const repartoNavGroups: Array<{ heading: string | null; items: NavItem[] 
 ];
 
 /**
- * Menú del Sistema Frigorífico (migración 232, companies.features 'sistema_frigorifico'): tercer producto, pedido por el
+ * Menú del Sistema Frigorífico (migración 247, companies.features 'sistema_frigorifico'): tercer producto, pedido por el
  * dueño el 29/11/2026. Sin Inicio (entra a Frigorífico, cuyo Resumen hace de inicio), sin Mostrador, Despiece ni balanzas.
  * El REC (Remito Electrónico Cárnico) está dentro de Facturas.
  */

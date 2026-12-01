@@ -25,7 +25,7 @@ export interface FrigoDt {
   slaughterDate: string | null;
   status: DtStatus;
   notes: string | null;
-  /** Migración 233. null = hacienda propia; si no, faena a terceros (el cliente dueño de la hacienda). */
+  /** Migración 248. null = hacienda propia; si no, faena a terceros (el cliente dueño de la hacienda). */
   ownerCustomerId: string | null;
   liveKg: number | null;
   priceBasis: PriceBasis | null;
@@ -46,7 +46,7 @@ export type ServiceBasis = "cabeza" | "kg";
 export const PRICE_BASIS_LABELS: Record<PriceBasis, string> = { vivo: "por kilo vivo", gancho: "por kilo al gancho", cabeza: "por cabeza" };
 export const SERVICE_BASIS_LABELS: Record<ServiceBasis, string> = { cabeza: "por cabeza", kg: "por kilo al gancho" };
 
-/** Valores de la 233 para un DT que todavía no los tiene (base sin la migración). */
+/** Valores de la 248 para un DT que todavía no los tiene (base sin la migración). */
 export const NO_ECONOMICS: Pick<
   FrigoDt,
   "ownerCustomerId" | "liveKg" | "priceBasis" | "price" | "commissionPct" | "freight" | "otherCosts" | "serviceBasis" | "servicePrice" | "serviceChargeId"
@@ -235,7 +235,7 @@ export function sideLabel(side: 1 | 2): string {
   return `Media ${side} de 2`;
 }
 
-/* ---------------- Costo, rendimiento y ganancia de cada tropa (migración 233) ---------------- */
+/* ---------------- Costo, rendimiento y ganancia de cada tropa (migración 248) ---------------- */
 
 export interface TropaEconomics {
   /** Kilos al gancho: la suma de las medias de la faena. */

@@ -19,7 +19,7 @@ import {
 } from "./frigo-logic";
 import { addByproduct, chargeService, listActiveCustomers, saveDtCosts, setDtOwner, voidByproduct, voidService } from "./frigo-service";
 
-// Tropas y ganancia (migración 233): costo de la hacienda, rendimiento (gancho / vivo), lo vendido, los subproductos y
+// Tropas y ganancia (migración 248): costo de la hacienda, rendimiento (gancho / vivo), lo vendido, los subproductos y
 // la ganancia de cada tropa. La faena a terceros no tiene costo: se le cobra el servicio al dueño de la hacienda.
 
 type Customer = { id: string; name: string };

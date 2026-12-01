@@ -1,4 +1,4 @@
--- Deshace 233. OJO: borra los costos de la hacienda, los datos de faena a terceros y los subproductos cargados.
+-- Deshace 248. OJO: borra los costos de la hacienda, los datos de faena a terceros y los subproductos cargados.
 -- Antes, anular desde el Frigorífico los servicios cobrados y los subproductos que fueron a una cuenta corriente.
 drop function if exists public.frigo_save_dt_costs(uuid, numeric, text, numeric, numeric, numeric, numeric);
 drop function if exists public.frigo_set_dt_owner(uuid, uuid, text, numeric);
@@ -42,4 +42,4 @@ alter table public.frigo_dts
   drop column if exists owner_customer_id;
 
 -- frigo_create_salida: volver a aplicar la sección 8 de 169_frigorifico.sql (sin la entrega al dueño de la hacienda).
-delete from public.schema_migrations where version = '233_frigorifico_costos_terceros';
+delete from public.schema_migrations where version = '248_frigorifico_costos_terceros';
