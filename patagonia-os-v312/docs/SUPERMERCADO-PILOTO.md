@@ -20,8 +20,8 @@ Para entregarle al súper: `Supermercado - Prueba piloto.pdf` (cómo es la prueb
 - **Semana 1, en paralelo:** la caja de prueba cobra con Patagonia y la de al lado con su sistema; al final del día se
   comparan ventas, medios de pago y stock de 20 productos elegidos.
 - **Semanas 2 a 4:** la caja de prueba solo con Patagonia. Recepción de mercadería y un inventario parcial con lector.
-- Factura: **solo consumidor final (B)** mientras no esté la 6b, salvo que el contador confirme que no son agentes de
-  percepción en la provincia de la sucursal. Las A van por su sistema actual hasta entonces.
+- Factura: la caja de prueba hace **A y B** (decisión del dueño, 01/12). La percepción de IIBB en la A llega con la 6b;
+  hasta entonces es opcional para el súper hacer las A con percepción por su sistema actual. Sin traba en la caja.
 
 ## Qué medir
 
@@ -57,4 +57,3 @@ Para entregarle al súper: `Supermercado - Prueba piloto.pdf` (cómo es la prueb
 
 - Precio del Sistema Supermercado (la idea era cobrar por caja) y si el piloto es gratis o con descuento.
 - Fecha de arranque y qué sucursal.
-- Si se espera la etapa 6b antes del piloto o se arranca solo con consumidor final.
