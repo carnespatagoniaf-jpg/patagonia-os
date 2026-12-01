@@ -18,7 +18,18 @@ export interface StoreInfo {
   branch: string | null;
   bannerTitle?: string | null;
   bannerText?: string | null;
+  /** Medios de pago que acepta (migración 268). */
+  paymentMethods?: PaymentMethod[];
 }
+
+export type PaymentMethod = "efectivo" | "transferencia" | "tarjeta" | "mercadopago";
+export const PAYMENT_LABELS: Record<PaymentMethod, { title: string; help: string }> = {
+  efectivo: { title: "Efectivo", help: "Pagás al recibir" },
+  transferencia: { title: "Transferencia", help: "Te pasamos los datos" },
+  tarjeta: { title: "Tarjeta", help: "Débito o crédito, con posnet al recibir" },
+  mercadopago: { title: "Mercado Pago", help: "QR o link al recibir" }
+};
+export const ALL_PAYMENTS: PaymentMethod[] = ["efectivo", "transferencia", "tarjeta", "mercadopago"];
 
 export interface StoreProduct {
   id: string;
@@ -27,6 +38,8 @@ export interface StoreProduct {
   price: number;
   categoryId: string | null;
   inStock: boolean;
+  /** Foto (migración 268). */
+  image?: string | null;
 }
 
 /** productId → cantidad (por kilo, en kilos). */
