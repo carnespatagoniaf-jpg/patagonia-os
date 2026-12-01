@@ -1,0 +1,24 @@
+{
+  "name": "@patagonia/mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "App de Patagonia OS para Android y iPhone (Capacitor). Abre el sistema publicado en app.patagoniasystem.com.ar.",
+  "scripts": {
+    "sync": "cap sync",
+    "assets": "capacitor-assets generate --android --ios --iconBackgroundColor '#161616' --iconBackgroundColorDark '#161616' --splashBackgroundColor '#161616' --splashBackgroundColorDark '#161616'",
+    "android:debug": "cap sync android && cd android && gradlew.bat assembleDebug",
+    "android:release": "cap sync android && cd android && gradlew.bat bundleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/ios": "^9.0.0",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.0.0"
+  }
+}
