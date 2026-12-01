@@ -130,7 +130,7 @@ export function RecPanel({ canSetup, cuitEmisor }: { canSetup: boolean; cuitEmis
   useEffect(() => {
     if (!prefill || !settings) return;
     if (isReady) setCreating(true);
-    else setMessage(`Para hacer el REC del ${prefill.notes.toLowerCase()}, primero configurá el remito electrónico cárnico acá abajo.`);
+    else setMessage(`Para hacer el REC (${prefill.notes}), primero configurá el remito electrónico cárnico acá abajo.`);
     panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [prefill, settings, isReady]);
 
@@ -464,6 +464,8 @@ function RecNewForm({
           const found = c.find((x) => x.id === f.customerId);
           return found?.taxId ? { ...f, cuitReceptor: found.taxId } : f;
         });
+        // Venía de una venta de Clientes: cada producto con el código de ARCA que ya usó antes.
+        setForm((f) => ({ ...f, items: f.items.map((i) => (i.productId && !i.codTipoProd && k.get(i.productId) ? { ...i, codTipoProd: k.get(i.productId)! } : i)) }));
         setProducts(p);
         setCodes(k);
       })

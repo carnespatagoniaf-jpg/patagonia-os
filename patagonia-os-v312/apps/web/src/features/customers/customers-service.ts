@@ -280,6 +280,7 @@ export async function getCustomerChargeItems(chargeId: string): Promise<Customer
  * La tabla ya filtra por empresa con RLS. */
 export interface ChargeItemDetail {
   chargeId: string;
+  productId: string | null;
   name: string;
   quantity: number;
   unit?: string;
@@ -306,6 +307,7 @@ export async function listChargeItemsForCharges(chargeIds: string[]): Promise<Ch
       const product = row.product_id ? names.get(row.product_id) : undefined;
       result.push({
         chargeId: row.charge_id,
+        productId: row.product_id,
         name: product?.name ?? row.description ?? "Producto",
         quantity: Number(row.quantity),
         unit: product?.unit,
