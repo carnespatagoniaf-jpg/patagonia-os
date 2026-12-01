@@ -212,6 +212,13 @@ Owner request: fourth product (Comercial, Reparto, Frigorífico, Envasado) for t
 - Demo builds can set `VITE_DEMO_PLAN` (AuthProvider) to preview plan-only screens.
 - Tests: `tests/sql/249_sistema_envasado.sql` (passed on staging inside a forced rollback with 247, 2026-11-29); web tests in `nav.test.ts`, `company-system.test.ts`, `planta-logic.test.ts`.
 
+## Sistema Fiambrería (migration 250, 2026-11-30, NOT published)
+
+Owner request: fifth product (Comercial, Reparto, Frigorífico, Envasado, Fiambrería) for a fiambrería / quesería / almacén that sells by weight with a scale but buys the goods ready-made. A company is Fiambrería when `companies.features` has `sistema_fiambreria` (any plan). DB: 250 only adds the key to the `set_company_feature` whitelist (after `sistema_envasado`); test `tests/sql/250_sistema_fiambreria.sql` (passed on staging with 247+249, rolled back).
+- Web: `isFiambreria`, `FIAMBRERIA_HIDDEN` (carcass, frigo, route.sell, freezer, planta) in `permissions.ts`; `fiambreriaNavGroups` in `nav.ts` (Mostrador, Precios, Stock + "Picadas y bandejas" = Recetas, Compras, Entre locales, money, team, reports). Precedence in `companySystem`: frigorífico > envasado > fiambrería > reparto > comercial.
+- Precios shows an extra "100 g" column for kg products (`pricePer100g` in `features/products/fiambreria.ts`). Importar → Productos downloads `plantilla-productos-fiambreria.csv` (`FIAMBRERIA_PRODUCTS_TEMPLATE`: fiambres, quesos, almacén, bebidas; same columns as the normal template).
+- Not done (stage 2): yield per piece/horma (merma de la pieza), price per 100 g on Mostrador lines and labels.
+
 ## Listas de precios / mayorista (migration 167, 2026-10-28, LIVE on prod (checked 2026-11-03); all plans since 193)
 
 **All plans since migration 193 (2026-11-03, owner: "más simple"):** `save_price_list` no longer has `require_plan('full')` (the only plan check lists ever had). Stock shows a "Mayorista" column to owner/admin even with no list (`NEW_WHOLESALE` in `Inventory.tsx`); each cell is an input saved on blur, and the first price typed creates the list (retail + 0%, so an empty cell = normal price). `PriceListsPanel` (rules with %) stays under "Más opciones".

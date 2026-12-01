@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
-import { can } from "../auth/permissions";
+import { FIAMBRERIA_PRODUCTS_TEMPLATE } from "../products/fiambreria";
+import { can, isFiambreria } from "../auth/permissions";
 import { downloadCsv, toCsv } from "../../lib/csv";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { listProductsForBranch, setProductsVatRate } from "../inventory/inventory-service";
@@ -81,7 +82,9 @@ export function ImportData() {
 
   function downloadTemplate() {
     const t = TEMPLATES[kind];
-    downloadCsv(`plantilla-${kind}.csv`, toCsv(t.headers, t.rows));
+    // Sistema Fiambrería (250): la plantilla de productos viene con fiambres, quesos y almacén.
+    const fiambreria = kind === "products" && isFiambreria(profile);
+    downloadCsv(fiambreria ? "plantilla-productos-fiambreria.csv" : `plantilla-${kind}.csv`, toCsv(t.headers, fiambreria ? FIAMBRERIA_PRODUCTS_TEMPLATE : t.rows));
   }
 
   async function handleFile(file: File) {

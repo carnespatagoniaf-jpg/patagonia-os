@@ -220,6 +220,58 @@ export const envasadoNavGroups: Array<{ heading: string | null; items: NavItem[]
   }
 ];
 
+/**
+ * Menú del Sistema Fiambrería (migración 250, companies.features 'sistema_fiambreria'): mostrador con balanza, sin
+ * Despiece ni nada de la media res. Recetas queda para las picadas y bandejas.
+ */
+export const fiambreriaNavGroups: Array<{ heading: string | null; items: NavItem[] }> = [
+  { heading: null, items: [{ page: "dashboard", label: "Inicio", icon: BarChart3 }] },
+  {
+    heading: "Ventas",
+    items: [
+      { page: "sale", label: "Mostrador", icon: Receipt },
+      { page: "whatsapp", label: "WhatsApp", icon: MessageCircle },
+      { page: "orders", label: "Pedidos", icon: NotebookPen },
+      { page: "customers", label: "Clientes", icon: Handshake },
+      { page: "sales_report", label: "Reporte de ventas", icon: ClipboardList }
+    ]
+  },
+  {
+    heading: "Mercadería",
+    items: [
+      { page: "products", label: "Precios", icon: Tag },
+      { page: "inventory", label: "Stock", icon: Boxes, tabs: [{ page: "inventory", label: "Stock" }, { page: "recipes", label: "Picadas y bandejas" }] },
+      { page: "purchases", label: "Compras", icon: PackagePlus },
+      { page: "transfers", label: "Entre locales", icon: ArrowLeftRight }
+    ]
+  },
+  {
+    heading: "Plata",
+    items: [
+      { page: "treasury", label: "Caja", icon: Wallet, tabs: [{ page: "treasury", label: "Caja" }, { page: "expenses", label: "Gastos" }, { page: "accounts", label: "Cuentas" }] },
+      { page: "reconciliation", label: "Bancos", icon: Landmark, tabs: [{ page: "reconciliation", label: "Conciliación" }, { page: "cheques", label: "Cheques" }] },
+      { page: "accounting", label: "Contable", icon: BookOpenCheck, tabs: [{ page: "accounting", label: "Contable" }, { page: "invoicing", label: "Facturas" }] },
+      { page: "creditors", label: "Deudas", icon: HandCoins }
+    ]
+  },
+  {
+    heading: "Equipo",
+    items: [
+      { page: "branches", label: "Sucursales", icon: MapPin },
+      { page: "employees", label: "Empleados", icon: Users },
+      { page: "users", label: "Usuarios", icon: KeyRound }
+    ]
+  },
+  {
+    heading: "Reportes",
+    items: [
+      { page: "reports", label: "Reportes", icon: FileText, tabs: [{ page: "reports", label: "Reportes" }, { page: "profitability", label: "Rentabilidad" }] },
+      { page: "import", label: "Importar y exportar", icon: Upload, tabs: [{ page: "import", label: "Importar" }, { page: "export", label: "Exportar" }] },
+      { page: "audit", label: "Auditoría", icon: History }
+    ]
+  }
+];
+
 export type VisibleItem = { page: Page; label: string; icon: typeof BarChart3; pages: Page[]; tabs: Array<{ page: Page; label: string }> };
 
 /** El botón tal como lo ve esta persona: solo las pestañas que puede abrir; null si no puede abrir ninguna. */
