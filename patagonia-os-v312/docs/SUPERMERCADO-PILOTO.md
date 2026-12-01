@@ -9,8 +9,8 @@ Para entregarle al súper: `Supermercado - Prueba piloto.pdf` (cómo es la prueb
 |---|---|
 | Caja con lector, varias cajas por sucursal, atajos, devoluciones parciales con nota de crédito | **Percepciones de IIBB en la factura y CAEA (etapa 6b)**: esperan al contador del súper y a ARCA homologación. Si el súper es agente de percepción, las facturas A a responsables inscriptos todavía no llevan la percepción. |
 | Varios códigos de barras por producto, "12*código", carga desde Excel (ahora en tandas: 30.000 productos en menos de un minuto) | Caja sin internet: probada en la PC de desarrollo, falta probarla en su red con un corte real (sesión vencida, cambio de turno durante el corte). Sin internet no hay factura con CAE. |
-| Promociones (2x1, N x M, 2.ª al %, precio por cantidad, % por medio de pago o día) | Qué promoción se aplicó en cada venta no queda guardado todavía (para el reporte de promociones). |
-| Órdenes de compra, recepción escaneando, pedido sugerido, inventario con lector | Puntos: no vencen, las devoluciones no restan puntos, los ajustes a mano no tienen pantalla. |
+| Promociones (2x1, N x M, 2.ª al %, precio por cantidad, % por medio de pago o día) y su uso por venta (260: Precios → Promociones → "Cuánto se usaron") | — |
+| Órdenes de compra, recepción escaneando, pedido sugerido, inventario con lector | Puntos: no vencen (las devoluciones y anulaciones ya los descuentan y hay ajuste a mano, 260). |
 | Precios masivos, carteles de góndola, padrones de IIBB (sin tocar facturas) | Venta online: fuera del piloto. |
 | Reportes de cadena y programa de puntos | Rendimiento con su catálogo real: medido en staging con 30.000 productos (ver abajo), falta con sus datos y su internet. |
 
@@ -42,7 +42,7 @@ Opción si el súper quiere antes: paralelo del 14 al 18/12, fiestas con su sist
   la venta (8 caracteres de su id). Con factura tildada no se ofrece (`remito-x.ts`, `RemitoXFields.tsx`).
   **Número propio** (migración 259, pedido del dueño 01/12): correlativo por sucursal (N° 00000001, 2, 3…), uno por
   venta (`issue_remito_x`, un reintento devuelve el mismo; guarda cliente y documento en `pos_remitos`). Sin conexión
-  el papel sale "N° pendiente" y ese remito queda sin número.
+  el papel sale "N° pendiente" y el número se saca solo cuando la venta sube (260); la caja avisa cuál le tocó.
   **Caja → Remitos X** (`RemitosX.tsx`, también la cajera): buscar por número ("42" o "00000042"), cliente o CUIT/DNI
   en un período (hasta 500), ver el detalle y reimprimirlo por la térmica o el diálogo de impresión.
 

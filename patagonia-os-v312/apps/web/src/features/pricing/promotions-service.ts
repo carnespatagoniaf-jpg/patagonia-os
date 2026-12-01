@@ -107,3 +107,29 @@ export async function productCategoryMap(): Promise<Map<string, string | null>> 
   }
   return out;
 }
+
+/** Después de cobrar: qué promoción se aplicó y cuánto descontó (migración 260). Una vez por venta. */
+export async function recordSalePromotions(saleId: string, usage: Array<{ promotionId: string; amount: number }>) {
+  if (!isSupabaseConfigured || !supabase || usage.length === 0) return;
+  const { error } = await supabase.rpc("record_sale_promotions", { p_sale_id: saleId, p_rows: usage.map((u) => ({ promotion_id: u.promotionId, amount: u.amount })) });
+  if (error && !missing(error.code) && error.code !== "PGRST202") throw toError(error);
+}
+
+export interface PromotionUse {
+  promotionId: string;
+  name: string;
+  sales: number;
+  discount: number;
+  salesTotal: number;
+}
+
+/** Uso de cada promoción en el período (sin ventas anuladas). */
+export async function promotionsReport(from: string, to: string): Promise<PromotionUse[]> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase.rpc("promotions_report", { p_from: from, p_to: to });
+  if (error && (missing(error.code) || error.code === "PGRST202")) return [];
+  if (error) throw toError(error);
+  return ((data ?? []) as Array<{ promotion_id: string; name: string; sales: number; discount: number | string; sales_total: number | string }>).map((r) => ({
+    promotionId: r.promotion_id, name: r.name, sales: Number(r.sales), discount: Number(r.discount), salesTotal: Number(r.sales_total)
+  }));
+}

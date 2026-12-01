@@ -1,19 +1,58 @@
 import { useEffect, useState } from "react";
 import { parseAmount } from "../../lib/money";
 import { formatMoney } from "../shifts/format";
-import { DEFAULT_LOYALTY, type LoyaltySettings } from "./loyalty";
-import { getLoyaltySettings, listLoyaltyMoves, saveLoyaltySettings, type LoyaltyMove } from "./loyalty-service";
+import { DEFAULT_LOYALTY, type LoyaltyCustomer, type LoyaltySettings } from "./loyalty";
+import { findLoyaltyCustomers, getLoyaltySettings, listLoyaltyMoves, loyaltyAdjust, loyaltyBalance, saveLoyaltySettings, type LoyaltyMove } from "./loyalty-service";
 
 // Programa de puntos (Supermercado, etapa 7, migración 258): cuánto hay que comprar para sumar un punto, cuánto vale
 // el punto al canjearlo y desde cuántos se canjea. Abajo, los últimos movimientos.
 
-const KIND: Record<LoyaltyMove["kind"], string> = { earn: "Sumó", redeem: "Canjeó", adjust: "Ajuste" };
+const KIND: Record<LoyaltyMove["kind"], string> = { earn: "Sumó", redeem: "Canjeó", adjust: "Ajuste", return: "Devolución", void: "Venta anulada" };
 
 export function LoyaltyProgram() {
   const [form, setForm] = useState<LoyaltySettings>(DEFAULT_LOYALTY);
   const [moves, setMoves] = useState<LoyaltyMove[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  // Ajuste a mano (migración 260): buscar al cliente, ver su saldo, sumar o restar con motivo.
+  const [adjQuery, setAdjQuery] = useState("");
+  const [adjFound, setAdjFound] = useState<LoyaltyCustomer[] | null>(null);
+  const [adjCustomer, setAdjCustomer] = useState<{ c: LoyaltyCustomer; balance: number } | null>(null);
+  const [adjPoints, setAdjPoints] = useState("");
+  const [adjNote, setAdjNote] = useState("");
+
+  async function adjSearch() {
+    try {
+      const list = await findLoyaltyCustomers(adjQuery);
+      if (list.length === 1) await adjPick(list[0]);
+      else setAdjFound(list);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "No se pudo buscar.");
+    }
+  }
+  async function adjPick(c: LoyaltyCustomer) {
+    setAdjCustomer({ c, balance: await loyaltyBalance(c.id) });
+    setAdjFound(null);
+  }
+  async function adjSave() {
+    if (!adjCustomer) return;
+    const points = Math.trunc(Number(adjPoints.replace(/[^\d-]/g, "")));
+    if (!points) return setMessage("Poné cuántos puntos sumar (ej. 50) o restar (ej. -50).");
+    if (adjNote.trim().length < 3) return setMessage("Escribí el motivo del ajuste.");
+    setBusy(true);
+    try {
+      const balance = await loyaltyAdjust(adjCustomer.c.id, points, adjNote.trim());
+      setAdjCustomer({ ...adjCustomer, balance });
+      setAdjPoints("");
+      setAdjNote("");
+      setMessage(`${adjCustomer.c.name}: ajuste de ${points > 0 ? "+" : ""}${points}. Ahora tiene ${balance} puntos.`);
+      setMoves(await listLoyaltyMoves());
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "No se pudo ajustar.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     getLoyaltySettings().then(setForm).catch((err) => setMessage(err instanceof Error ? err.message : "No se pudo cargar."));
@@ -58,6 +97,29 @@ export function LoyaltyProgram() {
           Con estas reglas, el cliente recupera el {back.toLocaleString("es-AR", { maximumFractionDigits: 2 })}% de lo que compra (1 punto cada {formatMoney(form.pesosPerPoint)}, que vale {formatMoney(form.pointValue)}).
           Antes de prenderlo: el cliente tiene que aceptar que guardes sus datos (Ley 25.326) y conviene tener las bases del programa escritas (vencimiento de puntos, qué pasa si se da de baja).
         </p>
+      </section>
+
+      <section className="panel" style={{ marginTop: 18 }}>
+        <div className="panel-title"><h2>Ajustar puntos a mano</h2></div>
+        <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>Para una compra que no se cargó, un reclamo o un error. Queda registrado con el motivo.</p>
+        <div className="form-grid no-stack" style={{ alignItems: "end" }}>
+          <label>Cliente (número, DNI o teléfono)<input value={adjQuery} onChange={(e) => setAdjQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void adjSearch(); }} /></label>
+          <div className="form-actions"><button type="button" className="secondary" disabled={!adjQuery.trim()} onClick={() => void adjSearch()}>Buscar</button></div>
+        </div>
+        {adjFound && adjFound.length === 0 && <p className="muted">No hay ningún cliente con ese número.</p>}
+        {adjFound && adjFound.length > 1 && (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+            {adjFound.map((c) => <button key={c.id} type="button" className="secondary" onClick={() => void adjPick(c)}>{c.name}{c.number ? ` (${c.number})` : ""}</button>)}
+          </div>
+        )}
+        {adjCustomer && (
+          <div className="form-grid no-stack" style={{ alignItems: "end", marginTop: 10 }}>
+            <p style={{ margin: 0 }}><strong>{adjCustomer.c.name}</strong> tiene {adjCustomer.balance.toLocaleString("es-AR")} puntos.</p>
+            <label>Puntos (+ suma, − resta)<input inputMode="numeric" value={adjPoints} placeholder="50 o -50" onChange={(e) => setAdjPoints(e.target.value)} /></label>
+            <label>Motivo<input value={adjNote} maxLength={200} onChange={(e) => setAdjNote(e.target.value)} /></label>
+            <div className="form-actions"><button type="button" disabled={busy} onClick={() => void adjSave()}>Ajustar</button></div>
+          </div>
+        )}
       </section>
 
       <section className="panel" style={{ marginTop: 18 }}>

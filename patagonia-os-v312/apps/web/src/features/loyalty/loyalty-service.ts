@@ -103,7 +103,7 @@ export async function loyaltyApply(saleId: string | null, customerId: string, re
 export interface LoyaltyMove {
   createdAt: string;
   customerName: string;
-  kind: "earn" | "redeem" | "adjust";
+  kind: "earn" | "redeem" | "adjust" | "return" | "void";
   points: number;
   amount: number;
 }
@@ -116,4 +116,17 @@ export async function listLoyaltyMoves(): Promise<LoyaltyMove[]> {
   return ((data ?? []) as unknown as Array<{ created_at: string; kind: LoyaltyMove["kind"]; points: number; amount: number; customers: { name: string } | null }>).map((r) => ({
     createdAt: r.created_at, kind: r.kind, points: Number(r.points), amount: Number(r.amount), customerName: r.customers?.name ?? "—"
   }));
+}
+
+/** Ajuste a mano (dueño o administrador), con motivo. Devuelve el saldo nuevo. */
+export async function loyaltyAdjust(customerId: string, points: number, note: string): Promise<number> {
+  if (!isSupabaseConfigured || !supabase) {
+    const moves = demoMoves();
+    moves.push({ customerId, points });
+    writeJson(DEMO_MOVES, moves);
+    return moves.filter((m) => m.customerId === customerId).reduce((t, m) => t + m.points, 0);
+  }
+  const { data, error } = await supabase.rpc("loyalty_adjust", { p_customer_id: customerId, p_points: points, p_note: note });
+  if (error) throw toError(error);
+  return Number((data as { balance: number }).balance);
 }

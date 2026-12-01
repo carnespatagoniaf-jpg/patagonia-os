@@ -11,7 +11,7 @@ import { formatMoney } from "../shifts/format";
 import { useTreasury } from "../shifts/useTreasury";
 import { ProductSearch, type PickableProduct } from "../transfers/ProductSearch";
 import { KIND_LABELS, argentinaToday, promoShortLabel, promotionApplies, type Promotion, type PromotionKind } from "./promo-engine";
-import { listPromotions, savePromotion, setPromotionActive } from "./promotions-service";
+import { listPromotions, promotionsReport, savePromotion, setPromotionActive, type PromotionUse } from "./promotions-service";
 
 // Promociones (migración 255, Sistema Supermercado): 2x1, segunda al 50 %, precio por cantidad, % de descuento y % con
 // un medio de pago. La caja las aplica sola (features/pricing/promotions.ts).
@@ -33,6 +33,12 @@ export function Promotions() {
   const [editing, setEditing] = useState<Promotion | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  // Uso de cada promoción en los últimos 30 días (migración 260): ventas y cuánto se descontó.
+  const [usage, setUsage] = useState<PromotionUse[]>([]);
+  useEffect(() => {
+    const d = (n: number) => new Date(Date.now() - n * 86400000).toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+    void promotionsReport(d(29), d(0)).then(setUsage).catch(() => undefined);
+  }, []);
 
   const reload = useCallback(async () => setList(await listPromotions()), []);
   useEffect(() => {
@@ -132,6 +138,27 @@ export function Promotions() {
                         <button type="button" className="secondary" onClick={() => void toggle(p)}>{p.active ? "Apagar" : "Prender"}</button>
                       </span>
                     </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel" style={{ marginTop: 18 }}>
+        <div className="panel-title"><h2>Cuánto se usaron</h2><span>últimos 30 días</span></div>
+        {usage.length === 0 ? (
+          <p className="muted">Todavía no hay ventas con promociones (se cuentan desde que la caja las registra).</p>
+        ) : (
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead><tr><th>Promoción</th><th className="num">Ventas</th><th className="num">Descontado</th><th className="num">Total de esas ventas</th><th className="num">Descuento promedio</th></tr></thead>
+              <tbody>
+                {usage.map((u) => (
+                  <tr key={u.promotionId}>
+                    <td>{u.name}</td><td className="num">{u.sales.toLocaleString("es-AR")}</td><td className="num">{formatMoney(u.discount)}</td>
+                    <td className="num">{formatMoney(u.salesTotal)}</td><td className="num">{formatMoney(u.sales ? Math.round(u.discount / u.sales) : 0)}</td>
                   </tr>
                 ))}
               </tbody>

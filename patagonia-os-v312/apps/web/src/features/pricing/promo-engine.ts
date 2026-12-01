@@ -45,10 +45,10 @@ export interface PromoLine {
 }
 
 export interface PromoResult {
-  /** Descuento de cada renglón por promoción y su nombre. */
-  lines: Record<string, { amount: number; name: string }>;
+  /** Descuento de cada renglón por promoción, su nombre y cuál fue (para guardar el uso, migración 260). */
+  lines: Record<string, { amount: number; name: string; id: string }>;
   /** Descuento del ticket por medio de pago. */
-  ticket: { amount: number; name: string } | null;
+  ticket: { amount: number; name: string; id: string } | null;
 }
 
 /** ¿La promo vale hoy en esta sucursal? `isoDay` 1 = lunes … 7 = domingo. */
@@ -120,7 +120,7 @@ export function applyPromotions(
       const line = lines.find((l) => l.key === key)!;
       const room = Math.max(0, line.quantity * line.unitPrice - line.manualDiscount);
       const capped = money(Math.min(amount, room));
-      if (capped > 0 && capped > (best[key]?.amount ?? 0)) best[key] = { amount: capped, name: p.name };
+      if (capped > 0 && capped > (best[key]?.amount ?? 0)) best[key] = { amount: capped, name: p.name, id: p.id };
     }
   }
 
@@ -130,10 +130,18 @@ export function applyPromotions(
     const base = Math.max(0, ctx.ticketAfterOtherDiscounts ?? linesTotal);
     for (const p of valid.filter((x) => x.kind === "payment_pct" && x.accountId === ctx.accountId && x.pct)) {
       const amount = Math.round(Math.min((base * (p.pct as number)) / 100, p.cap ?? Infinity));
-      if (amount > 0 && amount > (ticket?.amount ?? 0)) ticket = { amount, name: p.name };
+      if (amount > 0 && amount > (ticket?.amount ?? 0)) ticket = { amount, name: p.name, id: p.id };
     }
   }
   return { lines: best, ticket };
+}
+
+/** Cuánto descontó cada promoción en el ticket (para record_sale_promotions, migración 260). */
+export function promoUsage(r: PromoResult): Array<{ promotionId: string; amount: number }> {
+  const sum = new Map<string, number>();
+  for (const l of Object.values(r.lines)) sum.set(l.id, (sum.get(l.id) ?? 0) + l.amount);
+  if (r.ticket) sum.set(r.ticket.id, (sum.get(r.ticket.id) ?? 0) + r.ticket.amount);
+  return [...sum].filter(([, a]) => a > 0).map(([promotionId, amount]) => ({ promotionId, amount: Math.round(amount * 100) / 100 }));
 }
 
 /** Día ISO (1 = lunes … 7 = domingo) y fecha YYYY-MM-DD en hora de Argentina. */

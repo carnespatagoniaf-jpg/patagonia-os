@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyPromotions, argentinaToday, promotionApplies, promoShortLabel, type PromoLine, type Promotion } from "./promo-engine";
+import { promoUsage, applyPromotions, argentinaToday, promotionApplies, promoShortLabel, type PromoLine, type Promotion } from "./promo-engine";
 
 const promo = (p: Partial<Promotion>): Promotion => ({
   id: "p", name: "Promo", kind: "pct", n: null, m: null, pct: null, minQty: null, price: null, cap: null, accountId: null,
@@ -14,9 +14,9 @@ const ctx = { date: "2026-12-02", isoDay: 3, branchId: "b1", accountId: null };
 test("2x1: cada 2 unidades una gratis; mezclando productos salen gratis las más baratas", () => {
   const p = promo({ name: "2x1 gaseosas", kind: "nxm", n: 2, m: 1, categoryIds: ["gaseosas"] });
   const r = applyPromotions([line("a", "coca", 3, 2000, { categoryId: "gaseosas" })], [p], ctx);
-  assert.deepEqual(r.lines, { a: { amount: 2000, name: "2x1 gaseosas" } });
+  assert.deepEqual(strip(r.lines), { a: { amount: 2000, name: "2x1 gaseosas" } });
   const mixed = applyPromotions([line("a", "coca", 1, 2000, { categoryId: "gaseosas" }), line("b", "sprite", 1, 1800, { categoryId: "gaseosas" })], [p], ctx);
-  assert.deepEqual(mixed.lines, { b: { amount: 1800, name: "2x1 gaseosas" } });
+  assert.deepEqual(strip(mixed.lines), { b: { amount: 1800, name: "2x1 gaseosas" } });
 });
 
 test("3x2 y segunda al 50 %", () => {
@@ -43,14 +43,16 @@ test("los productos por kilo no entran en 2x1, sí en %", () => {
 test("a cada renglón le toca la mejor promo, sin pasar lo que queda después del descuento a mano", () => {
   const lines = [line("a", "x", 2, 1000, { manualDiscount: 1500 })];
   const r = applyPromotions(lines, [promo({ name: "10%", kind: "pct", pct: 10, productIds: ["x"] }), promo({ name: "2x1", kind: "nxm", n: 2, m: 1, productIds: ["x"] })], ctx);
-  assert.deepEqual(r.lines.a, { amount: 500, name: "2x1" });
+  assert.deepEqual({ amount: r.lines.a.amount, name: r.lines.a.name }, { amount: 500, name: "2x1" });
 });
 
 test("medio de pago: % del ticket con tope, solo con esa cuenta", () => {
   const p = promo({ name: "Banco X 20%", kind: "payment_pct", pct: 20, cap: 3000, accountId: "bancox" });
   const lines = [line("a", "x", 10, 2000)];
   assert.equal(applyPromotions(lines, [p], ctx).ticket, null);
-  assert.deepEqual(applyPromotions(lines, [p], { ...ctx, accountId: "bancox" }).ticket, { amount: 3000, name: "Banco X 20%" });
+  const t = applyPromotions(lines, [p], { ...ctx, accountId: "bancox" });
+  assert.deepEqual({ amount: t.ticket?.amount, name: t.ticket?.name }, { amount: 3000, name: "Banco X 20%" });
+  assert.deepEqual(promoUsage(t).map((u) => u.amount), [3000]);
   assert.equal(applyPromotions([line("a", "x", 1, 2000)], [p], { ...ctx, accountId: "bancox" }).ticket?.amount, 400);
 });
 
@@ -84,3 +86,6 @@ test("la promo de un producto para el cartel: por producto, por rubro o % genera
   assert.equal(promoForProduct("coca", "gaseosas", list, today)?.id, "cat");
   assert.equal(promoForProduct("leche", "lacteos", list, today), null);
 });
+
+const strip = (lines: Record<string, { amount: number; name: string; id: string }>) =>
+  Object.fromEntries(Object.entries(lines).map(([k, v]) => [k, { amount: v.amount, name: v.name }]));

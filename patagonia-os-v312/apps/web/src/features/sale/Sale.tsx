@@ -52,6 +52,8 @@ import { applySoldToStock, shouldReloadCatalog } from "./sale-stock";
 import { emptyRemitoX, remitoRef, remitoXError, type RemitoXDraft } from "./remito-x";
 import { RemitoXFields } from "./RemitoXFields";
 import { issueRemitoX } from "./remito-x-service";
+import { promoUsage } from "../pricing/promo-engine";
+import { recordSalePromotions } from "../pricing/promotions-service";
 import { gramsToKg, suspiciousKgLines, suspiciousKgQuestion } from "./kilos-check";
 import { getMostradorPin } from "./company-settings-service";
 import { PriceListToggle } from "../pricing/PriceListToggle";
@@ -469,6 +471,14 @@ export function Sale() {
     // El servidor no anota nada si la venta quedó en su propio turno.
     if (originalShiftId) void noteOfflineSaleMoved(saleId, originalShiftId, sale.createdAt);
     removePendingSale(sale.localId);
+    // Supermercado: lo que no se pudo hacer sin conexión (259/260). Un error acá no frena la subida de las demás.
+    if (sale.promos?.length) void recordSalePromotions(saleId, sale.promos).catch(() => undefined);
+    if (sale.remito) {
+      const remito = sale.remito;
+      void issueRemitoX(saleId, remito.name, remito.doc)
+        .then((n) => setMessage(`Se subió una venta hecha sin conexión: su Remito X es el N° ${String(n).padStart(8, "0")}${remito.name ? ` (${remito.name})` : ""}. Se reimprime en Caja → Remitos X.`))
+        .catch(() => undefined);
+    }
   }
 
   /** Descarta a mano una venta que el servidor rechaza por un motivo real
@@ -747,6 +757,8 @@ export function Sale() {
       }
     }
     const remitoSnapshot = remitoX;
+    // Promociones de este ticket (260): se guardan con la venta ya cobrada.
+    const promoSnapshot = ticket.promo;
 
     if (!isSplit) {
       if (!payments[0]?.accountId) {
@@ -914,7 +926,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         saleId = result.saleId;
       } catch (err) {
         if (!isRetryableError(err)) throw err;
-        addPendingSale(salePayload, { companyId: profile?.company_id, total });
+        addPendingSale(salePayload, { companyId: profile?.company_id, total, ...(wantsRemito ? { remito: { name: remitoSnapshot.name, doc: remitoSnapshot.doc } } : {}), ...(supermercado ? { promos: promoUsage(promoSnapshot) } : {}) });
         setPendingSales(getPendingSales());
         queuedOffline = true;
       }
@@ -929,7 +941,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           remitoText = ` El remito salió sin número (${err instanceof Error ? err.message : "error"}).`;
         }
       } else if (wantsRemito) {
-        remitoText = " El remito salió sin número (sin conexión).";
+        remitoText = " El remito salió con N° pendiente: el número se saca solo cuando vuelva internet (se reimprime en Caja → Remitos X).";
       }
       const newReceipt: ReceiptState = {
         ...(wantsRemito ? { remito: { number: remitoNumber, ref: remitoRef(queuedOffline ? null : saleId), customerName: remitoSnapshot.name, customerDoc: remitoSnapshot.doc } } : {}),
@@ -1014,6 +1026,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         setMessage("Sin conexión: la venta se guardó en este equipo y se sube sola apenas vuelva internet." + invoiceText + remitoText + pts);
       } else {
         if (invoiceText || remitoText) setMessage((invoiceText + remitoText).trim());
+        if (supermercado && saleId) void recordSalePromotions(saleId, promoUsage(promoSnapshot)).catch(() => undefined);
         if (loyaltyNow && saleId) {
           void loyaltyApply(saleId, loyaltyNow.customer.id, loyaltyNow.redeem)
             .then((r) => setMessage(`${(invoiceText + remitoText).trim()} ${loyaltyNow.customer.name}: ${r.redeemed ? `canjeó ${r.redeemed}, ` : ""}sumó ${r.earned} puntos; tiene ${r.balance}.`.trim()))
