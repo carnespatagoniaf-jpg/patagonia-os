@@ -1,5 +1,5 @@
 /**
- * Recorridos y hoja de ruta (migración 216, módulo Reparto etapa 1): cuentas puras, sin Supabase (delivery-logic.test.ts).
+ * Recorridos y hoja de ruta (migración 245, módulo Reparto etapa 1): cuentas puras, sin Supabase (delivery-logic.test.ts).
  * Días como en la base: 1 = lunes … 7 = domingo (isodow).
  */
 import type { QueuedRouteSale } from "./route-logic";

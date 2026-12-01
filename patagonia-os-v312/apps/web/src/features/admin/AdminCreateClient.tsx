@@ -92,7 +92,7 @@ interface Draft {
   province: string;
   city: string;
   plan: Plan;
-  /** Sistema de Reparto (migración 217): otro producto, con su propio menú. */
+  /** Sistema de Reparto (migración 246): otro producto, con su propio menú. */
   system: "comercial" | "reparto";
 }
 

@@ -53,7 +53,7 @@ describe("Menú más simple (aprobado por el dueño 30/10)", () => {
   });
 });
 
-describe("Sistema de Reparto (migración 217): menú propio y corto", () => {
+describe("Sistema de Reparto (migración 246): menú propio y corto", () => {
   const repartoMenu = (p: UserProfile) =>
     repartoNavGroups
       .map((g) => ({ heading: g.heading, items: g.items.map((i) => visibleItem(i, (page) => canAccessPage(p, page))).filter((i) => i !== null) }))

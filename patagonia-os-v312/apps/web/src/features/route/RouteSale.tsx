@@ -98,7 +98,7 @@ export function RouteSale() {
   const [invoiceDraft, setInvoiceDraft] = useState<InvoiceDraft>(emptyInvoiceDraft());
   const [receipt, setReceipt] = useState<QueuedRouteSale | null>(null);
   const [receiptInvoice, setReceiptInvoice] = useState<InvoicePrint | null>(null);
-  // Hoja de ruta (migración 216) o venta suelta. "Vender" desde la hoja abre la venta con el cliente elegido y, al
+  // Hoja de ruta (migración 245) o venta suelta. "Vender" desde la hoja abre la venta con el cliente elegido y, al
   // terminar, vuelve a la hoja.
   const [mode, setMode] = useState<"sheet" | "sell">(() => (readJson<string>(MODE_KEY, "sheet") === "sell" ? "sell" : "sheet"));
   const [fromSheet, setFromSheet] = useState(false);

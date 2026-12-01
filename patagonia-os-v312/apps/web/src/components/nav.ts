@@ -86,7 +86,7 @@ export const navGroups: Array<{ heading: string | null; items: NavItem[] }> = [
 ];
 
 /**
- * Menú del Sistema de Reparto (migración 217, companies.features 'reparto'): otro producto, corto, aprobado por el dueño
+ * Menú del Sistema de Reparto (migración 246, companies.features 'reparto'): otro producto, corto, aprobado por el dueño
  * el 29/11/2026. Sin Mostrador, Despiece, Sucursales ni balanzas. Pedidos se suma en la etapa 2.
  */
 export const repartoNavGroups: Array<{ heading: string | null; items: NavItem[] }> = [

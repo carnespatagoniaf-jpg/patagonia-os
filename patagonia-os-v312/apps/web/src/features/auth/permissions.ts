@@ -224,7 +224,7 @@ export function isNotButcher(profile: UserProfile | null): boolean {
 const NOT_BUTCHER_HIDDEN: Permission[] = ["carcass.manage", "scales.manage", "frigo.manage"];
 
 /**
- * Sistema de Reparto (migración 217, decisión del dueño 29/11/2026): companies.features 'reparto'. Es otro producto,
+ * Sistema de Reparto (migración 246, decisión del dueño 29/11/2026): companies.features 'reparto'. Es otro producto,
  * con su propio menú corto (repartoNavGroups en nav.ts): solo estas pantallas, sin Mostrador, Despiece ni Sucursales.
  * 'reparto' trae incluidas las pantallas a pedido que un reparto necesita (venta en ruta, reporte de ventas, gastos).
  */
@@ -263,7 +263,7 @@ export function can(profile: UserProfile | null, permission: Permission) {
   if (profile.features?.includes(`no:${permission}`)) return false;
   // Negocio que no es carnicería (migración 196, ej. mates and chill): sin Despiece, Balanzas ni Frigorífico.
   if (isNotButcher(profile) && NOT_BUTCHER_HIDDEN.includes(permission)) return false;
-  // Sistema de Reparto (219): sin Mostrador, Despiece, balanzas, recetas, freezer ni planta.
+  // Sistema de Reparto (246): sin Mostrador, Despiece, balanzas, recetas, freezer ni planta.
   if (isReparto(profile) && REPARTO_HIDDEN.includes(permission)) return false;
   // denied_permissions solo puede sacar permisos que el rol ya daba, nunca agregar.
   return !profile.denied_permissions?.includes(permission);
@@ -307,7 +307,7 @@ export const PAGE_PERMISSIONS = {
   // A pedido (Martínez): ventas a cuenta de un período con detalle y PDF.
   sales_report: "customers.manage",
   route_trucks: "treasury.manage",
-  // Recorridos (migración 216, módulo Reparto): pestaña de Camiones. La hoja de ruta del repartidor va en Venta en ruta.
+  // Recorridos (migración 245, módulo Reparto): pestaña de Camiones. La hoja de ruta del repartidor va en Venta en ruta.
   delivery_routes: "treasury.manage",
   // Frigorífico (migración 169, a pedido): stock de medias por tropa, garrón y kilo.
   frigorifico: "frigo.manage",

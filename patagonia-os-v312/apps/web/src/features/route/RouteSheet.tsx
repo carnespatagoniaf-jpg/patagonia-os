@@ -42,7 +42,7 @@ function errorText(err: unknown): string {
 }
 
 /**
- * Hoja de ruta del día (migración 216), adentro de Venta en ruta: las paradas del recorrido en orden, cuánto debe
+ * Hoja de ruta del día (migración 245), adentro de Venta en ruta: las paradas del recorrido en orden, cuánto debe
  * cada cliente, "Vender" (abre la venta con el cliente elegido) y "No estaba" / "No quiso". Anda sin señal: la hoja
  * queda guardada en el teléfono y las marcas se suben solas cuando vuelve la señal.
  */

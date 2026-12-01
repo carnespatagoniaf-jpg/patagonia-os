@@ -2,7 +2,7 @@ import { supabase } from "../../lib/supabase";
 import { toError } from "../../lib/supabase-error";
 import type { DeliveryRoute, PendingVisitMark, RouteSheet, RouteStopDraft, SheetStop, VisitStatus } from "./delivery-logic";
 
-/** Recorridos y hoja de ruta (migración 216). Sin la migración, la lista viene vacía (no rompe la venta en ruta). */
+/** Recorridos y hoja de ruta (migración 245). Sin la migración, la lista viene vacía (no rompe la venta en ruta). */
 
 function db() {
   if (!supabase) throw new Error("Sin conexión a la base");

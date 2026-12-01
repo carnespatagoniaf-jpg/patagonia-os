@@ -12,7 +12,7 @@ interface TruckRow {
   status: VehicleStatus | null;
 }
 
-/** Inicio del Sistema de Reparto (migración 217): cada camión en la calle, los recorridos de hoy y quién debe. */
+/** Inicio del Sistema de Reparto (migración 246): cada camión en la calle, los recorridos de hoy y quién debe. */
 export function RepartoHome({ onNavigate }: { onNavigate: (page: Page) => void }) {
   const [trucks, setTrucks] = useState<TruckRow[]>([]);
   const [sheets, setSheets] = useState<RouteSheet[]>([]);
