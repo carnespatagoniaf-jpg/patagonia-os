@@ -282,10 +282,10 @@ export const supermercadoNavGroups: Array<{ heading: string | null; items: NavIt
     heading: "Ventas",
     items: [
       { page: "sale", label: "Caja", icon: Receipt },
-      { page: "customers", label: "Clientes", icon: Handshake },
+      { page: "customers", label: "Clientes", icon: Handshake, tabs: [{ page: "customers", label: "Clientes" }, { page: "loyalty", label: "Puntos" }] },
       { page: "orders", label: "Pedidos", icon: NotebookPen },
       { page: "whatsapp", label: "WhatsApp", icon: MessageCircle },
-      { page: "sales_report", label: "Reporte de ventas", icon: ClipboardList }
+      { page: "sales_report", label: "Reportes", icon: ClipboardList, tabs: [{ page: "sales_report", label: "Ventas" }, { page: "chain_report", label: "Cadena" }] }
     ]
   },
   {

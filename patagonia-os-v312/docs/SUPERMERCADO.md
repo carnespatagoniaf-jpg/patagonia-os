@@ -28,7 +28,7 @@ Se trabaja por etapas y **no se pasa a la siguiente sin el OK del dueño**.
 | 4 | Compras: orden de compra, recepción escaneando contra la orden, diferencias, **pedido sugerido** por stock mínimo y venta promedio; inventario por conteo con lector. Cuentas a pagar ya existían (Proveedores a pagar). | **Hecha** (migración 256) |
 | 5 | **5a:** caja que abre y vende sin internet aunque se recargue o se reinicie la PC (app guardada + datos de la caja guardados en la PC). **5b:** servidor de sucursal. | **5a hecha** (sin migración); 5b solo si hace falta |
 | 6 | Fiscal de cadena: **CAEA**, percepciones de IIBB por provincia con padrones, retenciones. | **6a hecha** (migración 257: padrones y configuración, sin tocar facturas); 6b espera al contador y a ARCA homologación |
-| 7 | Fidelización (tarjeta de puntos), reportes de cadena (rotación, productos sin movimiento, comparación entre sucursales), venta online. | Pendiente |
+| 7 | Fidelización (tarjeta de puntos), reportes de cadena (rotación, productos sin movimiento, comparación entre sucursales), venta online. | **Puntos y reportes hechos** (migración 258); venta online queda para después |
 
 ## Etapa 1 (migración 252)
 
@@ -179,6 +179,31 @@ homologación antes de producción.
 8. **Promociones bancarias**: si el banco reintegra parte, ¿cómo se registra (descuento del comercio o cobro al banco)?
 9. **Cartel de góndola**: ¿hay que mostrar el precio por unidad de medida (por litro o kilo)?
 10. **Programa de puntos**: qué datos se pueden guardar y con qué consentimiento (Ley 25.326).
+
+## Etapa 7 (migración 258)
+
+- **Reportes de la cadena** (Reportes → Cadena; dueño y administrador): `chain_report(desde, hasta)` devuelve por
+  sucursal ventas (menos devoluciones), tickets, ticket promedio, devoluciones y margen (costo al momento de la venta,
+  `pos_sale_items.unit_cost`, o el de hoy si no estaba); por producto lo vendido, el stock de todas las sucursales y los
+  **días de stock** al ritmo de venta del período (los que se acaban en menos de 7 días, aparte); y la **mercadería sin
+  movimiento** (con stock y sin ventas en el período) ordenada por la plata parada al costo. Hasta un año por consulta,
+  300 productos por lista. Web: `features/reports/chain-report.ts` (puro), `chain-report-service.ts`, `ChainReport.tsx`.
+- **Puntos** (Clientes → Puntos): `loyalty_settings` (cada cuántos pesos 1 punto, cuánto vale el punto, desde cuántos se
+  canjea, prendido o no) y `loyalty_moves` (libro de puntos: sumó / canjeó / ajuste, uno de cada por venta).
+  En la Caja del súper, con el programa prendido, aparece "Puntos: tarjeta, DNI o teléfono": el número de cliente hace
+  de tarjeta; también encuentra por DNI (aunque esté cargado el CUIT) o teléfono. Muestra los puntos y "Canjear N"
+  (lo más que alcanza sin pasarse del ticket); el canje va como **descuento del ticket**. Al cobrar, `loyalty_apply`
+  descuenta lo canjeado y suma `floor(total / pesos por punto)` con el total real de la venta; un reintento no duplica.
+  La base rechaza un canje si la venta no tiene ese descuento.
+- Sin conexión: la venta se guarda como siempre, pero los puntos **no** se suman y un canje no se descuenta (la caja lo
+  avisa). Cargarlos después a mano queda para la prueba piloto (ajuste en `loyalty_moves`, todavía sin pantalla).
+- Todavía no: vencimiento de puntos, ajustes a mano desde pantalla, puntos en la venta a cuenta, devoluciones que
+  resten puntos (hoy una devolución no los descuenta), qué promoción se aplicó en cada venta.
+- **Venta online**: queda para después. Patagonia OS ya tiene `pedidos_tienda` (tienda de Mates and Chill); para un
+  súper hace falta catálogo con stock por sucursal, retiro/envío y cobro online: es un proyecto aparte.
+- Para confirmar: **Ley 25.326** (datos personales): el cliente tiene que dar su consentimiento para que se guarden sus
+  datos y compras; conviene tener las bases y condiciones del programa escritas (vencimiento, baja, qué pasa con los
+  puntos si se va). Y con el contador: si el canje es un descuento comercial en la factura (así lo hace el sistema).
 
 ## Para confirmar con el contador o un especialista
 

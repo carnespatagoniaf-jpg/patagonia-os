@@ -14,7 +14,7 @@ import { pricePer100g } from "../products/fiambreria";
 // medios de pago y barra de cobro. Es solo vista: el estado vive en
 // useSaleTicket y el cobro (checkout) en Sale.tsx.
 
-export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, priceLists = [], stockById = null }: {
+export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, loyaltyDiscount = 0, priceLists = [], stockById = null }: {
   ticket: SaleTicket;
   accounts: TreasuryAccount[];
   busy: boolean;
@@ -23,6 +23,9 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
   invoiceSlot?: ReactNode;
   /** Botón Minorista / Mayorista (solo si la empresa tiene listas de precios). */
   priceSlot?: ReactNode;
+  /** Puntos del cliente (Supermercado, etapa 7). */
+  loyaltySlot?: ReactNode;
+  loyaltyDiscount?: number;
   /** Listas que se eligen en Mostrador (sin zonas): cada renglón dice la suya y se puede cambiar. */
   priceLists?: Array<{ id: string; name: string }>;
   /** Supermercado (etapa 2): stock de cada producto en la sucursal, para mostrarlo en el renglón. */
@@ -346,9 +349,11 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
             Subtotal {formatMoneyCents(grossTotal)}
             {(itemDiscountTotal > 0 || saleDiscountValue > 0) && ` · Descuentos -${formatMoney(itemDiscountTotal + saleDiscountValue)}`}
             {promo.ticket && ` · ${promo.ticket.name} -${formatMoney(promoTicketDiscount)}`}
+            {loyaltyDiscount > 0 && ` · Puntos -${formatMoney(loyaltyDiscount)}`}
             {saleSurchargeValue > 0 && ` · Recargo +${formatMoney(saleSurchargeValue)}`}
           </p>
         )}
+        {loyaltySlot}
 
         {/* Forma de pago + factura + total quedan fijos abajo (sticky): con muchos
             productos no hace falta bajar para elegir cómo paga ni para cobrar. */}

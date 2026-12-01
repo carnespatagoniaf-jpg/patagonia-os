@@ -16,6 +16,9 @@ import { listPromotions } from "../pricing/promotions-service";
 import type { Promotion } from "../pricing/promo-engine";
 import { ReturnPanel } from "./ReturnPanel";
 import { OfflineCajaPanel } from "./OfflineCajaPanel";
+import { LoyaltyCajaPanel, type LoyaltySelection } from "../loyalty/LoyaltyCajaPanel";
+import { DEFAULT_LOYALTY, maxRedeem, pointsEarned, redeemValue, type LoyaltySettings } from "../loyalty/loyalty";
+import { getLoyaltySettings, loyaltyApply } from "../loyalty/loyalty-service";
 import { getScaleControl, type ScaleControlState } from "./scale-control-service";
 import { listProductsForBranch } from "../inventory/inventory-service";
 import { listProductCategories, type ProductCategory } from "../inventory/product-categories-service";
@@ -110,6 +113,15 @@ export function Sale() {
   const shiftRegister = supermercado ? registerNo : null;
   const stockById = useMemo(() => (supermercado ? new Map(products.map((p) => [p.id, p.stock])) : null), [supermercado, products]);
   const [showReturn, setShowReturn] = useState(false);
+  // Puntos (etapa 7, migración 258): el cliente que se identificó en esta venta y cuántos canjea.
+  const [loyaltySettings, setLoyaltySettings] = useState<LoyaltySettings>(DEFAULT_LOYALTY);
+  useEffect(() => {
+    if (!supermercado) return;
+    getLoyaltySettings().then(setLoyaltySettings).catch(() => undefined);
+  }, [supermercado]);
+  const [loyalty, setLoyalty] = useState<LoyaltySelection | null>(null);
+  const loyaltyOn = supermercado && loyaltySettings.active;
+  const loyaltyDiscount = loyaltyOn && loyalty ? redeemValue(loyalty.redeem, loyaltySettings) : 0;
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [message, setMessage] = useState("");
@@ -223,7 +235,7 @@ export function Sale() {
       cancelled = true;
     };
   }, [branchId]);
-  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")) });
+  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")) });
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.
@@ -264,6 +276,13 @@ export function Sale() {
     splitRemaining,
     clearTicket
   } = ticket;
+
+  // Si el ticket bajó, el canje no puede quedar más grande que lo que se cobra.
+  useEffect(() => {
+    if (!loyalty || loyalty.redeem === 0) return;
+    const max = maxRedeem(loyalty.balance, ticket.totalBeforeLoyalty, loyaltySettings);
+    if (loyalty.redeem > max) setLoyalty({ ...loyalty, redeem: max });
+  }, [loyalty, ticket.totalBeforeLoyalty, loyaltySettings]);
 
   const activeShiftSales = shiftSales.filter((s) => !s.voidedAt);
   const shiftTotal = activeShiftSales.reduce((sum, s) => sum + s.total, 0);
@@ -768,7 +787,7 @@ export function Sale() {
       if (!isSupabaseConfigured) {
         const demoReceipt: ReceiptState = {
           items: receiptLines,
-          saleDiscount: saleDiscountValue + ticket.promoTicketDiscount,
+          saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + loyaltyDiscount,
           saleSurcharge: saleSurchargeValue,
           total,
           soldAt: new Date().toISOString(),
@@ -780,6 +799,11 @@ export function Sale() {
         setMovementReceipt(null);
         clearTicket();
         setMessage("Venta registrada (modo demo, no se descuenta stock real).");
+        if (loyaltyOn && loyalty) {
+          const r = await loyaltyApply(null, loyalty.customer.id, loyalty.redeem, pointsEarned(total, loyaltySettings));
+          setMessage(`Venta registrada (modo demo). ${loyalty.customer.name} sumó ${r.earned} puntos; tiene ${r.balance}.`);
+          setLoyalty(null);
+        }
         if (orderBeingCharged) {
           setChargingOrder(null);
           await deliverOrder(orderBeingCharged.orderId, null).then(() => notifyOrdersChanged()).catch(() => undefined);
@@ -815,7 +839,7 @@ export function Sale() {
         items: itemsPayload,
         payments: paymentsPayload,
         // Descuento del ticket: el de la cajera más el de la promoción por medio de pago (migración 255).
-        discountAmount: saleDiscountValue + ticket.promoTicketDiscount,
+        discountAmount: saleDiscountValue + ticket.promoTicketDiscount + loyaltyDiscount,
         surchargeAmount: saleSurchargeValue,
         // Generada una sola vez acá -- si esta venta termina en la cola
         // offline, el reintento reusa el mismo payload (con la misma
@@ -873,7 +897,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
 
       const newReceipt: ReceiptState = {
         items: receiptLines,
-        saleDiscount: saleDiscountValue + ticket.promoTicketDiscount,
+        saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + loyaltyDiscount,
         saleSurcharge: saleSurchargeValue,
         total: saleTotal,
         soldAt: new Date().toISOString(),
@@ -943,10 +967,20 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       void autoPrintReceipt(newReceipt).catch((err) => {
         setMessage(err instanceof Error ? `La venta se cobró, pero el ticket no salió: ${err.message}` : "La venta se cobró, pero el ticket no salió.");
       });
+      // Puntos (258): se suman (y se descuenta lo canjeado) con la venta ya guardada. Sin conexión no hay número de
+      // venta: no se suman y el canje queda sin descontar (se avisa para cargarlo a mano).
+      const loyaltyNow = loyaltyOn ? loyalty : null;
+      setLoyalty(null);
       if (queuedOffline) {
-        setMessage("Sin conexión: la venta se guardó en este equipo y se sube sola apenas vuelva internet." + invoiceText);
+        const pts = loyaltyNow ? ` Los puntos de ${loyaltyNow.customer.name} NO se sumaron (sin conexión)${loyaltyNow.redeem > 0 ? ` y el canje de ${loyaltyNow.redeem} no se descontó: avisale a un encargado` : ""}.` : "";
+        setMessage("Sin conexión: la venta se guardó en este equipo y se sube sola apenas vuelva internet." + invoiceText + pts);
       } else {
         if (invoiceText) setMessage(invoiceText.trim());
+        if (loyaltyNow && saleId) {
+          void loyaltyApply(saleId, loyaltyNow.customer.id, loyaltyNow.redeem)
+            .then((r) => setMessage(`${invoiceText.trim()} ${loyaltyNow.customer.name}: ${r.redeemed ? `canjeó ${r.redeemed}, ` : ""}sumó ${r.earned} puntos; tiene ${r.balance}.`.trim()))
+            .catch((err) => setMessage(`${invoiceText.trim()} La venta se cobró, pero los puntos no se cargaron: ${err instanceof Error ? err.message : "error"}.`.trim()));
+        }
         void refreshAfterSale(shift.id);
       }
     } catch (err) {
@@ -1424,6 +1458,8 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         <div className="pos-grid">
           <SaleTicketPanel
             stockById={stockById}
+            loyaltyDiscount={loyaltyDiscount}
+            loyaltySlot={loyaltyOn ? <LoyaltyCajaPanel settings={loyaltySettings} selection={loyalty} ticketTotal={ticket.totalBeforeLoyalty} onChange={setLoyalty} /> : undefined}
             ticket={ticket}
             accounts={accounts}
             busy={busy}
