@@ -356,6 +356,8 @@ export const PAGE_PERMISSIONS = {
   promotions: "purchases.manage",
   // Cupones (migración 265, Sistema Supermercado): dueño, administrador y encargado (la base exige lo mismo).
   coupons: "purchases.manage",
+  // Tienda online (migración 266, Sistema Supermercado): la configura el dueño o un administrador.
+  online_store: "branches.manage",
   // Órdenes de compra (migración 256, Sistema Supermercado): dueño, administrador y encargado.
   purchase_orders: "purchases.manage",
   // Inventario con lector (256): quien ajusta stock.
@@ -416,7 +418,7 @@ export const PAGE_PERMISSIONS = {
 export type Page = keyof typeof PAGE_PERMISSIONS;
 
 /** Pantallas que solo ve una empresa que las pidió (companies.features, migración 143). Hoy: Martínez, La primera (venta en ruta) y los frigoríficos (migración 169). */
-const PAGE_REQUIRED_FEATURE: Partial<Record<string, string>> = { accounts: "cuentas", expenses: "gastos", sales_report: "reporte_ventas", route: "venta_ruta", route_trucks: "venta_ruta", delivery_routes: "venta_ruta", frigorifico: "frigorifico", orders: "pedidos", freezer: "freezer", pieces: "sistema_fiambreria", barcodes: "sistema_supermercado", promotions: "sistema_supermercado", coupons: "sistema_supermercado", purchase_orders: "sistema_supermercado", stock_take: "sistema_supermercado", expiries: "sistema_supermercado", iibb: "sistema_supermercado", chain_report: "sistema_supermercado", loyalty: "sistema_supermercado", remitos: "sistema_supermercado" };
+const PAGE_REQUIRED_FEATURE: Partial<Record<string, string>> = { accounts: "cuentas", expenses: "gastos", sales_report: "reporte_ventas", route: "venta_ruta", route_trucks: "venta_ruta", delivery_routes: "venta_ruta", frigorifico: "frigorifico", orders: "pedidos", freezer: "freezer", pieces: "sistema_fiambreria", barcodes: "sistema_supermercado", promotions: "sistema_supermercado", coupons: "sistema_supermercado", online_store: "sistema_supermercado", purchase_orders: "sistema_supermercado", stock_take: "sistema_supermercado", expiries: "sistema_supermercado", iibb: "sistema_supermercado", chain_report: "sistema_supermercado", loyalty: "sistema_supermercado", remitos: "sistema_supermercado" };
 
 /** WhatsApp en la caja (migraciones 217 y 241): viene con el plan Full o más; a un plan menor se le prende a pedido
  * (companies.features 'whatsapp'). Igual que whatsapp_company_enabled en la base. */

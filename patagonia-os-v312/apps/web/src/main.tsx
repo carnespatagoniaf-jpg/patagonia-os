@@ -39,12 +39,22 @@ installTableLabels();
 // Caja sin internet (Supermercado, etapa 5a): solo en las PC que lo prendieron.
 registerOfflineCajaIfEnabled();
 
+// Tienda online pública (migración 266): /tienda/<link>, sin login ni el resto del sistema (se carga aparte).
+const storeSlug = /^\/tienda\/([a-z0-9-]{3,40})\/?$/i.exec(window.location.pathname)?.[1]?.toLowerCase() ?? null;
+const PublicStore = React.lazy(() => import("./features/storefront/PublicStore").then((m) => ({ default: m.PublicStore })));
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <Sentry.ErrorBoundary fallback={<ErrorFallback />}>
-      <AuthProvider>
-        <App />
-      </AuthProvider>
+      {storeSlug ? (
+        <React.Suspense fallback={null}>
+          <PublicStore slug={storeSlug} />
+        </React.Suspense>
+      ) : (
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      )}
     </Sentry.ErrorBoundary>
   </React.StrictMode>
 );

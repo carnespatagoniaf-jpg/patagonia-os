@@ -40,6 +40,7 @@ const FiambrePieces = lazyPage(() => import("./features/products/FiambrePieces")
 const ProductBarcodes = lazyPage(() => import("./features/products/ProductBarcodes"), "ProductBarcodes");
 const Promotions = lazyPage(() => import("./features/pricing/Promotions"), "Promotions");
 const Coupons = lazyPage(() => import("./features/pricing/Coupons"), "Coupons");
+const OnlineStoreSettings = lazyPage(() => import("./features/storefront/OnlineStoreSettings"), "OnlineStoreSettings");
 const PurchaseOrders = lazyPage(() => import("./features/purchases/PurchaseOrders"), "PurchaseOrders");
 const StockTake = lazyPage(() => import("./features/inventory/StockTake"), "StockTake");
 const Expiries = lazyPage(() => import("./features/inventory/Expiries"), "Expiries");
@@ -155,6 +156,7 @@ export default function App() {
         {allowed && page === "barcodes" && <ProductBarcodes />}
         {allowed && page === "promotions" && <Promotions />}
         {allowed && page === "coupons" && <Coupons />}
+        {allowed && page === "online_store" && <OnlineStoreSettings />}
         {allowed && page === "purchase_orders" && <PurchaseOrders />}
         {allowed && page === "stock_take" && <StockTake />}
         {allowed && page === "expiries" && <Expiries />}
