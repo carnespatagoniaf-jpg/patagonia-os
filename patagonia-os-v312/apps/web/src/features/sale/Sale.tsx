@@ -51,6 +51,7 @@ import { useSaleTicket } from "./useSaleTicket";
 import { applySoldToStock, shouldReloadCatalog } from "./sale-stock";
 import { emptyRemitoX, remitoRef, remitoXError, type RemitoXDraft } from "./remito-x";
 import { RemitoXFields } from "./RemitoXFields";
+import { issueRemitoX } from "./remito-x-service";
 import { gramsToKg, suspiciousKgLines, suspiciousKgQuestion } from "./kilos-check";
 import { getMostradorPin } from "./company-settings-service";
 import { PriceListToggle } from "../pricing/PriceListToggle";
@@ -807,7 +808,7 @@ export function Sale() {
 
       if (!isSupabaseConfigured) {
         const demoReceipt: ReceiptState = {
-          ...(wantsRemito ? { remito: { ref: null, customerName: remitoSnapshot.name, customerDoc: remitoSnapshot.doc } } : {}),
+          ...(wantsRemito ? { remito: { number: await issueRemitoX(null, remitoSnapshot.name, remitoSnapshot.doc), ref: null, customerName: remitoSnapshot.name, customerDoc: remitoSnapshot.doc } } : {}),
           items: receiptLines,
           saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + loyaltyDiscount,
           saleSurcharge: saleSurchargeValue,
@@ -820,6 +821,7 @@ export function Sale() {
         setReceipt(demoReceipt);
         setMovementReceipt(null);
         clearTicket();
+        setRemitoX(emptyRemitoX());
         setMessage("Venta registrada (modo demo, no se descuenta stock real).");
         if (loyaltyOn && loyalty) {
           const r = await loyaltyApply(null, loyalty.customer.id, loyalty.redeem, pointsEarned(total, loyaltySettings));
@@ -917,8 +919,20 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         queuedOffline = true;
       }
 
+      // Remito X (259): el número se pide con la venta guardada, antes de imprimir. Sin conexión sale "pendiente".
+      let remitoNumber: number | null = null;
+      let remitoText = "";
+      if (wantsRemito && !queuedOffline && saleId) {
+        try {
+          remitoNumber = await issueRemitoX(saleId, remitoSnapshot.name, remitoSnapshot.doc);
+        } catch (err) {
+          remitoText = ` El remito salió sin número (${err instanceof Error ? err.message : "error"}).`;
+        }
+      } else if (wantsRemito) {
+        remitoText = " El remito salió sin número (sin conexión).";
+      }
       const newReceipt: ReceiptState = {
-        ...(wantsRemito ? { remito: { ref: remitoRef(queuedOffline ? null : saleId), customerName: remitoSnapshot.name, customerDoc: remitoSnapshot.doc } } : {}),
+        ...(wantsRemito ? { remito: { number: remitoNumber, ref: remitoRef(queuedOffline ? null : saleId), customerName: remitoSnapshot.name, customerDoc: remitoSnapshot.doc } } : {}),
         items: receiptLines,
         saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + loyaltyDiscount,
         saleSurcharge: saleSurchargeValue,
@@ -997,13 +1011,13 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       setLoyalty(null);
       if (queuedOffline) {
         const pts = loyaltyNow ? ` Los puntos de ${loyaltyNow.customer.name} NO se sumaron (sin conexión)${loyaltyNow.redeem > 0 ? ` y el canje de ${loyaltyNow.redeem} no se descontó: avisale a un encargado` : ""}.` : "";
-        setMessage("Sin conexión: la venta se guardó en este equipo y se sube sola apenas vuelva internet." + invoiceText + pts);
+        setMessage("Sin conexión: la venta se guardó en este equipo y se sube sola apenas vuelva internet." + invoiceText + remitoText + pts);
       } else {
-        if (invoiceText) setMessage(invoiceText.trim());
+        if (invoiceText || remitoText) setMessage((invoiceText + remitoText).trim());
         if (loyaltyNow && saleId) {
           void loyaltyApply(saleId, loyaltyNow.customer.id, loyaltyNow.redeem)
-            .then((r) => setMessage(`${invoiceText.trim()} ${loyaltyNow.customer.name}: ${r.redeemed ? `canjeó ${r.redeemed}, ` : ""}sumó ${r.earned} puntos; tiene ${r.balance}.`.trim()))
-            .catch((err) => setMessage(`${invoiceText.trim()} La venta se cobró, pero los puntos no se cargaron: ${err instanceof Error ? err.message : "error"}.`.trim()));
+            .then((r) => setMessage(`${(invoiceText + remitoText).trim()} ${loyaltyNow.customer.name}: ${r.redeemed ? `canjeó ${r.redeemed}, ` : ""}sumó ${r.earned} puntos; tiene ${r.balance}.`.trim()))
+            .catch((err) => setMessage(`${(invoiceText + remitoText).trim()} La venta se cobró, pero los puntos no se cargaron: ${err instanceof Error ? err.message : "error"}.`.trim()));
         }
         void refreshAfterSale(shift.id);
       }

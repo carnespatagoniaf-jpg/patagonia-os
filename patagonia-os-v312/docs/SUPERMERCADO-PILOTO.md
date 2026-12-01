@@ -24,8 +24,10 @@ Para entregarle al súper: `Supermercado - Prueba piloto.pdf` (cómo es la prueb
   hasta entonces es opcional para el súper hacer las A con percepción por su sistema actual. Sin traba en la caja.
 - **Remito X** (pedido del dueño, 01/12): en la Caja del súper, al lado de "Factura", la cajera puede tildar "Remito X":
   el papel sale como detalle con cliente y CUIT/DNI (opcionales), "documento no válido como factura" y la referencia de
-  la venta (8 caracteres de su id). Con factura tildada no se ofrece. No tiene numeración propia ni se guarda aparte:
-  es la misma venta impresa de otra forma (`remito-x.ts`, `RemitoXFields.tsx`).
+  la venta (8 caracteres de su id). Con factura tildada no se ofrece (`remito-x.ts`, `RemitoXFields.tsx`).
+  **Número propio** (migración 259, pedido del dueño 01/12): correlativo por sucursal (N° 00000001, 2, 3…), uno por
+  venta (`issue_remito_x`, un reintento devuelve el mismo; guarda cliente y documento en `pos_remitos`). Sin conexión
+  el papel sale "N° pendiente" y ese remito queda sin número.
 
 ## Qué medir
 

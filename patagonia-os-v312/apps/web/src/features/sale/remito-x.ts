@@ -9,6 +9,8 @@ export interface RemitoXDraft {
 }
 
 export interface RemitoXPrint {
+  /** Número propio del remito, correlativo por sucursal (migración 259). null si no se pudo pedir (sin conexión). */
+  number: number | null;
   /** Referencia de la venta (los primeros 8 caracteres de su número interno), para encontrarla después. */
   ref: string | null;
   customerName: string;
@@ -28,10 +30,15 @@ export function remitoXError(d: RemitoXDraft): string | null {
   return null;
 }
 
+/** Número del remito como se imprime: 00000123. */
+export const formatRemitoNumber = (n: number) => String(n).padStart(8, "0");
+
 /** Lo que va arriba del detalle, en el papel y en la impresora térmica. */
 export function remitoHeaderLines(r: RemitoXPrint): string[] {
   const lines = ["REMITO X", "DOCUMENTO NO VÁLIDO COMO FACTURA"];
-  if (r.ref) lines.push(`Ref. ${r.ref}`);
+  if (r.number !== null) lines.push(`N° ${formatRemitoNumber(r.number)}`);
+  else lines.push("N° pendiente");
+  if (r.ref) lines.push(`Ref. venta ${r.ref}`);
   if (r.customerName.trim()) lines.push(`Cliente: ${r.customerName.trim()}`);
   const doc = r.customerDoc.replace(/\D/g, "");
   if (doc) lines.push(doc.length === 11 ? `CUIT: ${doc.slice(0, 2)}-${doc.slice(2, 10)}-${doc.slice(10)}` : `DNI: ${doc}`);

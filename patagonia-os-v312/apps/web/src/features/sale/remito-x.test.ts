@@ -5,10 +5,12 @@ import { remitoHeaderLines, remitoRef, remitoXError } from "./remito-x";
 test("remito X: encabezado con referencia y cliente", () => {
   assert.equal(remitoRef("a1b2c3d4-0000-4000-8000-000000000000"), "A1B2C3D4");
   assert.equal(remitoRef(null), null);
-  assert.deepEqual(remitoHeaderLines({ ref: "A1B2C3D4", customerName: " Almacén Don José ", customerDoc: "30712345678" }), [
-    "REMITO X", "DOCUMENTO NO VÁLIDO COMO FACTURA", "Ref. A1B2C3D4", "Cliente: Almacén Don José", "CUIT: 30-71234567-8"
+  assert.deepEqual(remitoHeaderLines({ number: 123, ref: "A1B2C3D4", customerName: " Almacén Don José ", customerDoc: "30712345678" }), [
+    "REMITO X", "DOCUMENTO NO VÁLIDO COMO FACTURA", "N° 00000123", "Ref. venta A1B2C3D4", "Cliente: Almacén Don José", "CUIT: 30-71234567-8"
   ]);
-  assert.deepEqual(remitoHeaderLines({ ref: null, customerName: "", customerDoc: "23.456.789" }), ["REMITO X", "DOCUMENTO NO VÁLIDO COMO FACTURA", "DNI: 23456789"]);
+  assert.deepEqual(remitoHeaderLines({ number: null, ref: null, customerName: "", customerDoc: "23.456.789" }), [
+    "REMITO X", "DOCUMENTO NO VÁLIDO COMO FACTURA", "N° pendiente", "DNI: 23456789"
+  ]);
 });
 
 test("remito X: el documento, si se escribe, tiene que ser DNI o CUIT", () => {
