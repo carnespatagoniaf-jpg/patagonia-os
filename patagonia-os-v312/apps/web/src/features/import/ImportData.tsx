@@ -221,7 +221,8 @@ export function ImportData() {
           <p className="message">
             Listo. {KIND_LABELS[result.kind]}: {result.counts.created} creados
             {result.kind === "products" ? `, ${result.counts.updated} actualizados` : ""}, {result.counts.skipped} ya existían y se saltearon
-            {result.kind === "products" && result.counts.stockAdjusted > 0 ? `; stock inicial cargado en ${result.counts.stockAdjusted}` : ""}.
+            {result.kind === "products" && result.counts.stockAdjusted > 0 ? `; stock inicial cargado en ${result.counts.stockAdjusted}` : ""}
+            {result.counts.barcodes ? `; códigos de barras: ${result.counts.barcodes.added} nuevos${result.counts.barcodes.taken ? `, ${result.counts.barcodes.taken} ya eran de otro producto (no se tocaron)` : ""}${result.counts.barcodes.invalid ? `, ${result.counts.barcodes.invalid} no se pudieron cargar` : ""}` : ""}.
           </p>
         )}
       </section>

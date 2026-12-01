@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { findByBarcode, splitQuantityPrefix, type ProductBarcode } from "../products/barcode-scan";
 import type { Product, TreasuryAccount } from "@patagonia/domain";
 import { parseAmount } from "../../lib/money";
 import { formatMoney, localDateIso } from "../shifts/format";
@@ -39,6 +40,8 @@ import { cachedFreezerStored, loadFreezerStored } from "../freezer/freezer-servi
 
 export interface SaleTicketDeps {
   products: Product[];
+  /** Sistema Supermercado (migración 252): códigos de barras de cada producto (varios por producto), y "12*código". */
+  barcodes?: ReadonlyMap<string, ProductBarcode> | null;
   categories: ProductCategory[];
   scaleConfig: ScaleConfig;
   accounts: TreasuryAccount[];
@@ -59,7 +62,7 @@ export interface SaleTicketDeps {
   freezer?: boolean;
 }
 
-export function useSaleTicket({ products, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false }: SaleTicketDeps) {
+export function useSaleTicket({ products, barcodes = null, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false }: SaleTicketDeps) {
   const [search, setSearch] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -393,6 +396,28 @@ export function useSaleTicket({ products, categories, scaleConfig, accounts, shi
     if (e.key !== "Enter") return;
     const raw = search.trim();
     if (!raw) return;
+
+    // Supermercado (migración 252): "12*código" suma 12 de una vez, y un código de barras cargado (EAN de la unidad, el
+    // pack o la caja) es su producto. Solo si el texto no es el código interno de un producto: eso sigue como siempre.
+    if (barcodes) {
+      const { times, code } = splitQuantityPrefix(raw);
+      const own = products.find((p) => (p.active ?? true) && p.code === code);
+      const hit = own ? null : findByBarcode(code, barcodes, times);
+      const product = own ?? (hit ? productById.get(hit.productId) : undefined);
+      if (product && (product.active ?? true) && (times > 1 || hit)) {
+        if (times > 1 && product.unit === "kg" && !hit) {
+          setMessage(`${product.name} se vende por kilo: escribí los kilos en el renglón en vez de "${times}*".`);
+          return;
+        }
+        quickAdd(product, hit ? hit.quantity : times);
+        return;
+      }
+      if (hit && !product) {
+        setMessage(`El código ${code} es de un producto que no está a la venta en esta sucursal. Revisalo en Stock.`);
+        setSearch("");
+        return;
+      }
+    }
 
     // Paquete envasado en la planta (plan Planta, migración 194): su producto con sus kilos, al precio de hoy.
     if (isPackageCode(raw) && !products.some((p) => p.code === raw)) {

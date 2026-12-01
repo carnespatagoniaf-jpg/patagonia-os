@@ -111,7 +111,9 @@ const PRODUCT_FIELDS: FieldSynonyms = {
   stock: ["stock", "existencia", "stockactual", "stockinicial", "cantidad"],
   minStock: ["stockminimo", "minimo", "stockmin", "min"],
   category: ["categoria", "rubro", "familia", "grupo", "seccion"],
-  vat: ["iva", "alicuota", "alicuotaiva", "alicuotadeiva", "tasaiva", "ivaventa", "porcentajeiva"]
+  vat: ["iva", "alicuota", "alicuotaiva", "alicuotadeiva", "tasaiva", "ivaventa", "porcentajeiva"],
+  // Códigos de barras (migración 252): uno o varios separados por coma, punto y coma, barra o espacio.
+  barcode: ["codigodebarras", "codigosdebarras", "codbarras", "codigobarras", "barras", "ean", "ean13", "gtin", "barcode", "upc"]
 };
 
 const SUPPLIER_FIELDS: FieldSynonyms = {
@@ -145,6 +147,7 @@ export const FIELD_LABELS: Record<string, string> = {
   minStock: "Stock mínimo",
   category: "Categoría / Rubro",
   vat: "IVA",
+  barcode: "Código de barras",
   phone: "Teléfono",
   notes: "Notas",
   locality: "Localidad",
@@ -302,6 +305,8 @@ export interface ProductPayload {
   stock: number | null;
   /** IVA del producto (migración 154); null = el IVA general de Facturas. */
   vat_rate: number | null;
+  /** Códigos de barras (migración 252): se cargan aparte, después de crear los productos. */
+  barcodes?: string[];
 }
 
 /**
@@ -315,6 +320,18 @@ export function parseVatCell(cell: Cell): number | null {
   if (!Number.isFinite(n)) return NaN;
   const rate = n > 0 && n < 1 ? Math.round(n * 1000) / 10 : n;
   return [0, 10.5, 21, 27].includes(rate) ? rate : NaN;
+}
+
+/**
+ * La celda "Código de barras": uno o varios (coma, punto y coma, barra o espacio). Excel suele guardar un EAN como
+ * número (7,79008E+12): ese viene como number y se escribe completo. Válidos = de 6 a 14 números.
+ */
+export function parseBarcodesCell(cell: Cell): { valid: string[]; invalid: string[] } {
+  if (cell === null || cell === undefined || cell === "") return { valid: [], invalid: [] };
+  const text = typeof cell === "number" ? (Number.isInteger(cell) ? cell.toFixed(0) : String(cell)) : String(cell);
+  const parts = text.split(/[,;/|\s]+/).map((p) => p.trim()).filter(Boolean);
+  const valid = [...new Set(parts.filter((p) => /^\d{6,14}$/.test(p)))];
+  return { valid, invalid: parts.filter((p) => !/^\d{6,14}$/.test(p)) };
 }
 
 export function buildProductRows(
@@ -358,6 +375,8 @@ export function buildProductRows(
     if (min.invalid) errors.push("El stock mínimo no es un número");
     if ((cost.value ?? 0) < 0 || (price.value ?? 0) < 0 || (stock.value ?? 0) < 0 || (min.value ?? 0) < 0) errors.push("No puede haber números negativos");
     const vat = parseVatCell(get("vat"));
+    const barcodes = parseBarcodesCell(get("barcode"));
+    if (barcodes.invalid.length > 0) warnings.push(`Código de barras raro (no se carga): ${barcodes.invalid.join(", ")}`);
     if (vat !== null && Number.isNaN(vat)) errors.push(`IVA no reconocido: "${cellText(get("vat"))}" (usá 10,5 o 21)`);
     if (!price.invalid && (price.value ?? 0) === 0) warnings.push("Sin precio de venta");
     if ((cost.value ?? 0) > 0 && (price.value ?? 0) > 0 && (price.value as number) < (cost.value as number)) warnings.push("El precio es menor al costo");
@@ -391,7 +410,8 @@ export function buildProductRows(
               min_stock: min.value ?? null,
               category: cellText(get("category")),
               stock: stock.value,
-              vat_rate: vat
+              vat_rate: vat,
+              ...(barcodes.valid.length > 0 ? { barcodes: barcodes.valid } : {})
             }
     });
   });

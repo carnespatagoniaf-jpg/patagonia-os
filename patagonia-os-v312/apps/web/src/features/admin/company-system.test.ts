@@ -63,3 +63,13 @@ describe("Sistema Fiambrería (250)", () => {
     assert.equal(SYSTEM_PLAN.fiambreria, undefined);
   });
 });
+
+describe("Sistema Supermercado (252)", () => {
+  it("se lee de 'sistema_supermercado' y pasar al súper apaga los otros", () => {
+    assert.equal(systemOfFeatures(["sistema_supermercado"]), "supermercado");
+    assert.deepEqual(systemFeatureSteps(["sistema_fiambreria"], "supermercado"), [
+      { feature: "sistema_fiambreria", enabled: false },
+      { feature: "sistema_supermercado", enabled: true }
+    ]);
+  });
+});

@@ -8,7 +8,9 @@ import { isSupabaseConfigured, supabase } from "../../lib/supabase";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { SYSTEL_PILOT_COMPANIES } from "../inventory/systel/systel-pilot";
-import { can, planAllows } from "../auth/permissions";
+import { can, isSupermercado, planAllows } from "../auth/permissions";
+import { barcodeMap, type ProductBarcode } from "../products/barcode-scan";
+import { listBarcodes } from "../products/barcodes-service";
 import { getScaleControl, type ScaleControlState } from "./scale-control-service";
 import { listProductsForBranch } from "../inventory/inventory-service";
 import { listProductCategories, type ProductCategory } from "../inventory/product-categories-service";
@@ -81,6 +83,14 @@ export function Sale() {
   const canSeeShiftTotals = can(profile, "treasury.manage");
 
   const [products, setProducts] = useState<Product[]>(isSupabaseConfigured ? [] : demoProducts);
+  // Sistema Supermercado (migración 252): los códigos de barras de cada producto, guardados también para leerlos sin internet.
+  const supermercado = isSupermercado(profile);
+  const [barcodeList, setBarcodeList] = useState<ProductBarcode[]>([]);
+  useEffect(() => {
+    if (!supermercado) return;
+    listBarcodes().then(setBarcodeList).catch(() => undefined);
+  }, [supermercado, branchId]);
+  const barcodes = useMemo(() => (supermercado ? barcodeMap(barcodeList) : null), [supermercado, barcodeList]);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [message, setMessage] = useState("");
@@ -194,7 +204,7 @@ export function Sale() {
       cancelled = true;
     };
   }, [branchId]);
-  const ticket = useSaleTicket({ products, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")) });
+  const ticket = useSaleTicket({ products, barcodes, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")) });
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.

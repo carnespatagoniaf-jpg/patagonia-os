@@ -36,6 +36,7 @@ const TransfersPage = lazyPage(() => import("./features/transfers/TransfersPage"
 const Planta = lazyPage(() => import("./features/planta/Planta"), "Planta");
 const Freezer = lazyPage(() => import("./features/freezer/Freezer"), "Freezer");
 const FiambrePieces = lazyPage(() => import("./features/products/FiambrePieces"), "FiambrePieces");
+const ProductBarcodes = lazyPage(() => import("./features/products/ProductBarcodes"), "ProductBarcodes");
 const WhatsApp = lazyPage(() => import("./features/whatsapp/WhatsApp"), "WhatsApp");
 const Scales = lazyPage(() => import("./features/scales/Scales"), "Scales");
 const Reconciliation = lazyPage(() => import("./features/reconciliation/Reconciliation"), "Reconciliation");
@@ -130,6 +131,7 @@ export default function App() {
         {allowed && page === "planta" && <Planta />}
         {allowed && page === "freezer" && <Freezer />}
         {allowed && page === "pieces" && <FiambrePieces />}
+        {allowed && page === "barcodes" && <ProductBarcodes />}
         {allowed && page === "whatsapp" && <WhatsApp />}
         {allowed && page === "scales" && <Scales />}
         {allowed && page === "reconciliation" && <Reconciliation />}
