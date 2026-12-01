@@ -7,7 +7,7 @@ export interface FrigoData {
   dts: FrigoDt[];
   medias: FrigoMedia[];
   salidas: FrigoSalida[];
-  /** Subproductos de cada tropa (migración 233). */
+  /** Subproductos de cada tropa (migración 248). */
   byproducts: FrigoByproduct[];
 }
 

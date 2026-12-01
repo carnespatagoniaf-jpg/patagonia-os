@@ -1,4 +1,4 @@
--- Deshace 232: saca 'sistema_frigorifico' de la lista de set_company_feature y la marca de las empresas que la tengan
+-- Deshace 247: saca 'sistema_frigorifico' de la lista de set_company_feature y la marca de las empresas que la tengan
 -- (vuelven al menú Comercial; la pantalla Frigorífico y sus datos quedan).
 do $mig$
 declare
@@ -9,4 +9,4 @@ begin
 end
 $mig$;
 update public.companies set features = array_remove(features, 'sistema_frigorifico') where 'sistema_frigorifico' = any(features);
-delete from public.schema_migrations where version = '232_sistema_frigorifico';
+delete from public.schema_migrations where version = '247_sistema_frigorifico';

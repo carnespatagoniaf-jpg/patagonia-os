@@ -1,4 +1,5 @@
--- Pruebas de la migración 201 ("Paquetes" con etiquetas de cajas: solo las cajas restan). Se deshace al final.
+-- Pruebas de la migración 201 ("Paquetes" con etiquetas de cajas). Desde 243 manda el producto: todo renglón de un
+-- producto con 'Contar unidades' resta (caja = 1, etiqueta = 1 por etiqueta, a mano por kilo = 1). Se deshace al final.
 \set ON_ERROR_STOP 1
 begin;
 
@@ -39,11 +40,11 @@ declare a int; b int;
 begin
   select coalesce(sum(delta), 0) into a from public.product_package_moves where product_id = '00000000-0000-0000-0000-0000000c2104';
   select coalesce(sum(delta), 0) into b from public.product_package_moves where product_id = '00000000-0000-0000-0000-0000000c2114';
-  if a <> -2 then raise exception 'Carplat: restó % (tenían que ser solo las 2 cajas)', a; end if;
+  if a <> -4 then raise exception 'Carplat: restó % (2 cajas + 1 a mano + 1 etiqueta, desde 243)', a; end if;
   if b <> -3 then raise exception 'Como M2: restó % (tenía que ser 1 + 2, como en 157)', b; end if;
 end $$;
 
--- Anular la venta de Carplat devuelve las 2 cajas.
+-- Anular la venta de Carplat devuelve todo lo que restó.
 update pos_sales set voided_at = now(), voided_by = '00000000-0000-0000-0000-0000000c2103' where id = '00000000-0000-0000-0000-0000000c2105';
 do $$
 begin

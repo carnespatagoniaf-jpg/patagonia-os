@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Product } from "@patagonia/domain";
 import { useAuth } from "../auth/AuthProvider";
 import { useActiveBranch } from "../branches/BranchProvider";
@@ -7,27 +7,39 @@ import { demoProducts } from "../../lib/demo-data";
 import { listProductsForBranch } from "../inventory/inventory-service";
 import { listProductCategories, type ProductCategory } from "../inventory/product-categories-service";
 import { getBranchZone } from "../pricing/price-lists-service";
-import { STATUS_LABEL, buildPriceList, formatPhone, listableProducts, messageTime, splitMessage, windowHoursLeft, windowLabel } from "./whatsapp-logic";
-import { listChats, listMessages, markRead, mediaUrl, sendMessage, type WaChat, type WaMessage } from "./whatsapp-service";
+import { STATUS_LABEL, buildPriceList, formatPhone, listableProducts, messageTime, priceListFileName, priceListSections, splitMessage, windowHoursLeft, windowLabel } from "./whatsapp-logic";
+import { blobToBase64, buildPriceListPdf } from "./price-list-pdf";
+import { listChats, listMessages, markRead, mediaUrl, sendDocument, sendMessage, type WaChat, type WaMessage } from "./whatsapp-service";
+import { WhatsAppConnection } from "./WhatsAppConnection";
 import { WhatsAppContacts } from "./WhatsAppContacts";
 
 // WhatsApp en la caja (migración 217, pantalla a pedido 'whatsapp'): los mensajes que le mandan al WhatsApp del local,
-// contestarlos y mandar la lista de precios. Sin Realtime (la app no lo usa): se consulta cada pocos segundos mientras la
+// contestarlos y mandar la lista de precios. Sin Realtime (la app no lo usa): se consulta cada 2 segundos mientras la
 // pantalla está abierta y a la vista.
 
-const CHATS_EVERY_MS = 6000;
-const MESSAGES_EVERY_MS = 4000;
+// Cada 2 s (antes 6 y 4): el dueño pidió que los mensajes aparezcan más rápido (30/11/2026).
+const CHATS_EVERY_MS = 2000;
+const MESSAGES_EVERY_MS = 2000;
 const NAME_KEY = "patagonia-whatsapp-lista-nombre";
 const errorText = (err: unknown, fallback: string) => (err instanceof Error ? err.message : (err as { message?: string })?.message ?? fallback);
 const chatTitle = (c: WaChat) => c.contactName || formatPhone(c.waId);
 
-/** Corre `fn` cada `ms` mientras la pestaña está a la vista, y enseguida al volver a ella. */
-function useVisiblePolling(fn: () => void, ms: number, enabled = true) {
+/** Corre `fn` cada `ms` mientras la pestaña está a la vista, y enseguida al volver a ella. Si la consulta anterior
+ *  todavía no volvió (internet lenta), se saltea esa vuelta para no apilar consultas. */
+function useVisiblePolling(fn: () => Promise<unknown> | void, ms: number, enabled = true) {
   const ref = useRef(fn);
   ref.current = fn;
   useEffect(() => {
     if (!enabled) return;
-    const tick = () => document.visibilityState === "visible" && ref.current();
+    let busy = false;
+    const tick = () => {
+      if (busy || document.visibilityState !== "visible") return;
+      const result = ref.current();
+      if (result instanceof Promise) {
+        busy = true;
+        void result.finally(() => (busy = false));
+      }
+    };
     const id = window.setInterval(tick, ms);
     document.addEventListener("visibilitychange", tick);
     return () => {
@@ -35,6 +47,37 @@ function useVisiblePolling(fn: () => void, ms: number, enabled = true) {
       document.removeEventListener("visibilitychange", tick);
     };
   }, [ms, enabled]);
+}
+
+/** Alto del panel de chats para que entre en la ventana con la caja de respuesta a la vista (en la notebook de la caja
+ *  quedaba abajo y había que bajar la página). Lo usa el CSS como --wa-fit, solo en pantallas anchas. */
+function useFitToWindow(ref: RefObject<HTMLElement | null>, active: boolean) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!active || !el) return;
+    const fit = () => {
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      el.style.setProperty("--wa-fit", `${Math.max(380, Math.round(window.innerHeight - top - 20))}px`);
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    // Si cambia lo de arriba (la barra de conexión, un aviso que aparece o se va), cambia dónde empieza el panel.
+    const parent = el.parentElement;
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    const watchSiblings = () => {
+      resize?.disconnect();
+      if (parent) for (const child of Array.from(parent.children)) if (child !== el) resize?.observe(child);
+      fit();
+    };
+    const mutation = parent && typeof MutationObserver !== "undefined" ? new MutationObserver(watchSiblings) : null;
+    if (parent) mutation?.observe(parent, { childList: true });
+    watchSiblings();
+    return () => {
+      window.removeEventListener("resize", fit);
+      resize?.disconnect();
+      mutation?.disconnect();
+    };
+  }, [ref, active]);
 }
 
 export function WhatsApp() {
@@ -50,7 +93,10 @@ export function WhatsApp() {
   const [search, setSearch] = useState("");
   const [showList, setShowList] = useState(false);
   const [tab, setTab] = useState<"chats" | "contacts">("chats");
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const layoutRef = useRef<HTMLElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  // Si la persona subió a leer mensajes viejos, no la bajamos de golpe cuando llega uno nuevo.
+  const stickToBottom = useRef(true);
 
   const reloadChats = useCallback(async () => {
     try {
@@ -73,8 +119,8 @@ export function WhatsApp() {
   useEffect(() => {
     void reloadChats();
   }, [reloadChats]);
-  useVisiblePolling(() => void reloadChats(), CHATS_EVERY_MS);
-  useVisiblePolling(() => selectedId && void reloadMessages(selectedId), MESSAGES_EVERY_MS, Boolean(selectedId));
+  useVisiblePolling(() => reloadChats(), CHATS_EVERY_MS);
+  useVisiblePolling(() => (selectedId ? reloadMessages(selectedId) : undefined), MESSAGES_EVERY_MS, Boolean(selectedId));
 
   const selected = chats.find((c) => c.id === selectedId) ?? null;
 
@@ -95,9 +141,39 @@ export function WhatsApp() {
     void reloadMessages(selectedId);
   }, [selectedId, reloadMessages]);
 
+  // Solo se mueve la lista de mensajes, nunca la página (antes scrollIntoView bajaba toda la página y la caja de
+  // respuesta quedaba fuera de la vista).
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end" });
+    const el = messagesRef.current;
+    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
+
+  useEffect(() => {
+    stickToBottom.current = true;
+    // Al abrir un chat, si la caja de respuesta quedó abajo de la ventana (pantalla chica), la página se acomoda una
+    // sola vez para que se vea entera. Después, los mensajes nuevos no mueven la página.
+    const el = layoutRef.current;
+    if (!selectedId || !el) return;
+    const below = el.getBoundingClientRect().bottom - window.innerHeight;
+    if (below > 0) window.scrollBy({ top: below + 12, behavior: "smooth" });
+  }, [selectedId]);
+
+  // Las fotos y videos terminan de cargar después y estiran la lista: si estaba abajo de todo, sigue abajo.
+  useEffect(() => {
+    const el = messagesRef.current;
+    if (!el) return;
+    const onLoad = () => {
+      if (stickToBottom.current) el.scrollTop = el.scrollHeight;
+    };
+    el.addEventListener("load", onLoad, true);
+    el.addEventListener("loadedmetadata", onLoad, true);
+    return () => {
+      el.removeEventListener("load", onLoad, true);
+      el.removeEventListener("loadedmetadata", onLoad, true);
+    };
+  }, [selectedId]);
+
+  useFitToWindow(layoutRef, tab === "chats");
 
   const visibleChats = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -105,7 +181,8 @@ export function WhatsApp() {
     return chats.filter((c) => chatTitle(c).toLowerCase().includes(q) || c.waId.includes(q.replace(/\D/g, "") || "~"));
   }, [chats, search]);
 
-  const windowOpen = selected ? windowHoursLeft(selected.lastInboundAt) !== null : false;
+  // Conectado por QR (migración 218): no existe la regla de 24 h de Meta.
+  const windowOpen = selected ? selected.provider === "web" || windowHoursLeft(selected.lastInboundAt) !== null : false;
   const parts = useMemo(() => splitMessage(draft), [draft]);
 
   async function send() {
@@ -157,8 +234,10 @@ export function WhatsApp() {
         />
       )}
 
+      {tab === "chats" && <WhatsAppConnection onConnected={() => void reloadChats()} />}
+
       {tab === "chats" && (
-      <section className="panel wa-layout">
+      <section className="panel wa-layout" ref={layoutRef}>
         <aside className="wa-chats">
           <input placeholder="Buscar por nombre o teléfono" value={search} onChange={(e) => setSearch(e.target.value)} />
           {loaded && chats.length === 0 && (
@@ -194,10 +273,17 @@ export function WhatsApp() {
                   <strong>{chatTitle(selected)}</strong>
                   <span className="cell-sub">{formatPhone(selected.waId)}</span>
                 </div>
-                <span className={`badge ${windowOpen ? "ok" : "warn"}`}>{windowLabel(selected.lastInboundAt)}</span>
+                {selected.provider !== "web" && <span className={`badge ${windowOpen ? "ok" : "warn"}`}>{windowLabel(selected.lastInboundAt)}</span>}
               </div>
 
-              <div className="wa-messages">
+              <div
+                className="wa-messages"
+                ref={messagesRef}
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+                }}
+              >
                 {messages.map((m) => (
                   <div key={m.id} className={`wa-bubble ${m.direction}${m.status === "failed" ? " failed" : ""}`}>
                     {m.kind !== "text" && m.kind !== "button" && m.kind !== "interactive" && m.kind !== "location" && m.kind !== "reaction" && m.kind !== "contacts" && (
@@ -211,14 +297,20 @@ export function WhatsApp() {
                     {m.status === "failed" && m.error && <div className="wa-error">{m.error}</div>}
                   </div>
                 ))}
-                <div ref={bottomRef} />
               </div>
 
               {showList && (
                 <PriceListBuilder
                   branchId={branchId}
-                  defaultName={activeBranch?.name ?? ""}
+                  branchName={activeBranch?.name ?? null}
                   companyId={profile?.company_id ?? ""}
+                  chatId={selected.id}
+                  canSendPdf={selected.provider === "web"}
+                  onSent={() => {
+                    setShowList(false);
+                    void reloadMessages(selected.id);
+                    void reloadChats();
+                  }}
                   onUse={(text) => {
                     setDraft(text);
                     setShowList(false);
@@ -304,15 +396,20 @@ function MessageMedia({ message }: { message: WaMessage }) {
   if (message.kind === "video") return <video controls src={url} className="wa-photo" />;
   return (
     <a href={url} target="_blank" rel="noreferrer">
-      Abrir {label}
+      {message.mediaMime === "application/pdf" ? "Abrir PDF" : `Abrir ${label}`}
     </a>
   );
 }
 
-function PriceListBuilder({ branchId, defaultName, companyId, onUse, onClose }: {
+// Lista de precios en PDF (diseño "blanca con tu marca", elegido por el dueño el 30/11/2026). Como texto queda de
+// respaldo (y para la conexión de Meta, que todavía no manda archivos).
+function PriceListBuilder({ branchId, branchName, companyId, chatId, canSendPdf, onSent, onUse, onClose }: {
   branchId: string | null;
-  defaultName: string;
+  branchName: string | null;
   companyId: string;
+  chatId: string;
+  canSendPdf: boolean;
+  onSent(): void;
   onUse(text: string): void;
   onClose(): void;
 }) {
@@ -320,8 +417,9 @@ function PriceListBuilder({ branchId, defaultName, companyId, onUse, onClose }: 
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [zone, setZone] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Set<string> | null>(null);
-  const [name, setName] = useState(() => localStorage.getItem(`${NAME_KEY}-${companyId}`) ?? defaultName);
+  const [name, setName] = useState(() => localStorage.getItem(`${NAME_KEY}-${companyId}`) ?? "");
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<"ver" | "mandar" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -365,6 +463,38 @@ function PriceListBuilder({ branchId, defaultName, companyId, onUse, onClose }: 
     [products, categories, name, dateLabel, chosen, zone]
   );
   const total = available.filter((c) => !chosen || chosen.has(c.id)).reduce((n, c) => n + c.count, 0);
+  const businessName = name.trim() || "Lista de precios";
+
+  async function makePdf() {
+    return buildPriceListPdf({ businessName, dateLabel, branchName, sections: priceListSections(products, categories, { categoryIds: chosen, listId: zone }) });
+  }
+
+  async function viewPdf() {
+    setBusy("ver");
+    setError(null);
+    try {
+      const url = URL.createObjectURL(await makePdf());
+      window.open(url, "_blank", "noopener");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      setError(errorText(err, "No se pudo armar el PDF"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sendPdf() {
+    setBusy("mandar");
+    setError(null);
+    try {
+      await sendDocument(chatId, await blobToBase64(await makePdf()), priceListFileName(name, dateLabel));
+      onSent();
+    } catch (err) {
+      setError(errorText(err, "No se pudo mandar el PDF"));
+    } finally {
+      setBusy(null);
+    }
+  }
 
   function toggle(id: string) {
     const next = new Set(chosen ?? available.map((c) => c.id));
@@ -385,8 +515,9 @@ function PriceListBuilder({ branchId, defaultName, companyId, onUse, onClose }: 
       ) : (
         <>
           <label>
-            Nombre que va arriba
+            Nombre del negocio (va arriba en el PDF)
             <input
+              placeholder="Carnes Patagonia"
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
@@ -405,11 +536,19 @@ function PriceListBuilder({ branchId, defaultName, companyId, onUse, onClose }: 
             </div>
           )}
           <p className="muted" style={{ margin: 0 }}>
-            {total} productos con los precios de hoy{zone ? " de este local" : ""}. Podés cambiar el texto antes de mandarlo.
+            {total} productos con los precios de hoy{zone ? " de este local" : ""}{branchName ? ` (${branchName})` : ""}. Sale como un PDF con tu nombre arriba
+            y una franja por categoría.
           </p>
-          <pre className="wa-preview-text">{text}</pre>
           <div className="form-actions">
-            <button onClick={() => onUse(text)} disabled={total === 0}>Poner en el mensaje</button>
+            <button className="link-button" onClick={() => onUse(text)} disabled={total === 0}>Mandar como texto</button>
+            <button className="secondary" onClick={() => void viewPdf()} disabled={total === 0 || busy !== null}>
+              {busy === "ver" ? "Armando…" : "Ver PDF"}
+            </button>
+            {canSendPdf && (
+              <button onClick={() => void sendPdf()} disabled={total === 0 || busy !== null}>
+                {busy === "mandar" ? "Mandando…" : "Mandar PDF"}
+              </button>
+            )}
           </div>
         </>
       )}

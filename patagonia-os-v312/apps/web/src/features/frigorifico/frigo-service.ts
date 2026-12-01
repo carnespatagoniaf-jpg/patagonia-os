@@ -33,7 +33,7 @@ export async function listCamaras(): Promise<FrigoCamara[]> {
 }
 
 const DT_COLUMNS = "id,branch_id,dt_number,dt_date,producer,renspa,origin,category,heads,tropa,slaughter_date,status,notes";
-// Migración 233: costo de la hacienda y faena a terceros.
+// Migración 248: costo de la hacienda y faena a terceros.
 const DT_ECONOMICS_COLUMNS = "owner_customer_id,live_kg,price_basis,price,commission_pct,freight,other_costs,service_basis,service_price,service_charge_id";
 
 /** La base todavía sin una migración: columna o tabla que no existe. */
@@ -80,7 +80,7 @@ export async function listDts(): Promise<FrigoDt[]> {
   }));
 }
 
-/** Subproductos (migración 233). Sin la migración, ninguno. */
+/** Subproductos (migración 248). Sin la migración, ninguno. */
 export async function listByproducts(): Promise<FrigoByproduct[]> {
   let rows: Array<{
     id: string; dt_id: string; kind: ByproductKind; description: string | null; quantity: number | string; unit: "kg" | "u";

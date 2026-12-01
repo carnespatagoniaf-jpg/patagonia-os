@@ -1,4 +1,4 @@
-/** Cuentas del Inicio del Sistema de Reparto (migración 217). Puro: se testea en reparto-home.test.ts. */
+/** Cuentas del Inicio del Sistema de Reparto (migración 246). Puro: se testea en reparto-home.test.ts. */
 
 interface TruckSales {
   sales: { count: number; total: number; paid: number };

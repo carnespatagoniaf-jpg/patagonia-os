@@ -1,6 +1,6 @@
 // Planta (migración 194, plan Planta): lógica pura de los paquetes con código. Sin Supabase, para poder probarla.
 
-// decomisado (migración 234): dado de baja por vencido o mal estado; descontó el stock como un decomiso.
+// decomisado (migración 249): dado de baja por vencido o mal estado; descontó el stock como un decomiso.
 export type PackageStatus = "en_planta" | "en_viaje" | "en_local" | "vendido" | "anulado" | "decomisado";
 
 export interface PlantaPackage {
@@ -133,7 +133,7 @@ export function code39Bars(code: string): { bars: { x: number; w: number }[]; wi
   return { bars, width: x - 1 };
 }
 
-/* ---------------- Vencimientos (migración 234) ---------------- */
+/* ---------------- Vencimientos (migración 249) ---------------- */
 
 export type ExpiryGroup = "vencido" | "hoy" | "pronto";
 export const EXPIRY_GROUP_LABELS: Record<ExpiryGroup, string> = { vencido: "Vencidos", hoy: "Vencen hoy", pronto: "Vencen pronto" };

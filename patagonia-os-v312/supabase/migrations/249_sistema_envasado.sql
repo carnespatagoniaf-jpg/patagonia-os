@@ -1,5 +1,5 @@
--- 234: Sistema Envasado (pedido del dueño 29/11/2026). Cuarto producto, junto a Comercial, Reparto (219) y
--- Frigorífico (232/233): la carnicería que deposta en una planta, envasa al vacío con etiqueta y vende en locales de
+-- 249: Sistema Envasado (pedido del dueño 29/11/2026). Cuarto producto, junto a Comercial, Reparto (246) y
+-- Frigorífico (247/248): la carnicería que deposta en una planta, envasa al vacío con etiqueta y vende en locales de
 -- autoservicio. Una empresa es Envasado si companies.features tiene 'sistema_envasado' (panel de plataforma, selector
 -- "Sistema"; el panel le pone el plan Planta, que es el que trae la pantalla Planta y los envíos entre locales).
 -- La web le arma un menú propio (nav.ts, envasadoNavGroups).
@@ -9,14 +9,14 @@
 -- está (movimiento 'waste') y aparece en Reportes → Merma, como cualquier decomiso. Un paquete decomisado no se cobra
 -- en Mostrador.
 
--- 1) La clave nueva en la lista de set_company_feature (como 219 y 232), después de 'sistema_frigorifico'.
+-- 1) La clave nueva en la lista de set_company_feature (como 246 y 247), después de 'sistema_frigorifico'.
 do $mig$
 declare
   v_def text := pg_get_functiondef('public.set_company_feature(uuid,text,boolean)'::regprocedure);
 begin
   if position('''sistema_envasado''' in v_def) > 0 then return; end if;
   if position('''sistema_frigorifico''' in v_def) = 0 then
-    raise exception 'set_company_feature no tiene la lista esperada (falta la 232)';
+    raise exception 'set_company_feature no tiene la lista esperada (falta la 247)';
   end if;
   execute regexp_replace(v_def, '''sistema_frigorifico''', '''sistema_frigorifico'', ''sistema_envasado''');
 end
@@ -85,4 +85,4 @@ $$;
 revoke all on function public.planta_discard_packages(uuid, uuid[], text, text) from public, anon;
 grant execute on function public.planta_discard_packages(uuid, uuid[], text, text) to authenticated;
 
-insert into public.schema_migrations (version) values ('234_sistema_envasado') on conflict do nothing;
+insert into public.schema_migrations (version) values ('249_sistema_envasado') on conflict do nothing;

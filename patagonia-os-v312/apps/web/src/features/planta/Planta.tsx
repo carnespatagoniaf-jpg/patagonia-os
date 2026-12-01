@@ -29,7 +29,7 @@ import { discardPackages, findPackage, listBranchPackages, packProduct, shipPack
 // planta: envasar con etiqueta, ver los paquetes y despacharlos a un local escaneándolos. El local los recibe en
 // "Entre locales" (o Sucursales → Mercadería entre locales) como cualquier envío, y la caja los cobra escaneando.
 
-// vencimientos (migración 234): lo que se vence en este local y darlo de baja como decomiso.
+// vencimientos (migración 249): lo que se vence en este local y darlo de baja como decomiso.
 type Tab = "envasar" | "paquetes" | "vencimientos" | "mandar";
 
 const EXPIRY_KEY = "patagonia-planta-expiry-days";
@@ -539,7 +539,7 @@ const DISCARD_REASONS: Array<["vencido" | "mal_estado" | "roto" | "otro", string
   ["otro", "Otro"]
 ];
 
-/** Vencimientos (migración 234): lo que se vence en este local, para venderlo primero o darlo de baja. */
+/** Vencimientos (migración 249): lo que se vence en este local, para venderlo primero o darlo de baja. */
 function ExpiryTab({ branchId, packages, productById, onDiscarded }: {
   branchId: string;
   packages: PlantaPackage[];

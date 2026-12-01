@@ -128,7 +128,7 @@ function draftFromProduct(p: Product): DraftProduct {
 }
 
 export function Inventory() {
-  const { branchId } = useActiveBranch();
+  const { branchId, activeBranch } = useActiveBranch();
   const { profile } = useAuth();
 
   const [products, setProducts] = useState<Product[]>(isSupabaseConfigured ? [] : demoProducts);
@@ -606,7 +606,7 @@ export function Inventory() {
         const variantListPrices = listPriceChanges(newDraft);
         for (const v of items) {
           const made = await createProduct({ branchId, code: v.code, name: v.name, unit: newDraft.unit, cost, priceRetail, minStock, categoryId: newDraft.categoryId || undefined });
-          if (newVatRate !== null) await setProductsVatRate({ codes: [v.code], rate: newVatRate });
+          if (newVatRate !== null) await setProductsVatRate({ codes: [v.code], rate: newVatRate, branchId: profile?.features?.includes("productos_por_local") ? branchId : null });
           if (variantListPrices.length > 0) await saveListPrices(variantListPrices.map((c) => ({ ...c, productId: made.id })));
           if (v.stock) await adjustProductStock({ branchId, productId: made.id, countedQuantity: v.stock, reason: "Stock inicial al crear el producto" });
         }
@@ -629,7 +629,7 @@ export function Inventory() {
         categoryId: newDraft.categoryId || undefined
       });
       const newVat = vatFromSelect(newDraft.vatRate);
-      if (newVat !== null) await setProductsVatRate({ codes: [newDraft.code.trim()], rate: newVat });
+      if (newVat !== null) await setProductsVatRate({ codes: [newDraft.code.trim()], rate: newVat, branchId: profile?.features?.includes("productos_por_local") ? branchId : null });
       const newListPrices = listPriceChanges(newDraft);
       if (newListPrices.length > 0) await saveListPrices(newListPrices.map((c) => ({ ...c, productId: created.id })));
       if (initialStock > 0) await adjustProductStock({ branchId, productId: created.id, countedQuantity: initialStock, reason: "Stock inicial al crear el producto" });
@@ -998,6 +998,9 @@ export function Inventory() {
           <p className="eyebrow">STOCK</p>
           <h1>Productos, costos y márgenes</h1>
           <p className="muted">Costo, margen y precio de venta por producto: se usa en Mostrador, Compras y Rentabilidad.</p>
+          {profile?.features?.includes("productos_por_local") && activeBranch && (
+            <p className="muted">Productos de <strong>{activeBranch.name}</strong>: lo que cargues o importes acá queda solo para este local.</p>
+          )}
         </div>
         <div className="row-actions ws-header-actions">
         {/* Todo lo de la balanza, guardado en un panel (pedido del dueño 15/10): Mi balanza, la lista para cargar a mano y,

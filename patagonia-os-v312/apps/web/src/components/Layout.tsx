@@ -33,7 +33,7 @@ interface Props {
 
 function BranchSwitcher() {
   const { branchId, branches, canSwitch, canManage: canManageBranches, setBranchId, addBranch, renameBranch } = useActiveBranch();
-  // Sistema de Reparto (219): sin sucursales. Se puede mirar el depósito o un camión, pero no crear ni renombrar acá.
+  // Sistema de Reparto (246): sin sucursales. Se puede mirar el depósito o un camión, pero no crear ni renombrar acá.
   const { profile } = useAuth();
   const canManage = canManageBranches && !isReparto(profile);
   const [showNewForm, setShowNewForm] = useState(false);
@@ -213,7 +213,7 @@ export function Layout({ page, onPageChange, children }: Props) {
   // Solo desde la PC del dueño o de un administrador: no hace falta que cada caja y cada pestaña le pregunten a ARCA.
   useInvoiceRetry(Boolean(profile?.company_id) && (profile?.role === "owner" || profile?.role === "admin"));
   const allowed = (target: Page) => canAccessPage(profile, target) && (target !== "invoicing" || SHOW_INVOICING);
-  // Sistema de Reparto (219), Frigorífico (232) y Envasado (234): cada uno su menú. El resto de las empresas, el de siempre.
+  // Sistema de Reparto (246), Frigorífico (247) y Envasado (249): cada uno su menú. El resto de las empresas, el de siempre.
   const menus = { comercial: navGroups, reparto: repartoNavGroups, frigorifico: frigoNavGroups, envasado: envasadoNavGroups };
   const visibleGroups = menus[companySystem(profile)]
     .map((group) => ({ ...group, items: group.items.map((item) => visibleItem(item, allowed)).filter((item): item is VisibleItem => item !== null) }))

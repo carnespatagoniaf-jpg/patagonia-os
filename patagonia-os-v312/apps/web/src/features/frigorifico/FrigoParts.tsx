@@ -27,7 +27,7 @@ import { createDt, deleteDt, listActiveCustomers, moveMedias, saveCamara, setDtO
 
 /* ---------------- DT de carga ---------------- */
 
-// ownerCustomerId (migración 233): vacío = hacienda propia; un cliente = faena a terceros, con el precio del servicio.
+// ownerCustomerId (migración 248): vacío = hacienda propia; un cliente = faena a terceros, con el precio del servicio.
 const EMPTY_DT = { dtNumber: "", dtDate: "", producer: "", renspa: "", origin: "", category: CATEGORIES[0], heads: "", notes: "", ownerCustomerId: "", serviceBasis: "cabeza" as ServiceBasis, servicePrice: "" };
 
 export function FrigoDts({ dts, onChanged, onFaenar }: { dts: FrigoDt[]; onChanged: () => Promise<void>; onFaenar: (dtId: string) => void }) {

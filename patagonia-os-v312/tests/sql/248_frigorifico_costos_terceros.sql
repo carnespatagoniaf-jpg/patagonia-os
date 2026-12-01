@@ -1,4 +1,4 @@
--- Pruebas de la migración 233 (Frigorífico: costo de la hacienda, faena a terceros y subproductos). Se deshace al final.
+-- Pruebas de la migración 248 (Frigorífico: costo de la hacienda, faena a terceros y subproductos). Se deshace al final.
 \set ON_ERROR_STOP 1
 begin;
 
@@ -155,5 +155,5 @@ begin
 end $$;
 
 reset role;
-select 'ok 233_frigorifico_costos_terceros';
+select 'ok 248_frigorifico_costos_terceros';
 rollback;

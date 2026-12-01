@@ -7,6 +7,21 @@ function owner(plan?: Plan | string): UserProfile {
   return { id: "u", company_id: "c", branch_id: "b", full_name: "Dueño", role: "owner", active: true, plan: plan as Plan };
 }
 
+describe("WhatsApp viene con el plan Full (migración 241)", () => {
+  it("Full, Empresa y Planta lo ven sin pedirlo; Estándar y Básico no", () => {
+    for (const plan of ["full", "empresa", "planta"] as const) assert.equal(canAccessPage(owner(plan), "whatsapp"), true, plan);
+    for (const plan of ["estandar", "basico"] as const) assert.equal(canAccessPage(owner(plan), "whatsapp"), false, plan);
+  });
+  it("a un Estándar se le puede prender a pedido, y a un Full esconder", () => {
+    assert.equal(canAccessPage({ ...owner("estandar"), features: ["whatsapp"] }, "whatsapp"), true);
+    assert.equal(canAccessPage({ ...owner("full"), features: ["no:page:whatsapp"] }, "whatsapp"), false);
+  });
+  it("la caja de un Full lo ve; el contador no", () => {
+    assert.equal(canAccessPage({ ...owner("full"), role: "cashier" }, "whatsapp"), true);
+    assert.equal(canAccessPage({ ...owner("full"), role: "accountant" }, "whatsapp"), false);
+  });
+});
+
 describe("planes: qué ve cada uno", () => {
   it("Básico no ve lo de Estándar ni lo de Full", () => {
     const p = owner("basico");

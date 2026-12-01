@@ -100,7 +100,7 @@ export async function packProduct(input: {
   return ((data ?? []) as Array<{ id: string; number: number; code: string; quantity: number | string }>).map((p) => ({ ...p, quantity: Number(p.quantity) }));
 }
 
-/** Dar de baja paquetes de un local (vencidos o en mal estado): un decomiso por paquete (migración 234). */
+/** Dar de baja paquetes de un local (vencidos o en mal estado): un decomiso por paquete (migración 249). */
 export async function discardPackages(branchId: string, ids: string[], reason: "vencido" | "mal_estado" | "roto" | "otro", notes: string) {
   if (!supabase) throw new Error("Supabase no está configurado.");
   const { data, error } = await supabase.rpc("planta_discard_packages", { p_branch_id: branchId, p_ids: ids, p_reason: reason, p_notes: notes || null });

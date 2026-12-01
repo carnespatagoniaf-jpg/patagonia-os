@@ -1,4 +1,4 @@
--- Pruebas de la migración 216 (Recorridos y hoja de ruta). Se deshace al final.
+-- Pruebas de la migración 245 (Recorridos y hoja de ruta). Se deshace al final.
 -- Las fechas son las de Argentina (como delivery_route_sheet), no current_date (UTC): entre las 21 y las 24 son días distintos.
 \set ON_ERROR_STOP 1
 begin;
@@ -214,5 +214,5 @@ begin
 end $$;
 
 reset role;
-select 'ok 218_delivery_routes';
+select 'ok 245_delivery_routes';
 rollback;

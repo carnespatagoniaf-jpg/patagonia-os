@@ -93,7 +93,7 @@ interface Draft {
   province: string;
   city: string;
   plan: Plan;
-  /** Sistema de Reparto (219) o Frigorífico (232): otro producto, con su propio menú. */
+  /** Sistema de Reparto (246) o Frigorífico (247): otro producto, con su propio menú. */
   system: CompanySystem;
 }
 
@@ -296,7 +296,7 @@ export function AdminCreateClient() {
         const next = await setCompanyFeature(company.id, step.feature, step.enabled);
         setFeatures((prev) => ({ ...prev, [company.id]: next }));
       }
-      // Envasado (234) va con el plan Planta: trae la pantalla Planta y los envíos entre locales.
+      // Envasado (249) va con el plan Planta: trae la pantalla Planta y los envíos entre locales.
       const plan = SYSTEM_PLAN[target];
       if (plan && plans[company.id]?.plan !== plan) {
         await setCompanyPlan(company.id, plan);

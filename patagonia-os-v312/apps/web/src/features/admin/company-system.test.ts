@@ -36,7 +36,7 @@ describe("Sistema de la empresa (panel de plataforma)", () => {
   });
 });
 
-describe("Sistema Envasado (234)", () => {
+describe("Sistema Envasado (249)", () => {
   it("se lee de 'sistema_envasado' y Frigorífico le gana", () => {
     assert.equal(systemOfFeatures(["sistema_envasado"]), "envasado");
     assert.equal(systemOfFeatures(["sistema_envasado", "sistema_frigorifico"]), "frigorifico");

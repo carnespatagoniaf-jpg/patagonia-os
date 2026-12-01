@@ -1,4 +1,4 @@
--- Pruebas de la migración 234 (Sistema Envasado: clave nueva y baja de paquetes vencidos). Se deshace al final.
+-- Pruebas de la migración 249 (Sistema Envasado: clave nueva y baja de paquetes vencidos). Se deshace al final.
 \set ON_ERROR_STOP 1
 begin;
 
@@ -86,5 +86,5 @@ begin
 end $$;
 
 reset role;
-select 'ok 234_sistema_envasado';
+select 'ok 249_sistema_envasado';
 rollback;

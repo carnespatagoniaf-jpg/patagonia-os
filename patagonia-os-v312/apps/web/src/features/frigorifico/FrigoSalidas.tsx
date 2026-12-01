@@ -51,7 +51,7 @@ export function FrigoSalidas({ data, onChanged }: { data: FrigoData; onChanged: 
   const visible = stock.filter((m) => (!camaraFilter || m.camaraId === camaraFilter) && (!tropaFilter || String(m.tropa) === tropaFilter));
   const chosen = data.medias.filter((m) => selected.includes(m.id)).sort(byOldest);
   const totalKg = sumKg(chosen);
-  // Faena a terceros (migración 233): sus medias salen solo hacia el dueño de la hacienda, sin precio obligatorio.
+  // Faena a terceros (migración 248): sus medias salen solo hacia el dueño de la hacienda, sin precio obligatorio.
   const dtById = useMemo(() => new Map(data.dts.map((d) => [d.id, d])), [data.dts]);
   const chosenOwners = [...new Set(chosen.map((m) => dtById.get(m.dtId)?.ownerCustomerId ?? ""))];
   const thirdOwner = chosenOwners.length === 1 && chosenOwners[0] !== "" ? chosenOwners[0] : null;
