@@ -1,3 +1,4 @@
+import { remitoHeaderLines } from "./remito-x";
 import { formatQuantity } from "../../lib/quantity-format";
 import { forwardRef, Fragment } from "react";
 import type { TreasuryAccount } from "@patagonia/domain";
@@ -41,6 +42,13 @@ export function ReceiptView({ receipt, branchName, thermalPrintBusy, onPrint, on
 
       {receipt.invoice ? (
         <InvoicePaperHeader invoice={receipt.invoice} />
+      ) : receipt.remito ? (
+        <div className="ticket-header">
+          <strong>{branchName}</strong>
+          {remitoHeaderLines(receipt.remito).map((l, i) => (i === 0 ? <p key={i} style={{ fontSize: 18, fontWeight: 800, margin: "4px 0" }}>{l}</p> : <p key={i}>{l}</p>))}
+          <p>{new Date(receipt.soldAt).toLocaleString("es-AR", { hourCycle: "h23" })}</p>
+          {receipt.pending && <p className="no-print" style={{ color: "#8a4b00", fontWeight: 700 }}>⏳ Guardada sin conexión, pendiente de subir</p>}
+        </div>
       ) : (
         <div className="ticket-header">
           <strong>{branchName}</strong>

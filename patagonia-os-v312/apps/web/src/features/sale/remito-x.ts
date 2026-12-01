@@ -1,0 +1,39 @@
+// Remito X en la Caja del súper (pedido del dueño 01/12/2026, prueba piloto): en vez del ticket interno, un detalle
+// de la compra con los datos del cliente, "documento no válido como factura". Lo elige la cajera; si se pide factura,
+// sale la factura. Lógica pura.
+
+export interface RemitoXDraft {
+  wanted: boolean;
+  name: string;
+  doc: string;
+}
+
+export interface RemitoXPrint {
+  /** Referencia de la venta (los primeros 8 caracteres de su número interno), para encontrarla después. */
+  ref: string | null;
+  customerName: string;
+  customerDoc: string;
+}
+
+export const emptyRemitoX = (): RemitoXDraft => ({ wanted: false, name: "", doc: "" });
+
+/** Referencia corta de la venta: "A1B2C3D4". Sin número (venta guardada sin conexión), null. */
+export const remitoRef = (saleId: string | null) => (saleId ? saleId.replace(/-/g, "").slice(0, 8).toUpperCase() : null);
+
+/** null si se puede imprimir; si no, el motivo. El cliente es opcional; el documento, si se escribe, tiene que ser válido. */
+export function remitoXError(d: RemitoXDraft): string | null {
+  if (!d.wanted) return null;
+  const doc = d.doc.replace(/\D/g, "");
+  if (doc && ![7, 8, 11].includes(doc.length)) return "El documento del remito tiene que ser un DNI (7 u 8 números) o un CUIT (11).";
+  return null;
+}
+
+/** Lo que va arriba del detalle, en el papel y en la impresora térmica. */
+export function remitoHeaderLines(r: RemitoXPrint): string[] {
+  const lines = ["REMITO X", "DOCUMENTO NO VÁLIDO COMO FACTURA"];
+  if (r.ref) lines.push(`Ref. ${r.ref}`);
+  if (r.customerName.trim()) lines.push(`Cliente: ${r.customerName.trim()}`);
+  const doc = r.customerDoc.replace(/\D/g, "");
+  if (doc) lines.push(doc.length === 11 ? `CUIT: ${doc.slice(0, 2)}-${doc.slice(2, 10)}-${doc.slice(10)}` : `DNI: ${doc}`);
+  return lines;
+}

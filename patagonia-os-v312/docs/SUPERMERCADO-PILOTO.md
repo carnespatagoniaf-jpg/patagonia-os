@@ -22,6 +22,10 @@ Para entregarle al súper: `Supermercado - Prueba piloto.pdf` (cómo es la prueb
 - **Semanas 2 a 4:** la caja de prueba solo con Patagonia. Recepción de mercadería y un inventario parcial con lector.
 - Factura: la caja de prueba hace **A y B** (decisión del dueño, 01/12). La percepción de IIBB en la A llega con la 6b;
   hasta entonces es opcional para el súper hacer las A con percepción por su sistema actual. Sin traba en la caja.
+- **Remito X** (pedido del dueño, 01/12): en la Caja del súper, al lado de "Factura", la cajera puede tildar "Remito X":
+  el papel sale como detalle con cliente y CUIT/DNI (opcionales), "documento no válido como factura" y la referencia de
+  la venta (8 caracteres de su id). Con factura tildada no se ofrece. No tiene numeración propia ni se guarda aparte:
+  es la misma venta impresa de otra forma (`remito-x.ts`, `RemitoXFields.tsx`).
 
 ## Qué medir
 

@@ -49,6 +49,8 @@ import { SaleConfigPanel } from "./SaleConfigPanel";
 import { SaleTicketPanel } from "./SaleTicketPanel";
 import { useSaleTicket } from "./useSaleTicket";
 import { applySoldToStock, shouldReloadCatalog } from "./sale-stock";
+import { emptyRemitoX, remitoRef, remitoXError, type RemitoXDraft } from "./remito-x";
+import { RemitoXFields } from "./RemitoXFields";
 import { gramsToKg, suspiciousKgLines, suspiciousKgQuestion } from "./kilos-check";
 import { getMostradorPin } from "./company-settings-service";
 import { PriceListToggle } from "../pricing/PriceListToggle";
@@ -192,6 +194,8 @@ export function Sale() {
   // Factura electrónica (migración 113): solo si el negocio la tiene activa.
   const [fiscal, setFiscal] = useState<FiscalSettings | null>(null);
   const [invoiceDraft, setInvoiceDraft] = useState<InvoiceDraft>(emptyInvoiceDraft());
+  // Remito X (Supermercado, piloto): detalle con el cliente en vez del ticket interno. Con factura, sale la factura.
+  const [remitoX, setRemitoX] = useState<RemitoXDraft>(emptyRemitoX());
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     void getFiscalSettings().then(setFiscal);
@@ -733,6 +737,15 @@ export function Sale() {
         return;
       }
     }
+    const wantsRemito = supermercado && remitoX.wanted && !wantsInvoice;
+    if (wantsRemito) {
+      const remitoError = remitoXError(remitoX);
+      if (remitoError) {
+        setMessage(remitoError);
+        return;
+      }
+    }
+    const remitoSnapshot = remitoX;
 
     if (!isSplit) {
       if (!payments[0]?.accountId) {
@@ -794,6 +807,7 @@ export function Sale() {
 
       if (!isSupabaseConfigured) {
         const demoReceipt: ReceiptState = {
+          ...(wantsRemito ? { remito: { ref: null, customerName: remitoSnapshot.name, customerDoc: remitoSnapshot.doc } } : {}),
           items: receiptLines,
           saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + loyaltyDiscount,
           saleSurcharge: saleSurchargeValue,
@@ -904,6 +918,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       }
 
       const newReceipt: ReceiptState = {
+        ...(wantsRemito ? { remito: { ref: remitoRef(queuedOffline ? null : saleId), customerName: remitoSnapshot.name, customerDoc: remitoSnapshot.doc } } : {}),
         items: receiptLines,
         saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + loyaltyDiscount,
         saleSurcharge: saleSurchargeValue,
@@ -953,6 +968,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       ticket.papers.commit();
       clearTicket();
       setInvoiceDraft(emptyInvoiceDraft());
+      setRemitoX(emptyRemitoX());
       // El stock se descuenta en pantalla con lo cobrado (también si quedó en
       // la cola sin conexión: se va a descontar cuando suba) y el botón queda
       // libre ya. Stock y turno reales se traen de fondo, sin hacer esperar
@@ -1489,8 +1505,11 @@ Cancelar = es el mismo papel: no cobrar.`)) {
               ) : null
             }
             invoiceSlot={
-              fiscal?.enabled && cart.length > 0 ? (
-                <InvoiceRequestFields issuer={fiscal.taxCondition} draft={invoiceDraft} total={total} onChange={setInvoiceDraft} />
+              cart.length > 0 && (fiscal?.enabled || supermercado) ? (
+                <>
+                  {fiscal?.enabled && <InvoiceRequestFields issuer={fiscal.taxCondition} draft={invoiceDraft} total={total} onChange={setInvoiceDraft} />}
+                  {supermercado && <RemitoXFields draft={remitoX} disabled={Boolean(fiscal?.enabled && invoiceDraft.wanted)} onChange={setRemitoX} />}
+                </>
               ) : null
             }
           />
