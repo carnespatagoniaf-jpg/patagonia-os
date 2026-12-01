@@ -17,6 +17,8 @@ import type { Promotion } from "../pricing/promo-engine";
 import { ReturnPanel } from "./ReturnPanel";
 import { OfflineCajaPanel } from "./OfflineCajaPanel";
 import { LoyaltyCajaPanel, type LoyaltySelection } from "../loyalty/LoyaltyCajaPanel";
+import { CouponCajaPanel } from "../pricing/CouponCajaPanel";
+import { confirmCouponUse, releaseCouponUse, type ReservedCoupon } from "../pricing/coupons-service";
 import { DEFAULT_LOYALTY, maxRedeem, pointsEarned, redeemValue, type LoyaltySettings } from "../loyalty/loyalty";
 import { getLoyaltySettings, loyaltyApply } from "../loyalty/loyalty-service";
 import { getScaleControl, type ScaleControlState } from "./scale-control-service";
@@ -148,6 +150,15 @@ export function Sale() {
   const [loyalty, setLoyalty] = useState<LoyaltySelection | null>(null);
   const loyaltyOn = supermercado && loyaltySettings.active;
   const loyaltyDiscount = loyaltyOn && loyalty ? redeemValue(loyalty.redeem, loyaltySettings) : 0;
+  // Cupón (migración 265): reservado en la base para este ticket; se confirma al cobrar y se libera si se saca.
+  const [coupon, setCouponState] = useState<ReservedCoupon | null>(null);
+  const couponRef = useRef<ReservedCoupon | null>(null);
+  couponRef.current = coupon;
+  function setCoupon(next: ReservedCoupon | null) {
+    const prev = couponRef.current;
+    if (prev && prev.useId !== next?.useId) void releaseCouponUse(prev.useId).catch(() => undefined);
+    setCouponState(next);
+  }
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [message, setMessage] = useState("");
@@ -280,7 +291,7 @@ export function Sale() {
       cancelled = true;
     };
   }, [branchId]);
-  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval });
+  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval, coupon: supermercado ? coupon : null });
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.
@@ -301,6 +312,8 @@ export function Sale() {
   // Ticket vacío (cobrado o cancelado): la próxima venta arranca sin descuento autorizado.
   useEffect(() => {
     if (ticket.cart.length === 0) discountAuthRef.current = 0;
+    // Ticket vacío sin cobrar (cancelado): el cupón vuelve a quedar libre. Al cobrar se saca antes de vaciar el ticket.
+    if (ticket.cart.length === 0 && couponRef.current) setCoupon(null);
   }, [ticket.cart.length]);
   // Si se vacía el ticket a mano, ya no es el pedido.
   useEffect(() => {
@@ -897,7 +910,7 @@ export function Sale() {
         const demoReceipt: ReceiptState = {
           ...(wantsRemito ? { remito: { number: await issueRemitoX(null, remitoSnapshot.name, remitoSnapshot.doc), ref: null, customerName: remitoSnapshot.name, customerDoc: remitoSnapshot.doc } } : {}),
           items: receiptLines,
-          saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + loyaltyDiscount,
+          saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + ticket.couponDiscountValue + loyaltyDiscount,
           saleSurcharge: saleSurchargeValue,
           total,
           soldAt: new Date().toISOString(),
@@ -950,7 +963,7 @@ export function Sale() {
         items: itemsPayload,
         payments: paymentsPayload,
         // Descuento del ticket: el de la cajera más el de la promoción por medio de pago (migración 255).
-        discountAmount: saleDiscountValue + ticket.promoTicketDiscount + loyaltyDiscount,
+        discountAmount: saleDiscountValue + ticket.promoTicketDiscount + ticket.couponDiscountValue + loyaltyDiscount,
         surchargeAmount: saleSurchargeValue,
         // Generada una sola vez acá -- si esta venta termina en la cola
         // offline, el reintento reusa el mismo payload (con la misma
@@ -1021,7 +1034,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       const newReceipt: ReceiptState = {
         ...(wantsRemito ? { remito: { number: remitoNumber, ref: remitoRef(queuedOffline ? null : saleId), customerName: remitoSnapshot.name, customerDoc: remitoSnapshot.doc } } : {}),
         items: receiptLines,
-        saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + loyaltyDiscount,
+        saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + ticket.couponDiscountValue + loyaltyDiscount,
         saleSurcharge: saleSurchargeValue,
         total: saleTotal,
         soldAt: new Date().toISOString(),
@@ -1069,6 +1082,10 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       // el papel viejo en vez del ticket de esta venta (bug real reportado
       // en producción).
       setMovementReceipt(null);
+      // Cupón usado en esta venta: sale del ticket SIN liberarse (se confirma más abajo), antes de vaciar el ticket.
+      const couponNowSnapshot = couponRef.current ? { useId: couponRef.current.useId, discount: ticket.couponDiscountValue } : null;
+      couponRef.current = null;
+      setCouponState(null);
       // Los tickets de la balanza Systel de esta venta ya no se pueden volver a cargar en otra.
       ticket.commitScaleTickets();
       ticket.papers.commit();
@@ -1101,6 +1118,17 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       // venta: no se suman y el canje queda sin descontar (se avisa para cargarlo a mano).
       const loyaltyNow = loyaltyOn ? loyalty : null;
       setLoyalty(null);
+      // Cupón (265): se confirma con la venta. Sin conexión queda reservado y vence solo a los 30 minutos.
+      const couponNow = couponNowSnapshot;
+      if (couponNow) {
+        if (queuedOffline || !saleId) {
+          setMessage("El cupón no se pudo confirmar (sin conexión): el descuento se hizo igual; si alguien lo vuelve a usar, revisalo en Precios → Cupones.");
+        } else {
+          void confirmCouponUse(couponNow.useId, saleId, couponNow.discount).catch((err) =>
+            setMessage(`La venta se cobró, pero el cupón no se pudo confirmar: ${err instanceof Error ? err.message : "error"}.`)
+          );
+        }
+      }
       if (queuedOffline) {
         const pts = loyaltyNow ? ` Los puntos de ${loyaltyNow.customer.name} NO se sumaron (sin conexión)${loyaltyNow.redeem > 0 ? ` y el canje de ${loyaltyNow.redeem} no se descontó: avisale a un encargado` : ""}.` : "";
         setMessage("Sin conexión: la venta se guardó en este equipo y se sube sola apenas vuelva internet." + invoiceText + remitoText + pts);
@@ -1595,6 +1623,9 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           <SaleTicketPanel
             stockById={stockById}
             loyaltyDiscount={loyaltyDiscount}
+            couponSlot={supermercado ? (
+              <CouponCajaPanel coupon={coupon} ticketTotal={ticket.totalBeforeLoyalty} branchId={branchId ?? null} disabled={busy} onChange={setCoupon} />
+            ) : undefined}
             loyaltySlot={loyaltyOn ? <LoyaltyCajaPanel settings={loyaltySettings} selection={loyalty} ticketTotal={ticket.totalBeforeLoyalty} onChange={setLoyalty} /> : undefined}
             ticket={ticket}
             accounts={accounts}

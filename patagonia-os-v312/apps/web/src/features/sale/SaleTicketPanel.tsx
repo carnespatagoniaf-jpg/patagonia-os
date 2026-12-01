@@ -14,7 +14,7 @@ import { pricePer100g } from "../products/fiambreria";
 // medios de pago y barra de cobro. Es solo vista: el estado vive en
 // useSaleTicket y el cobro (checkout) en Sale.tsx.
 
-export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, loyaltyDiscount = 0, priceLists = [], stockById = null, pointAccountId = null }: {
+export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, couponSlot, loyaltyDiscount = 0, priceLists = [], stockById = null, pointAccountId = null }: {
   ticket: SaleTicket;
   accounts: TreasuryAccount[];
   busy: boolean;
@@ -25,6 +25,8 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
   priceSlot?: ReactNode;
   /** Puntos del cliente (Supermercado, etapa 7). */
   loyaltySlot?: ReactNode;
+  /** Cupón (Supermercado, migración 265). */
+  couponSlot?: ReactNode;
   loyaltyDiscount?: number;
   /** Listas que se eligen en Mostrador (sin zonas): cada renglón dice la suya y se puede cambiar. */
   priceLists?: Array<{ id: string; name: string }>;
@@ -359,6 +361,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
             {saleSurchargeValue > 0 && ` · Recargo +${formatMoney(saleSurchargeValue)}`}
           </p>
         )}
+        {couponSlot}
         {loyaltySlot}
 
         {/* Forma de pago + factura + total quedan fijos abajo (sticky): con muchos
