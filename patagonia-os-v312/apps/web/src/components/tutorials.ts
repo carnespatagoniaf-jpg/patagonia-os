@@ -30,18 +30,24 @@ const V = {
   impresora: { title: "Impresora de tickets", youtubeId: "5X9X_n2qDXE" },
   importarExcel: { title: "Cargar productos desde Excel", youtubeId: "TmOSTQIpJ1M" },
   bancos: { title: "Bancos: conciliación y cheques", youtubeId: "7uknOHEodXw" },
+  deudas: { title: "Deudas", youtubeId: "steFmo-Wevw" },
+  pedidos: { title: "Pedidos de clientes", youtubeId: "SE9faZwD3u0" },
+  usuarios: { title: "Usuarios", youtubeId: "B6hW7KXObdo" },
+  productos: { title: "Productos y etiquetas", youtubeId: "C5lxg5OgYzU" },
+  cerrarCaja: { title: "Cerrar la caja", youtubeId: "VrCKFYdSfHQ" },
+  preciosZona: { title: "Precios por zona", youtubeId: "PD3s8_N_keA" },
+  pinCajeros: { title: "PIN de cajeros y anular ventas", youtubeId: "hZbGPEilBGM" },
+  freezer: { title: "El freezer", youtubeId: "_ToaZmiIz1A" },
+  localesPlanta: { title: "Varios locales y una planta", youtubeId: "EZNq1PNlEwg" },
+  planta: { title: "Envasar y mandar paquetes", youtubeId: "qwOjuhoOlFw" },
   // Todavía sin subir (límite diario de YouTube): se completan cuando estén.
-  deudas: { title: "Deudas", youtubeId: "" },
-  pedidos: { title: "Pedidos de clientes", youtubeId: "" },
-  usuarios: { title: "Usuarios", youtubeId: "" },
-  productos: { title: "Productos y etiquetas", youtubeId: "" },
-  cerrarCaja: { title: "Cerrar la caja", youtubeId: "" }
+  reparto: { title: "El Sistema de Reparto, paso a paso", youtubeId: "" }
 } satisfies Record<string, Tutorial>;
 
 /** El primero de cada lista es el principal de la pantalla. */
 const BY_PAGE: Partial<Record<Page, Tutorial[]>> = {
   dashboard: [V.primerosPasos, V.reportes],
-  sale: [V.mostrador, V.cerrarCaja, V.cajaCompleta, V.impresora],
+  sale: [V.mostrador, V.cerrarCaja, V.cajaCompleta, V.pinCajeros, V.impresora],
   orders: [V.pedidos],
   customers: [V.clientes],
   products: [V.productos],
@@ -49,15 +55,19 @@ const BY_PAGE: Partial<Record<Page, Tutorial[]>> = {
   recipes: [V.recetas],
   purchases: [V.compras],
   carcass: [V.despiece],
-  transfers: [V.sucursales],
+  transfers: [V.localesPlanta],
+  planta: [V.planta, V.localesPlanta],
+  freezer: [V.freezer],
+  route: [V.reparto],
+  route_trucks: [V.reparto],
   treasury: [V.tesoreria],
   reconciliation: [V.bancos],
   cheques: [V.bancos],
   accounting: [V.contable, V.activarFactura],
   invoicing: [V.factura, V.activarFactura],
   creditors: [V.deudas],
-  branches: [V.sucursales],
-  employees: [V.empleados],
+  branches: [V.sucursales, V.preciosZona, V.localesPlanta],
+  employees: [V.empleados, V.pinCajeros],
   users: [V.usuarios],
   reports: [V.reportes],
   import: [V.importarExcel]
