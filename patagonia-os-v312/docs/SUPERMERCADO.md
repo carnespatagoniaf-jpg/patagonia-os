@@ -25,7 +25,7 @@ Se trabaja por etapas y **no se pasa a la siguiente sin el OK del dueño**.
 | 1 | Sistema y menú propio; **varios códigos de barras por producto** (unidad, pack, caja del proveedor con sus unidades); cargarlos escaneando o desde Importar; la caja los lee y acepta "12*código". | **Hecha** (migración 252) |
 | 2 | Caja rápida: atajos de teclado, devoluciones parciales con nota de crédito, varias cajas por sucursal con su propio turno, stock visible en el renglón. | **Hecha** (migración 253) |
 | 3 | Precios masivos (aumento por rubro o proveedor, lista del proveedor), carteles de góndola en masa y **promociones**: 2x1, N x M, segunda al X %, precio por cantidad, % de descuento, descuento por medio de pago y por día. | **Hecha** (migración 255) |
-| 4 | Compras: orden de compra, recepción escaneando contra la orden, diferencias, cuentas a pagar, **pedido sugerido** por stock mínimo y venta promedio; inventario por conteo con lector. | Pendiente |
+| 4 | Compras: orden de compra, recepción escaneando contra la orden, diferencias, **pedido sugerido** por stock mínimo y venta promedio; inventario por conteo con lector. Cuentas a pagar ya existían (Proveedores a pagar). | **Hecha** (migración 256) |
 | 5 | Caja instalable con base local + servidor de sucursal (sin internet para toda la sucursal), sincronización con la nube sin duplicados. | Pendiente |
 | 6 | Fiscal de cadena: **CAEA**, percepciones de IIBB por provincia con padrones, retenciones. | Pendiente (con contador) |
 | 7 | Fidelización (tarjeta de puntos), reportes de cadena (rotación, productos sin movimiento, comparación entre sucursales), venta online. | Pendiente |
@@ -90,6 +90,26 @@ Se trabaja por etapas y **no se pasa a la siguiente sin el OK del dueño**.
   3 × 7 (70 × 42 mm) con nombre, precio, unidad, código y la promo del día (`shelf-labels.ts`).
 - Falta: precio por unidad de medida en el cartel (por litro/kilo, lo pide la ley de góndolas; hace falta cargar el
   contenido de cada producto) — anotado para confirmar.
+
+## Etapa 4 (migración 256)
+
+- **Órdenes de compra** (`purchase_orders`, `purchase_order_items`; `save_purchase_order`, `void_purchase_order`; dueño,
+  administrador o encargado de esa sucursal): número por empresa, proveedor, fecha esperada, nota, cantidades y precio
+  pactado. Se cambian mientras no llegó nada. "Copiar" arma el texto para WhatsApp o mail. Pantalla Compras → Órdenes de
+  compra (`features/purchases/PurchaseOrders.tsx`).
+- **Pedido sugerido** (`suggested-order.ts`, probado): venta de los últimos 30 días (`sales_by_product`), stock y mínimo
+  de los productos que se le compran al proveedor (`products_by_supplier`); objetivo = máx(mínimo, venta/día × días a
+  cubrir), redondeado a la caja del proveedor (el código de barras con unidades) o a medio kilo. Primero lo que se
+  queda sin stock antes.
+- **Recepción** (`receive_purchase_order`): se escanea lo que llegó (código interno, EAN, caja del proveedor o
+  "12*código", `scan-resolve-product.ts`), se ven pedido / ya llegó / llega ahora / falta, y se carga como compra con
+  `create_purchase_transaction` (stock y deuda con el proveedor) al precio pactado; lo que no estaba en la orden, al costo.
+  Queda parcial o recibida ("dar por recibida aunque falte"); cada recepción queda unida a su compra
+  (`purchase_order_receipts`).
+- **Inventario con lector** (`adjust_stock_counts`; dueño, administrador, encargado o producción de su sucursal):
+  Stock → Inventario con lector (`StockTake.tsx`, `stock-take.ts`): cada escaneo suma, se ven sistema / contado /
+  diferencia al costo, y se ajusta todo junto (movimientos 'adjustment', aparecen en Resultado → ajustes). Lo que no se
+  escaneó no se toca. El conteo queda guardado en la PC hasta ajustarlo.
 
 ## Para confirmar con el contador o un especialista
 

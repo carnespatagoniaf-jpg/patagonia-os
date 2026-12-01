@@ -38,6 +38,8 @@ const Freezer = lazyPage(() => import("./features/freezer/Freezer"), "Freezer");
 const FiambrePieces = lazyPage(() => import("./features/products/FiambrePieces"), "FiambrePieces");
 const ProductBarcodes = lazyPage(() => import("./features/products/ProductBarcodes"), "ProductBarcodes");
 const Promotions = lazyPage(() => import("./features/pricing/Promotions"), "Promotions");
+const PurchaseOrders = lazyPage(() => import("./features/purchases/PurchaseOrders"), "PurchaseOrders");
+const StockTake = lazyPage(() => import("./features/inventory/StockTake"), "StockTake");
 const WhatsApp = lazyPage(() => import("./features/whatsapp/WhatsApp"), "WhatsApp");
 const Scales = lazyPage(() => import("./features/scales/Scales"), "Scales");
 const Reconciliation = lazyPage(() => import("./features/reconciliation/Reconciliation"), "Reconciliation");
@@ -134,6 +136,8 @@ export default function App() {
         {allowed && page === "pieces" && <FiambrePieces />}
         {allowed && page === "barcodes" && <ProductBarcodes />}
         {allowed && page === "promotions" && <Promotions />}
+        {allowed && page === "purchase_orders" && <PurchaseOrders />}
+        {allowed && page === "stock_take" && <StockTake />}
         {allowed && page === "whatsapp" && <WhatsApp />}
         {allowed && page === "scales" && <Scales />}
         {allowed && page === "reconciliation" && <Reconciliation />}
