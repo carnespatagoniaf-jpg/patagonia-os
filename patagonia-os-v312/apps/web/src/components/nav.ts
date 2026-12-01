@@ -283,7 +283,7 @@ export const supermercadoNavGroups: Array<{ heading: string | null; items: NavIt
     items: [
       { page: "sale", label: "Caja", icon: Receipt, tabs: [{ page: "sale", label: "Caja" }, { page: "remitos", label: "Remitos X" }] },
       { page: "customers", label: "Clientes", icon: Handshake, tabs: [{ page: "customers", label: "Clientes" }, { page: "loyalty", label: "Puntos" }] },
-      { page: "orders", label: "Pedidos", icon: NotebookPen },
+      { page: "orders", label: "Pedidos", icon: NotebookPen, tabs: [{ page: "orders", label: "Pedidos" }, { page: "online_store", label: "Tienda online" }] },
       { page: "whatsapp", label: "WhatsApp", icon: MessageCircle },
       { page: "sales_report", label: "Reportes", icon: ClipboardList, tabs: [{ page: "sales_report", label: "Ventas" }, { page: "chain_report", label: "Cadena" }] }
     ]
