@@ -29,7 +29,7 @@ export const navGroups: Array<{ heading: string | null; items: NavItem[] }> = [
       // Solo para la empresa con 'pedidos' en companies.features (migración 187). El menú muestra cuántos hay hoy.
       { page: "orders", label: "Pedidos", icon: NotebookPen },
       { page: "route", label: "Venta en ruta", icon: Truck },
-      { page: "route_trucks", label: "Camiones", icon: Truck },
+      { page: "route_trucks", label: "Camiones", icon: Truck, tabs: [{ page: "route_trucks", label: "Camiones" }, { page: "delivery_routes", label: "Recorridos" }] },
       { page: "customers", label: "Clientes", icon: Handshake },
       { page: "sales_report", label: "Reporte de ventas", icon: ClipboardList }
     ]
@@ -83,6 +83,37 @@ export const navGroups: Array<{ heading: string | null; items: NavItem[] }> = [
       { page: "audit", label: "Auditoría", icon: History }
     ]
   }
+];
+
+/**
+ * Menú del Sistema de Reparto (migración 246, companies.features 'reparto'): otro producto, corto, aprobado por el dueño
+ * el 29/11/2026. Sin Mostrador, Despiece, Sucursales ni balanzas. Pedidos se suma en la etapa 2.
+ */
+export const repartoNavGroups: Array<{ heading: string | null; items: NavItem[] }> = [
+  { heading: null, items: [{ page: "dashboard", label: "Inicio", icon: BarChart3 }] },
+  {
+    heading: "Reparto",
+    items: [
+      { page: "route", label: "Hoja de ruta", icon: MapPin },
+      { page: "route_trucks", label: "Camiones", icon: Truck, tabs: [{ page: "route_trucks", label: "Camiones" }, { page: "delivery_routes", label: "Recorridos" }] },
+      { page: "customers", label: "Clientes", icon: Handshake }
+    ]
+  },
+  {
+    heading: "Mercadería",
+    items: [
+      { page: "inventory", label: "Productos y stock", icon: Boxes, tabs: [{ page: "inventory", label: "Stock" }, { page: "products", label: "Precios" }] },
+      { page: "purchases", label: "Compras", icon: PackagePlus }
+    ]
+  },
+  {
+    heading: "Plata",
+    items: [
+      { page: "treasury", label: "Caja", icon: Wallet, tabs: [{ page: "treasury", label: "Caja" }, { page: "expenses", label: "Gastos" }] },
+      { page: "sales_report", label: "Reportes", icon: FileText, tabs: [{ page: "sales_report", label: "Ventas" }, { page: "reports", label: "Generales" }, { page: "invoicing", label: "Facturas" }] }
+    ]
+  },
+  { heading: "Equipo", items: [{ page: "users", label: "Usuarios", icon: KeyRound }] }
 ];
 
 export type VisibleItem = { page: Page; label: string; icon: typeof BarChart3; pages: Page[]; tabs: Array<{ page: Page; label: string }> };

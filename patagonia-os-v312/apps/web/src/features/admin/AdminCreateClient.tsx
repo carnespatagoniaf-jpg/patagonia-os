@@ -92,10 +92,12 @@ interface Draft {
   province: string;
   city: string;
   plan: Plan;
+  /** Sistema de Reparto (migración 246): otro producto, con su propio menú. */
+  system: "comercial" | "reparto";
 }
 
 function emptyDraft(): Draft {
-  return { companyName: "", branchName: "", ownerFullName: "", ownerEmail: "", contactPhone: "", province: "", city: "", plan: "estandar" };
+  return { companyName: "", branchName: "", ownerFullName: "", ownerEmail: "", contactPhone: "", province: "", city: "", plan: "estandar", system: "comercial" };
 }
 
 const TRIAL_DAYS = 7;
@@ -277,6 +279,19 @@ export function AdminCreateClient() {
     } finally {
       setFeatureBusyId(null);
     }
+  }
+
+  async function changeSystem(company: CompanySummary, reparto: boolean) {
+    const ok = await ask({
+      title: reparto ? `¿Pasar a ${company.name} al sistema de Reparto?` : `¿Volver ${company.name} al sistema Comercial?`,
+      message: reparto
+        ? "Va a ver solo el menú de Reparto: Hoja de ruta, Camiones y Recorridos, Clientes, Productos y stock, Compras, Caja, Reportes y Usuarios. Mostrador, Despiece y Sucursales desaparecen. No se borra nada."
+        : "Vuelve a ver el menú de la carnicería. No se borra nada.",
+      confirmLabel: reparto ? "Pasar a Reparto" : "Volver a Comercial"
+    });
+    if (!ok) return;
+    await toggleFeature(company, "reparto", reparto);
+    if (reparto && plans[company.id]?.plan === "basico") setMessage("Ojo: Reparto necesita el plan Estándar o más para la venta en ruta. Cambiale el plan.");
   }
 
   useEffect(() => {
@@ -488,7 +503,8 @@ export function AdminCreateClient() {
         contactPhone: draft.contactPhone.trim() || undefined
       });
       try {
-        await setCompanyPlan(created.companyId, draft.plan);
+        // Reparto usa la venta en ruta, que pide el plan Estándar o más.
+        await setCompanyPlan(created.companyId, draft.system === "reparto" && draft.plan === "basico" ? "estandar" : draft.plan);
       } catch {
         setMessage("El cliente se creó, pero no se pudo guardar el plan. Elegilo desde su tarjeta.");
       }
@@ -497,6 +513,13 @@ export function AdminCreateClient() {
           await setCompanyLocation(created.companyId, draft.province, draft.city);
         } catch {
           setMessage("El cliente se creó, pero no se pudo guardar la ubicación. Cargala desde la lista.");
+        }
+      }
+      if (draft.system === "reparto") {
+        try {
+          await setCompanyFeature(created.companyId, "reparto", true);
+        } catch {
+          setMessage("El cliente se creó, pero no se pudo marcar como Reparto. Elegilo desde su tarjeta (Sistema).");
         }
       }
       if (leadForForm) {
@@ -830,6 +853,18 @@ export function AdminCreateClient() {
           return (
             <section className="pa-section">
               <h3 className="pa-section-title">Plan y pantallas</h3>
+              {features[company.id] && (
+                <div className="pa-row" style={{ alignItems: "flex-end" }}>
+                  <Field label="Sistema" hint="Reparto tiene su propio menú corto, sin Mostrador, Despiece ni Sucursales">
+                    {(id) => (
+                      <Select id={id} value={features[company.id].includes("reparto") ? "reparto" : "comercial"} disabled={featureBusyId === company.id} onChange={(e) => void changeSystem(company, e.target.value === "reparto")}>
+                        <option value="comercial">Comercial</option>
+                        <option value="reparto">Reparto</option>
+                      </Select>
+                    )}
+                  </Field>
+                </div>
+              )}
               <div className="pa-row" style={{ alignItems: "flex-end" }}>
                 <Field label="Plan" hint={`Todos cuestan ${PRICE_PER_LOCAL}; cambian las pantallas que incluyen`}>
                   {(id) => (
@@ -1127,6 +1162,14 @@ export function AdminCreateClient() {
               <Field label="Nombre del dueño">{(id) => <Input id={id} value={draft.ownerFullName} onChange={(e) => setDraft({ ...draft, ownerFullName: e.target.value })} required />}</Field>
               <Field label="Email del dueño">{(id) => <Input id={id} type="email" value={draft.ownerEmail} onChange={(e) => setDraft({ ...draft, ownerEmail: e.target.value })} required />}</Field>
               <Field label="Teléfono" hint="Uso interno, para escribirle por WhatsApp">{(id) => <Input id={id} inputMode="tel" value={draft.contactPhone} onChange={(e) => setDraft({ ...draft, contactPhone: e.target.value })} />}</Field>
+              <Field label="Sistema" hint="Reparto: achureros, polleros, medias reses, cerdo (menú propio, sin Mostrador)">
+                {(id) => (
+                  <Select id={id} value={draft.system} onChange={(e) => setDraft({ ...draft, system: e.target.value as Draft["system"] })}>
+                    <option value="comercial">Comercial (carnicería, comercio)</option>
+                    <option value="reparto">Reparto</option>
+                  </Select>
+                )}
+              </Field>
               <Field label="Plan" hint={`Todos cuestan ${PRICE_PER_LOCAL}`}>
                 {(id) => (
                   <Select id={id} value={draft.plan} onChange={(e) => setDraft({ ...draft, plan: e.target.value as Plan })}>
