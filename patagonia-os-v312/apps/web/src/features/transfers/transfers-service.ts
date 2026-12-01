@@ -2,6 +2,7 @@ import { supabase } from "../../lib/supabase";
 import { fetchProductNames } from "../products/product-names";
 import type { Transfer, TransferStatus, TransferUnit } from "./transfer-logic";
 import { toError } from "../../lib/supabase-error";
+import type { ReplenishmentRow } from "./replenishment";
 
 // Mercadería entre locales (migración 190, plan Empresa). Se lee directo de las tablas (RLS: empresa + plan)
 // y se escribe solo por RPC (migración 175). Sin la migración, la web sigue andando: listas vacías.
@@ -46,14 +47,67 @@ function missingTable(error: { code?: string } | null): boolean {
 export interface TransferBranch {
   id: string;
   name: string;
+  /** Centro de distribución (migración 264). */
+  isDistributionCenter?: boolean;
 }
 
 /** Locales que mandan y reciben mercadería (los camiones se cargan desde Camiones). */
 export async function listTransferBranches(): Promise<TransferBranch[]> {
   if (!supabase) return [];
-  const { data, error } = await supabase.from("branches").select("id,name,is_vehicle").eq("active", true).order("name");
+  type Row = { id: string; name: string; is_vehicle: boolean | null; is_distribution_center?: boolean | null };
+  const first = await supabase.from("branches").select("id,name,is_vehicle,is_distribution_center").eq("active", true).order("name");
+  let rows = (first.data ?? []) as Row[];
+  let error = first.error;
+  // Base sin la 264: sin la columna del centro de distribución.
+  if (error?.code === "42703") {
+    const again = await supabase.from("branches").select("id,name,is_vehicle").eq("active", true).order("name");
+    rows = (again.data ?? []) as Row[];
+    error = again.error;
+  }
   if (error) throw toError(error);
-  return ((data ?? []) as Array<{ id: string; name: string; is_vehicle: boolean | null }>).filter((b) => !b.is_vehicle).map((b) => ({ id: b.id, name: b.name }));
+  return (rows as Array<{ id: string; name: string; is_vehicle: boolean | null; is_distribution_center?: boolean | null }>)
+    .filter((b) => !b.is_vehicle)
+    .map((b) => ({ id: b.id, name: b.name, isDistributionCenter: b.is_distribution_center === true }));
+}
+
+// Centro de distribución (migración 264) ------------------------------------------------------------------------------
+
+export async function setDistributionCenter(branchId: string, on: boolean): Promise<void> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { error } = await supabase.rpc("set_distribution_center", { p_branch_id: branchId, p_on: on });
+  if (error) throw toError(error);
+}
+
+export async function replenishmentData(fromBranchId: string, salesDays = 28): Promise<ReplenishmentRow[]> {
+  if (!supabase) return [];
+  // Supabase corta en 1000 filas: se lee de a páginas (orden estable).
+  const all: Array<Record<string, unknown>> = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .rpc("replenishment_data", { p_from: fromBranchId, p_sales_days: salesDays })
+      .order("branch_id")
+      .order("product_id")
+      .range(from, from + 999);
+    if (error) throw toError(error);
+    all.push(...((data ?? []) as Array<Record<string, unknown>>));
+    if (!data || data.length < 1000) break;
+  }
+  return all.map((r) => ({
+    branchId: String(r.branch_id),
+    productId: String(r.product_id),
+    stock: Number(r.stock ?? 0),
+    minStock: Number(r.min_stock ?? 0),
+    soldQty: Number(r.sold_qty ?? 0),
+    soldLast7: Number(r.sold_last7 ?? 0),
+    incoming: Number(r.incoming ?? 0)
+  }));
+}
+
+export async function createReplenishment(fromBranchId: string, plan: Array<{ branch_id: string; items: Array<{ product_id: string; quantity: number }> }>, notes?: string): Promise<number> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { data, error } = await supabase.rpc("create_replenishment", { p_from: fromBranchId, p_plan: plan, p_notes: notes ?? null });
+  if (error) throw toError(error);
+  return Number(data ?? 0);
 }
 
 /** Pedidos y envíos: los que siguen abiertos y los de los últimos 60 días. */

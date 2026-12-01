@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "../auth/AuthProvider";
-import { can } from "../auth/permissions";
+import { can, isSupermercado } from "../auth/permissions";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { MinStockTab } from "./MinStockTab";
 import { PrepareTab } from "./PrepareTab";
 import { ReceiveTab } from "./ReceiveTab";
+import { ReplenishTab } from "./ReplenishTab";
 import { RequestTab } from "./RequestTab";
 import { TransitTab } from "./TransitTab";
 import type { Transfer } from "./transfer-logic";
@@ -15,7 +16,7 @@ import { listTransferBranches, listTransfers, type TransferBranch } from "./tran
 // recibir. El dueño y el administrador además ven lo que está en viaje en toda la cadena, los mínimos de cada
 // local y el pase rápido de siempre. El encargado, el cajero y producción lo usan desde su propia pantalla.
 
-export type TransferTab = "pedir" | "preparar" | "viaje" | "recibir" | "historial" | "minimos" | "rapido";
+export type TransferTab = "pedir" | "preparar" | "viaje" | "recibir" | "historial" | "minimos" | "rapido" | "reponer";
 
 export interface TransfersContext {
   branches: TransferBranch[];
@@ -82,6 +83,9 @@ export function Transfers({ admin, quickTransfer }: { admin: boolean; quickTrans
     ["recibir", <>Para recibir{count(toReceive)}</>],
     ["historial", "Historial"]
   ];
+  // Centro de distribución (migración 264, Supermercado): reponer todos los locales de una vez.
+  const canReplenish = isSupermercado(profile) && ["owner", "admin", "manager"].includes(profile?.role ?? "");
+  if (canReplenish) segments.splice(2, 0, ["reponer", "Reposición (centro)"]);
   if (admin) segments.push(["minimos", "Mínimos por local"]);
   if (admin && quickTransfer) segments.push(["rapido", "Pase rápido"]);
 
@@ -113,6 +117,7 @@ export function Transfers({ admin, quickTransfer }: { admin: boolean; quickTrans
           {tab === "viaje" && <TransitTab ctx={ctx} mode="viaje" />}
           {tab === "recibir" && <ReceiveTab ctx={ctx} />}
           {tab === "historial" && <TransitTab ctx={ctx} mode="historial" />}
+          {tab === "reponer" && canReplenish && <ReplenishTab ctx={ctx} onCreated={() => undefined} />}
           {tab === "minimos" && admin && <MinStockTab ctx={ctx} />}
           {tab === "rapido" && admin && quickTransfer}
         </>

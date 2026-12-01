@@ -122,12 +122,21 @@ export async function setSupplierOrdering(supplierId: string, v: SupplierOrderin
 /** Los datos del pedido sugerido fino; null si la base no tiene la 263. */
 export async function purchaseSuggestion(branchId: string, supplierId: string, salesDays = 28): Promise<SuggestionRow[] | null> {
   if (!supabase) return null;
-  const { data, error } = await supabase.rpc("purchase_suggestion", { p_branch_id: branchId, p_supplier_id: supplierId, p_sales_days: salesDays });
-  if (error) {
-    if (error.code === "PGRST202" || error.code === "42883") return null;
-    throw toError(error);
+  // Supabase corta en 1000 filas: un proveedor grande puede tener más productos. Se lee de a páginas.
+  const all: Array<Record<string, unknown>> = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .rpc("purchase_suggestion", { p_branch_id: branchId, p_supplier_id: supplierId, p_sales_days: salesDays })
+      .order("product_id")
+      .range(from, from + 999);
+    if (error) {
+      if (error.code === "PGRST202" || error.code === "42883") return null;
+      throw toError(error);
+    }
+    all.push(...((data ?? []) as Array<Record<string, unknown>>));
+    if (!data || data.length < 1000) break;
   }
-  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+  return all.map((r) => ({
     productId: String(r.product_id),
     stock: Number(r.stock ?? 0),
     soldQty: Number(r.sold_qty ?? 0),
