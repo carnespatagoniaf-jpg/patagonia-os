@@ -28,6 +28,7 @@ import { emptyInvoiceDraft, invoiceDraftError, invoiceLabel, type InvoiceDraft, 
 import { InvoiceRequestFields } from "../invoicing/InvoiceRequestFields";
 import { InvoicePaperFooter, InvoicePaperHeader } from "../invoicing/InvoicePaper";
 import { RemitoRButton, useRemitoREnabled } from "../invoicing/RemitoRButton";
+import { RecFromChargeButton, useRecEnabled } from "../invoicing/RecFromChargeButton";
 import { can, canAccessPage, planAllows } from "../auth/permissions";
 import { ChequeFields, EMPTY_CHEQUE, readChequeForm, type ChequeForm } from "../cheques/ChequeFields";
 import { receiveCustomerCheque } from "../cheques/cheques-service";
@@ -299,6 +300,8 @@ export function Customers() {
   const { profile } = useAuth();
   // Remito R con CAI (migración 147): plan Full y un CAI cargado en Facturas.
   const remitoR = useRemitoREnabled(planAllows(profile, "full"));
+  // Remito Electrónico Cárnico (migración 202, plan Full): si la empresa lo tiene activo, uno por venta (Della Finca, 2026-12-01).
+  const recEnabled = useRecEnabled(planAllows(profile, "full") && can(profile, "invoicing.manage"));
   const salesDetail = Boolean(profile?.features?.includes("ventas_detalle"));
   // Cajas con etiqueta del frigorífico (migración 198): se leen igual que en Mostrador si la empresa las usa.
   const { formats: boxFormats } = useBoxLabelFormats(Boolean(profile?.features?.includes("etiquetas_caja")));
@@ -1263,6 +1266,7 @@ export function Customers() {
                                         {remitoBusyId === row.id ? "…" : "Remito"}
                                       </button>
                                       {remitoR && <RemitoRButton chargeId={row.id} customerId={selectedCustomer.id} amount={row.debit} />}
+                                      {recEnabled && <RecFromChargeButton charge={{ id: row.id, customerId: selectedCustomer.id, customerName: selectedCustomer.name, date: row.date, detail: row.detail }} />}
                                       {(() => {
                                         const inv = invoiceForCharge(row.id);
                                         if (inv?.status === "autorizada") {

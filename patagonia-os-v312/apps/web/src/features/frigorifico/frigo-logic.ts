@@ -340,7 +340,8 @@ export interface RecPrefill {
   customerId: string;
   receptorName: string;
   notes: string;
-  items: { productName: string; tropa: string; kilos: string; unidades: string }[];
+  /** productId: desde una venta de Clientes, para que Facturas complete el código de ARCA que ya usó ese producto. */
+  items: { productId?: string; productName: string; tropa: string; kilos: string; unidades: string }[];
 }
 
 /** El REC de una salida a un cliente: un renglón por tropa con los kilos y la cantidad de medias. */
