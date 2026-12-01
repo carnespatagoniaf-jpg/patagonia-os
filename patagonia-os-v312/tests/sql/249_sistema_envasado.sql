@@ -33,7 +33,7 @@ declare
   v_ids uuid[];
   v_r jsonb;
 begin
-  perform public.planta_pack('00000000-0000-0000-0000-0000000d2342', '00000000-0000-0000-0000-0000000d2346', array[1.2, 1.5, 0.9]::numeric[], null, current_date - 1);
+  perform public.planta_pack('00000000-0000-0000-0000-0000000d2342', '00000000-0000-0000-0000-0000000d2346', array[1.2, 1.5, 0.9]::numeric[], null, public.today_ar());  -- vence hoy (envasar con fecha pasada no se puede)
   select array_agg(id order by number) into v_ids from planta_packages where company_id = '00000000-0000-0000-0000-0000000d2341';
   if cardinality(v_ids) <> 3 then raise exception 'no se envasaron los 3 paquetes'; end if;
 
