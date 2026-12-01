@@ -13,7 +13,6 @@ const SHOW_INVOICING = true;
 import { useActiveBranch } from "../features/branches/BranchProvider";
 import { TrialBanner } from "./TrialBanner";
 import { NewsBanner } from "./NewsBanner";
-import { UpdateBanner } from "./UpdateBanner";
 import { authErrorText } from "../lib/auth-errors";
 import { useInvoiceRetry } from "../features/invoicing/useInvoiceRetry";
 import { HelpChat } from "../features/help/HelpChat";
@@ -288,7 +287,6 @@ export function Layout({ page, onPageChange, children }: Props) {
       </aside>
 
       <main className="main-content">
-        <UpdateBanner />
         <TrialBanner />
         <NewsBanner onPageChange={onPageChange} />
         {ordersEnabled && page !== "orders" && (
