@@ -442,6 +442,12 @@ export function canAccessPage(profile: UserProfile | null, page: Page) {
   return can(profile, PAGE_PERMISSIONS[page]);
 }
 
+/** Pantalla escondida en UN local solo (2026-12-01, Della Finca: la Planta no vende, sin Mostrador en el menú).
+ * companies.features "no:page:<página>@<id del local>". Solo web y solo el menú: en los otros locales sigue igual. */
+export function hiddenInBranch(profile: UserProfile | null, page: Page, branchId: string | null | undefined) {
+  return Boolean(branchId && profile?.features?.includes(`no:page:${page}@${branchId}`));
+}
+
 /** Primera página del menú a la que el perfil tiene acceso — para no aterrizar a un rol como "cashier" en Inicio, que ya no ve. */
 export function firstAccessiblePage(profile: UserProfile | null): Page {
   // Sistema Frigorífico (247): no tiene Inicio, entra directo a la pantalla Frigorífico (su Resumen hace de inicio).

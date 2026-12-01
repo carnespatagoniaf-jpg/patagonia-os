@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { LogOut, Menu, PlayCircle } from "lucide-react";
 import { envasadoNavGroups, fiambreriaNavGroups, frigoNavGroups, navGroups, repartoNavGroups, supermercadoNavGroups, visibleItem, type VisibleItem } from "./nav";
 import { TUTORIALS_PLAYLIST, tutorialsFor, youtubeUrl } from "./tutorials";
 import { useAuth } from "../features/auth/AuthProvider";
-import { PLAN_LABELS, canAccessPage, companySystem, isReparto, planAllows, profilePlan, type Page } from "../features/auth/permissions";
+import { PLAN_LABELS, canAccessPage, companySystem, hiddenInBranch, isReparto, planAllows, profilePlan, type Page } from "../features/auth/permissions";
 
 /**
  * Facturas (ARCA) visible para todos (decisión del dueño, 14/10): se cargan los datos fiscales y se ven los pasos de
@@ -212,7 +212,7 @@ export function Layout({ page, onPageChange, children }: Props) {
   const whatsappUnread = useWhatsAppUnread(canAccessPage(profile, "whatsapp"));
   // Solo desde la PC del dueño o de un administrador: no hace falta que cada caja y cada pestaña le pregunten a ARCA.
   useInvoiceRetry(Boolean(profile?.company_id) && (profile?.role === "owner" || profile?.role === "admin"));
-  const allowed = (target: Page) => canAccessPage(profile, target) && (target !== "invoicing" || SHOW_INVOICING);
+  const allowed = (target: Page) => canAccessPage(profile, target) && !hiddenInBranch(profile, target, branchId) && (target !== "invoicing" || SHOW_INVOICING);
   // Sistema de Reparto (246), Frigorífico (247) y Envasado (249): cada uno su menú. El resto de las empresas, el de siempre.
   const menus = { comercial: navGroups, reparto: repartoNavGroups, frigorifico: frigoNavGroups, envasado: envasadoNavGroups, fiambreria: fiambreriaNavGroups, supermercado: supermercadoNavGroups };
   const visibleGroups = menus[companySystem(profile)]
@@ -225,6 +225,12 @@ export function Layout({ page, onPageChange, children }: Props) {
     onPageChange(target);
     setMenuOpen(false);
   }
+  // Si se pasa a un local donde esta pantalla está escondida (ej. Mostrador en la Planta), va a la primera que tenga.
+  const hiddenHere = hiddenInBranch(profile, page, branchId);
+  const firstHere = visibleGroups[0]?.items[0]?.page;
+  useEffect(() => {
+    if (hiddenHere && firstHere) onPageChange(firstHere);
+  }, [hiddenHere, firstHere, onPageChange]);
 
   return (
     <div className="app-shell">
