@@ -12,16 +12,28 @@ export interface PublicStore {
 
 const DEMO: PublicStore = {
   store: { slug: "demo", name: "Súper de ejemplo", pickup: true, delivery: true, deliveryFee: 1500, freeDeliveryFrom: 30000, minOrder: 3000, deliveryZones: "Haedo, Morón y Ramos Mejía", hours: "Lunes a sábado de 8 a 21", whatsapp: "1155551234", message: "Los pedidos de la mañana salen a la tarde.", branch: "Centro" },
-  categories: [{ id: "alm", name: "Almacén" }, { id: "beb", name: "Bebidas" }, { id: "car", name: "Carnicería" }],
-  products: [
-    { id: "1", name: "Yerba mate Don Anselmo 1 kg", unit: "unit", price: 4200, categoryId: "alm", inStock: true },
-    { id: "2", name: "Arroz largo fino Campo Sur 1 kg", unit: "unit", price: 1450, categoryId: "alm", inStock: true },
-    { id: "3", name: "Fideos tirabuzón Del Molino 500 g", unit: "unit", price: 1100, categoryId: "alm", inStock: true },
-    { id: "4", name: "Gaseosa cola Vallecito 2,25 l", unit: "unit", price: 2300, categoryId: "beb", inStock: true },
-    { id: "5", name: "Agua mineral Río Claro 2 l", unit: "unit", price: 900, categoryId: "beb", inStock: false },
-    { id: "6", name: "Asado", unit: "kg", price: 10900, categoryId: "car", inStock: true },
-    { id: "7", name: "Carne picada común", unit: "kg", price: 7200, categoryId: "car", inStock: true }
-  ]
+  categories: [
+    { id: "alm", name: "Almacén" }, { id: "lac", name: "Lácteos" }, { id: "beb", name: "Bebidas" }, { id: "car", name: "Carnicería" },
+    { id: "ver", name: "Verdulería" }, { id: "lim", name: "Limpieza" }, { id: "per", name: "Perfumería" }, { id: "kio", name: "Kiosco" }
+  ],
+  products: ([
+    ["alm", "Yerba mate Don Anselmo 1 kg", 4200], ["alm", "Arroz largo fino Campo Sur 1 kg", 1450], ["alm", "Fideos tirabuzón Del Molino 500 g", 1100],
+    ["alm", "Aceite de girasol La Pradera 1,5 l", 3900], ["alm", "Azúcar Santa Clara 1 kg", 1250], ["alm", "Café molido Cumbre 500 g", 6900],
+    ["alm", "Puré de tomate Vallecito 520 g", 890], ["alm", "Harina 0000 Del Molino 1 kg", 1050], ["alm", "Atún al natural Río Claro 170 g", 2350],
+    ["alm", "Dulce de leche Buen Día 400 g", 2100],
+    ["lac", "Leche entera Granja Austral 1 l", 1290], ["lac", "Yogur bebible frutilla Buen Día 900 g", 1890], ["lac", "Manteca Campo Sur 200 g", 2390],
+    ["lac", "Queso crema La Pradera 290 g", 2150], ["lac", "Crema de leche Santa Clara 200 ml", 1590],
+    ["beb", "Gaseosa cola Vallecito 2,25 l", 2300], ["beb", "Agua mineral Río Claro 2 l", 900, false], ["beb", "Cerveza rubia El Ombú lata 473 ml", 1350],
+    ["beb", "Vino tinto malbec Las Tres Hermanas 750 ml", 3800], ["beb", "Jugo de naranja Granja Austral 1 l", 2100],
+    ["car", "Asado", 10900, true, "kg"], ["car", "Vacío", 12400, true, "kg"], ["car", "Carne picada común", 7200, true, "kg"], ["car", "Pollo entero", 3600, true, "kg"],
+    ["car", "Milanesa de nalga", 13900, true, "kg"],
+    ["ver", "Papa", 900, true, "kg"], ["ver", "Tomate redondo", 2100, true, "kg"], ["ver", "Banana", 1900, true, "kg"], ["ver", "Lechuga criolla", 2400, true, "kg"],
+    ["lim", "Detergente Doña Pepa 750 ml", 1290], ["lim", "Lavandina Patagonia Fresca 2 l", 980], ["lim", "Jabón en polvo El Ombú 3 kg", 7900],
+    ["per", "Shampoo Santa Clara 930 ml", 4900], ["per", "Papel higiénico Cumbre 12 rollos", 4300], ["per", "Pasta dental Río Claro 90 g", 1700],
+    ["kio", "Alfajor de chocolate Doña Pepa", 650], ["kio", "Chocolate con leche Cumbre 100 g", 1900], ["kio", "Papas fritas Vallecito 250 g", 2300]
+  ] as Array<[string, string, number, boolean?, "kg"?]>).map(([categoryId, name, price, inStock = true, unit], i) => ({
+    id: String(i + 1), name, price, categoryId, inStock, unit: unit ?? "unit"
+  }))
 };
 
 export async function loadPublicStore(slug: string): Promise<PublicStore | null> {
