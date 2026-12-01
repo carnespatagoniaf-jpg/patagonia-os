@@ -1679,3 +1679,42 @@ button.ws-card-button:hover { border-color: #c3cad5; }
 .wa-qr { display: block; border: 1px solid var(--line); border-radius: var(--r); padding: 6px; background: #fff; }
 .wa-steps { margin: 8px 0 10px; padding-left: 20px; line-height: 1.6; }
 .wa-status-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+
+/* Sistema Supermercado: menú y barra de arriba en degradé esmeralda → turquesa en vez de negro (pedido del dueño,
+   01/12/2026: "más vivo, más moderno"). */
+.system-supermercado { --brand: #047857; --brand-dark: #065f46; --brand-soft: #ecfdf5; --brand-line: #a7f3d0; }
+.system-supermercado .sidebar { background: linear-gradient(165deg, #059669 0%, #0d9488 55%, #0e7490 100%); }
+.system-supermercado .mobile-topbar { background: linear-gradient(90deg, #059669, #0d9488); }
+.system-supermercado .branch,
+.system-supermercado .mobile-topbar-brand { color: rgba(255, 255, 255, .78); }
+.system-supermercado .nav-heading { color: rgba(255, 255, 255, .65); }
+.system-supermercado .nav-item { color: rgba(255, 255, 255, .92); }
+.system-supermercado .nav-item:hover { background: rgba(255, 255, 255, .14); }
+.system-supermercado .nav-item.active { background: #fff; color: #047857; font-weight: 700; box-shadow: 0 4px 14px rgba(4, 47, 46, .25); }
+.system-supermercado .nav-item.active .nav-count { background: #047857; color: #fff; }
+.system-supermercado .nav-item:hover .nav-count { color: #047857; }
+.system-supermercado .branch-switcher-add { color: #fff; }
+.system-supermercado .branch-switcher select { background: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .3); }
+.system-supermercado .branch-switcher select option { color: #18202b; }
+/* Acento verde del Supermercado en lo que se usa todos los días (el resto de los sistemas sigue en bordó). */
+.system-supermercado button:not([class]), .system-supermercado button[class=""],
+.system-supermercado .cash-banner-form button, .system-supermercado .charge-button,
+.system-supermercado .period-toggle button.active, .system-supermercado a.button-link { background: #059669; border-color: #059669; }
+.system-supermercado button:not([class]):hover:not(:disabled), .system-supermercado button[class=""]:hover:not(:disabled),
+.system-supermercado .pos-charge-btn:hover:not(:disabled), .system-supermercado a.button-link:hover { background: #047857; border-color: #047857; }
+.system-supermercado input:focus, .system-supermercado select:focus, .system-supermercado textarea:focus,
+.system-supermercado .pos-search:focus, .system-supermercado .pos-payment-row select:focus, .system-supermercado .pos-payment-row input:focus {
+  border-color: #059669; box-shadow: 0 0 0 3px rgba(5, 150, 105, .15);
+}
+.system-supermercado input[type="checkbox"], .system-supermercado input[type="radio"] { accent-color: #059669; }
+.system-supermercado .eyebrow, .system-supermercado .link-button, .system-supermercado .scale-button svg { color: #047857; }
+.system-supermercado .status-pill, .system-supermercado .kpi-icon { background: #ecfdf5; color: #047857; }
+.system-supermercado .pos-dropdown-item:hover, .system-supermercado .pos-dropdown-item.active { background: #ecfdf5; }
+.system-supermercado .pos-toolbar-btn.active { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.system-supermercado .pos-payment-method-btn.active { background: #ecfdf5; border-color: #059669; color: #047857; }
+.system-supermercado .pos-payment-method-btn.active kbd { background: rgba(5, 150, 105, .12); border-color: #a7f3d0; color: #047857; }
+.system-supermercado .page-tab.active, .system-supermercado .admin-tabs button.active { color: #047857; border-bottom-color: #059669; }
+.system-supermercado .scale-button:hover { border-color: #059669; color: #047857; }
+.system-supermercado .pos-total-bar { background: linear-gradient(100deg, #065f46, #0f766e); }
+.system-supermercado .pos-total-label, .system-supermercado .pos-total-sub { color: rgba(255, 255, 255, .75); }
+

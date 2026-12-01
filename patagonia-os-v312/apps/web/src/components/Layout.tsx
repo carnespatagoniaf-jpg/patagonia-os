@@ -233,7 +233,7 @@ export function Layout({ page, onPageChange, children }: Props) {
   }, [hiddenHere, firstHere, onPageChange]);
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell system-${companySystem(profile)}`}>
       <header className="mobile-topbar no-print">
         <button className="mobile-menu-btn" onClick={() => setMenuOpen(true)} aria-label="Abrir menú">
           <Menu size={22} />
