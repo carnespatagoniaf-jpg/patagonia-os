@@ -60,9 +60,15 @@ jobs:
           xcrun simctl bootstatus "$DEVICE" -b
           APP=$(find build/Build/Products/Debug-iphonesimulator -maxdepth 1 -name "*.app" | head -n 1)
           xcrun simctl install "$DEVICE" "$APP"
-          xcrun simctl launch "$DEVICE" ar.com.patagoniasystem.app
-          sleep 30
-          xcrun simctl io "$DEVICE" screenshot capturas/1-abre-la-app.png
+          curl -s -o /dev/null -w "Sistema desde la Mac: %{http_code}\n" https://app.patagoniasystem.com.ar/ || true
+          xcrun simctl launch --console-pty "$DEVICE" ar.com.patagoniasystem.app > capturas/consola-app.txt 2>&1 &
+          for t in 15 45 90; do
+            sleep $([ $t = 15 ] && echo 15 || ([ $t = 45 ] && echo 30 || echo 45))
+            xcrun simctl io "$DEVICE" screenshot "capturas/1-abre-la-app-${t}s.png"
+          done
+          xcrun simctl spawn "$DEVICE" log show --last 3m --style compact \
+            --predicate 'process == "App" OR subsystem CONTAINS "WebKit"' > capturas/log-app.txt 2>&1 || true
+          tail -n 60 capturas/consola-app.txt || true
           xcrun simctl terminate "$DEVICE" ar.com.patagoniasystem.app || true
           xcrun simctl io "$DEVICE" screenshot capturas/2-pantalla-de-inicio.png || true
 
