@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { UserProfile } from "../features/auth/AuthProvider";
 import { canAccessPage, companySystem, firstAccessiblePage } from "../features/auth/permissions";
-import { frigoNavGroups, navGroups, repartoNavGroups, visibleItem } from "./nav";
+import { envasadoNavGroups, frigoNavGroups, navGroups, repartoNavGroups, visibleItem } from "./nav";
 
 const profile = (role: UserProfile["role"], plan: UserProfile["plan"] = "full", features: string[] = []): UserProfile =>
   ({ id: "u", company_id: "c", branch_id: "b", full_name: "X", role, active: true, plan, features }) as UserProfile;
@@ -121,5 +121,31 @@ describe("Sistema Frigorífico (migración 247): menú propio", () => {
 
   it("si tuviera las dos marcas, gana Frigorífico", () => {
     assert.equal(companySystem(profile("admin", "full", ["reparto", "sistema_frigorifico"])), "frigorifico");
+  });
+});
+
+describe("Sistema Envasado (migración 249): menú propio que arranca por la planta", () => {
+  const labels = (p: UserProfile) =>
+    envasadoNavGroups.flatMap((g) => g.items.map((i) => visibleItem(i, (page) => canAccessPage(p, page)))).filter((i) => i !== null).map((i) => i!.label);
+
+  it("el dueño (plan Planta) ve Envasado primero, después Mostrador y lo demás", () => {
+    const owner = profile("owner", "planta", ["sistema_envasado"]);
+    assert.equal(companySystem(owner), "envasado");
+    const l = labels(owner);
+    assert.deepEqual(l.slice(0, 3), ["Inicio", "Envasado", "Despiece"]);
+    for (const x of ["Mostrador", "Clientes", "Productos y stock", "Compras", "Caja", "Locales", "Empleados", "Usuarios", "Reportes"]) assert.ok(l.includes(x), x);
+  });
+
+  it("sin venta en ruta, Frigorífico, Freezer ni balanzas", () => {
+    const admin = profile("admin", "planta", ["sistema_envasado", "frigorifico", "venta_ruta", "freezer"]);
+    for (const page of ["route", "frigorifico", "freezer", "scales"] as const) assert.equal(canAccessPage(admin, page), false, page);
+    for (const page of ["planta", "sale", "carcass", "branches"] as const) assert.equal(canAccessPage(admin, page), true, page);
+    // Entre locales: el encargado del local (el dueño lo ve en Locales, como en Comercial).
+    assert.equal(canAccessPage(profile("manager", "planta", ["sistema_envasado"]), "transfers"), true);
+  });
+
+  it("el envasador (producción) ve la planta", () => {
+    assert.ok(labels(profile("production", "planta", ["sistema_envasado"])).includes("Entre locales"));
+    assert.ok(labels(profile("production", "planta", ["sistema_envasado"])).includes("Envasado"));
   });
 });
