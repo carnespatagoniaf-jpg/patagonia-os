@@ -18,6 +18,9 @@ export interface OnlineStoreSettings {
   whatsapp: string;
   message: string;
   hideOutOfStock: boolean;
+  /** Banner de la tienda (migración 267). */
+  bannerTitle: string;
+  bannerText: string;
 }
 
 export async function getOnlineStore(): Promise<OnlineStoreSettings | null> {
@@ -43,7 +46,9 @@ export async function getOnlineStore(): Promise<OnlineStoreSettings | null> {
     hours: (r.hours as string | null) ?? "",
     whatsapp: (r.whatsapp as string | null) ?? "",
     message: (r.message as string | null) ?? "",
-    hideOutOfStock: r.hide_out_of_stock !== false
+    hideOutOfStock: r.hide_out_of_stock !== false,
+    bannerTitle: (r.banner_title as string | null) ?? "",
+    bannerText: (r.banner_text as string | null) ?? ""
   };
 }
 
@@ -66,6 +71,9 @@ export async function saveOnlineStore(s: OnlineStoreSettings): Promise<void> {
     p_hide_out_of_stock: s.hideOutOfStock
   });
   if (error) throw toError(error);
+  // El banner va aparte (migración 267); en una base sin la 267 no se guarda, sin frenar el resto.
+  const banner = await supabase.rpc("save_online_store_banner", { p_title: s.bannerTitle, p_text: s.bannerText });
+  if (banner.error && banner.error.code !== "PGRST202" && banner.error.code !== "42883") throw toError(banner.error);
 }
 
 /** Productos de la tienda: por lista, por rubro o todos. Devuelve cuántos cambiaron. */
