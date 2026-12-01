@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { remaining, returnAmount, returnProblem, type ReturnableSale } from "./returns-logic";
+import { remaining, returnAmount, returnProblem, returnReceiptDetail, type ReturnableSale } from "./returns-logic";
 
 // 4 leches (6.000) + 1 yerba (5.000) con $1.100 de descuento del ticket = 9.900 (igual que tests/sql/253).
 const sale = (returnedLeche = 0): ReturnableSale => ({
@@ -23,4 +23,9 @@ test("no se devuelve más de lo que queda", () => {
   assert.match(returnProblem(sale(2), { leche: 3 }) ?? "", /quedan 2/);
   assert.match(returnProblem(sale(), {}) ?? "", /Elegí/);
   assert.match(returnProblem({ ...sale(), voided: true }, { leche: 1 }) ?? "", /anulada/);
+});
+
+test("el papel de la devolución lista lo devuelto y el motivo", () => {
+  assert.equal(returnReceiptDetail(sale(), { leche: 2 }, "Vencida", true), ["2 x Leche", "Motivo: Vencida", "Con nota de crédito (ARCA)"].join("\n"));
+  assert.equal(returnReceiptDetail(sale(), { leche: 1, yerba: 1 }, "Se arrepintió", false), ["1 x Leche", "1 x Yerba", "Motivo: Se arrepintió"].join("\n"));
 });

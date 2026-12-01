@@ -5,6 +5,9 @@ export interface PeriodResultData {
   sales: {
     mostradorTotal: number;
     mostradorSales: number;
+    /** Devoluciones del período (migración 253/254): ya restadas de mostradorTotal. */
+    returnsTotal: number;
+    returnsCount: number;
     /** Renglones de Mostrador con producto: importe y costo (costo 0 si el producto no tiene costo). */
     identifiedAmount: number;
     identifiedCost: number;
@@ -65,6 +68,8 @@ export function parsePeriodResult(data: unknown): PeriodResultData {
     sales: {
       mostradorTotal: num(s.mostrador_total),
       mostradorSales: num(s.mostrador_sales),
+      returnsTotal: num(s.returns_total),
+      returnsCount: num(s.returns_count),
       identifiedAmount: num(lines.identified_amount),
       identifiedCost: num(lines.identified_cost),
       missingCostAmount: num(lines.missing_cost_amount),

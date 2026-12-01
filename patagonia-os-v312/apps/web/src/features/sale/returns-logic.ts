@@ -50,4 +50,12 @@ export function returnProblem(sale: ReturnableSale, quantities: Record<string, n
   return null;
 }
 
+/** Detalle para el papel de la devolución: "2 x Leche" por renglón y el motivo. */
+export function returnReceiptDetail(sale: ReturnableSale, quantities: Record<string, number>, reason: string, creditNote: boolean): string {
+  const lines = sale.items
+    .filter((i) => (quantities[i.id] ?? 0) > 0)
+    .map((i) => `${(quantities[i.id] ?? 0).toLocaleString("es-AR", { maximumFractionDigits: 3 })} x ${i.name}`);
+  return [...lines, `Motivo: ${reason}`, creditNote ? "Con nota de crédito (ARCA)" : null].filter(Boolean).join("\n");
+}
+
 export const RETURN_REASONS = ["Vencido o en mal estado", "Se arrepintió", "Error al cobrar", "Producto fallado", "Otro"];

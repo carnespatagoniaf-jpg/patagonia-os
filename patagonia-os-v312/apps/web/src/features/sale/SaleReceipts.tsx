@@ -111,7 +111,7 @@ export const MovementReceiptView = forwardRef<HTMLDivElement, {
       {movementReceipt.counterpartName && (
         <p className="ticket-line-sm">{movementReceipt.counterpartLabel}: {movementReceipt.counterpartName}</p>
       )}
-      <p className="ticket-line-sm">{movementReceipt.detail}</p>
+      <p className="ticket-line-sm" style={{ whiteSpace: "pre-line" }}>{movementReceipt.detail}</p>
       <div className="ticket-total"><span>MONTO</span><strong>{formatMoney(movementReceipt.amount)}</strong></div>
       <div className="ticket-rule" />
 

@@ -541,7 +541,30 @@ export async function sumPosSalesTotalInRange(branchId: string, fromDate: string
     for (const row of data ?? []) total += Number(row.total);
     if (!data || data.length < PAGE_SIZE) break;
   }
+  // Devoluciones (migración 253): restan el día que se hacen, igual que los reportes de la base (254).
+  for (const r of await listReturnsInRange(branchId, fromIso, toIso)) total -= r.total;
   return Math.round(total * 100) / 100;
+}
+
+/** Devoluciones de la sucursal entre dos instantes. Base sin la migración 253: ninguna. */
+async function listReturnsInRange(branchId: string, fromIso: string, toIso: string): Promise<Array<{ createdAt: string; total: number; accountId: string | null }>> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from("pos_sale_returns")
+    .select("created_at,total,refund_account_id")
+    .eq("branch_id", branchId)
+    .gte("created_at", fromIso)
+    .lte("created_at", toIso)
+    .limit(5000);
+  if (error) {
+    if (error.code === "42P01" || error.code === "PGRST205") return [];
+    throw toError(error);
+  }
+  return ((data ?? []) as Array<{ created_at: string; total: number | string; refund_account_id: string | null }>).map((r) => ({
+    createdAt: r.created_at,
+    total: Number(r.total),
+    accountId: r.refund_account_id
+  }));
 }
 
 export async function listPosSalesInRange(branchId: string, fromDate: string, toDate: string): Promise<MostradorSaleEntry[]> {
@@ -573,11 +596,16 @@ export async function listPosSalesInRange(branchId: string, fromDate: string, to
     if (page.length < PAGE_SIZE) break;
   }
 
-  return rows.map((row) => ({
-    date: localDateIso(new Date(row.pos_sales.created_at)),
-    accountId: row.account_id,
-    amount: Number(row.amount)
-  }));
+  const returns = await listReturnsInRange(branchId, fromIso, toIso);
+  return [
+    ...rows.map((row) => ({
+      date: localDateIso(new Date(row.pos_sales.created_at)),
+      accountId: row.account_id,
+      amount: Number(row.amount)
+    })),
+    // Devoluciones (253): restan en la cuenta en que se devolvió la plata.
+    ...returns.filter((r) => r.accountId).map((r) => ({ date: localDateIso(new Date(r.createdAt)), accountId: r.accountId as string, amount: -r.total }))
+  ];
 }
 
 /**

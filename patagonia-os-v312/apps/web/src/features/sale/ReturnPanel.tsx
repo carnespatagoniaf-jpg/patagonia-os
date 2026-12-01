@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { TreasuryAccount } from "@patagonia/domain";
 import { formatMoney, localDateIso } from "../shifts/format";
 import { quantityNumber } from "./quantity";
-import { RETURN_REASONS, remaining, returnAmount, returnProblem, type ReturnableSale } from "./returns-logic";
+import { RETURN_REASONS, remaining, returnAmount, returnProblem, returnReceiptDetail, type ReturnableSale } from "./returns-logic";
+import type { MovementReceiptState } from "./sale-model";
 import { createReturn, listReturnableSales } from "./returns-service";
 
 // Devolución (migración 253, Sistema Supermercado): devolver parte de una venta, también de otro día. El stock vuelve,
@@ -17,7 +18,8 @@ export function ReturnPanel({ branchId, shiftId, accounts, pinRequired, onDone, 
   shiftId: string;
   accounts: TreasuryAccount[];
   pinRequired: boolean;
-  onDone: (message: string) => Promise<void>;
+  /** Mensaje para la caja y el papel de la devolución (se imprime como un movimiento de caja, con firma). */
+  onDone: (message: string, receipt: MovementReceiptState) => Promise<void>;
   onClose: () => void;
 }) {
   const [date, setDate] = useState(localDateIso());
@@ -85,7 +87,18 @@ export function ReturnPanel({ branchId, shiftId, accounts, pinRequired, onDone, 
         setMessage(r.error ?? "No se pudo hacer la devolución.");
         return;
       }
-      await onDone(`Devolución N.º ${r.number}: ${formatMoney(r.total ?? 0)} devueltos. El stock volvió${r.creditNoteId ? " y la nota de crédito quedó pedida a ARCA (se ve en Facturas)" : ""}.`);
+      await onDone(
+        `Devolución N.º ${r.number}: ${formatMoney(r.total ?? 0)} devueltos. El stock volvió${r.creditNoteId ? " y la nota de crédito quedó pedida a ARCA (se ve en Facturas)" : ""}.`,
+        {
+          title: `DEVOLUCIÓN N.º ${r.number}`,
+          date: new Date().toISOString(),
+          amount: r.total ?? 0,
+          accountName: accounts.find((a) => a.id === accountId)?.name ?? "Efectivo",
+          detail: returnReceiptDetail(sale, quantities, why, Boolean(r.creditNoteId)),
+          counterpartLabel: "Cliente",
+          counterpartName: ""
+        }
+      );
     } catch (err) {
       setMessage(errorText(err, "No se pudo hacer la devolución."));
     } finally {

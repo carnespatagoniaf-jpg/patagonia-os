@@ -61,8 +61,14 @@ Se trabaja por etapas y **no se pasa a la siguiente sin el OK del dueño**.
 - **Atajos** (solo Supermercado, buscador vacío): "+" y "−" cambian la cantidad del último renglón por unidad, Supr lo
   saca, F12 cancela el ticket; siguen F1–F9 (medio de pago), Enter (cobrar) y "12*código".
 - **Stock** de cada producto en el renglón de la Caja.
-- Pendiente de esta etapa: que los reportes de ventas resten las devoluciones (hoy Tesorería y stock quedan bien, pero
-  los reportes de ventas cuentan la venta original entera) y el ticket impreso de la devolución.
+- **Reportes** (migración 254): las devoluciones restan el día que se hacen en el ranking por producto
+  (`sales_by_product`: cantidad, importe y costo), ventas por día y cuenta (`pos_sales_by_day_account`), Resultado del
+  período (`period_result_report`: Mostrador neto + `returns_total`/`returns_count` aparte, líneas e importe/costo),
+  Inicio del dueño (`owner_today`) y el cierre de Rentabilidad (`close_profitability_period`, inyectado). En la web,
+  `sumPosSalesTotalInRange` y `listPosSalesInRange` (Exportar) también restan; Reportes → Resultado muestra
+  "devoluciones −$X (ya restadas)".
+- **Papel de la devolución**: se imprime siempre (como un retiro), con lo devuelto, el motivo, si lleva nota de crédito y
+  firma y aclaración del cliente (`returnReceiptDetail`, comprobante de movimiento de caja).
 
 ## Para confirmar con el contador o un especialista
 

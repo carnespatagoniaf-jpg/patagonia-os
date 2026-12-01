@@ -1265,9 +1265,13 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           accounts={accounts}
           pinRequired={voidPinRequired}
           onClose={() => setShowReturn(false)}
-          onDone={async (text) => {
+          onDone={async (text, receipt) => {
             setShowReturn(false);
             setMessage(text);
+            // El papel de la devolución, con firma y aclaración del cliente (se imprime como un retiro: siempre).
+            setReceipt(null);
+            setMovementReceipt(receipt);
+            await autoPrintMovementReceipt(receipt, true);
             await reloadShift();
             await reloadProducts();
           }}
