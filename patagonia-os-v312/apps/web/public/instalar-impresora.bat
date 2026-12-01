@@ -53,14 +53,23 @@ if errorlevel 1 (
 )
 
 echo 3/4 Dejandolo para que arranque solo con Windows...
-powershell -NoProfile -Command "$q = [char]34; $s = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Startup') + '\Patagonia OS - impresion.lnk'); $s.TargetPath = 'powershell.exe'; $s.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ' + $q + $env:AGENT + $q; $s.WindowStyle = 7; $s.Description = 'Patagonia OS - programa de impresion de tickets'; $s.Save()"
-if errorlevel 1 (
+rem Algunos antivirus no dejan que PowerShell cree el acceso directo en la
+rem carpeta Inicio y la PC responde "Acceso denegado" - caso real 01/12/2026.
+rem Entonces se prueba con el registro del usuario - reg.exe, sin PowerShell -
+rem y si tampoco se puede, se sigue igual: el programa se prende ahora y hoy
+rem imprime; solo hay que volver a abrir este archivo despues de reiniciar.
+set "AUTOSTART_OK=1"
+powershell -NoProfile -Command "$q = [char]34; $s = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Startup') + '\Patagonia OS - impresion.lnk'); $s.TargetPath = 'powershell.exe'; $s.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ' + $q + $env:AGENT + $q; $s.WindowStyle = 7; $s.Description = 'Patagonia OS - programa de impresion de tickets'; $s.Save()" 2>nul
+if errorlevel 1 set "AUTOSTART_OK=0"
+if "%AUTOSTART_OK%"=="0" reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v "PatagoniaOSImpresion" /t REG_SZ /d "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"%AGENT%\"" /f >nul 2>nul
+if "%AUTOSTART_OK%"=="0" if not errorlevel 1 set "AUTOSTART_OK=1"
+if "%AUTOSTART_OK%"=="0" (
     echo.
-    echo No se pudo dejar el programa para que arranque solo con Windows.
-    echo Contactanos con este mensaje.
+    echo AVISO: el antivirus de esta PC no dejo que el programa arranque solo
+    echo con Windows. Igual lo prendemos ahora y va a imprimir.
+    echo Cada vez que prendas la PC, abri de nuevo este archivo
+    echo instalar-impresora antes de usar el sistema.
     echo.
-    pause
-    exit /b 1
 )
 
 echo 4/4 Prendiendolo ahora...
@@ -81,8 +90,10 @@ if errorlevel 1 (
 
 echo.
 echo ============================================================
-echo LISTO. El programa de impresion ya esta funcionando y va a
-echo arrancar solo cada vez que prendas la PC.
+if "%AUTOSTART_OK%"=="1" echo LISTO. El programa de impresion ya esta funcionando y va a
+if "%AUTOSTART_OK%"=="1" echo arrancar solo cada vez que prendas la PC.
+if "%AUTOSTART_OK%"=="0" echo LISTO. El programa de impresion ya esta funcionando.
+if "%AUTOSTART_OK%"=="0" echo Ojo: al reiniciar la PC hay que abrir de nuevo este archivo.
 echo.
 echo Ahora volve al sistema en Chrome:
 echo   Mostrador - engranaje arriba a la derecha - "Impresora de
