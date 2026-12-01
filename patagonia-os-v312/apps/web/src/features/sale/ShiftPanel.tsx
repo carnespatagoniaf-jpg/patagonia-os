@@ -683,6 +683,9 @@ export interface ShiftPanelProps {
   shift: PosShift;
   canSeeShiftTotals: boolean;
   canManageTreasury: boolean;
+  /** Caja a ciegas estricta (migración 261): el cierre es de un solo conteo y sin diferencias para todos, también con el
+   * usuario del dueño; el resultado se ve con la clave del supervisor. */
+  strictBlindClose?: boolean;
   /** Empleados (vales) es del plan Estándar en adelante. */
   canUseEmployees: boolean;
   /** Para "Anular ticket de balanza" (leer el código del ticket). */
@@ -1080,7 +1083,7 @@ export function ShiftPanel(p: ShiftPanelProps) {
         <div style={{ marginTop: 14 }}>
           {p.scaleCloseControl && <ScaleCloseControl shift={shift} onStatusChange={setScaleControlStatus} />}
           <BlindCloseForm
-            oneShot={!canSeeShiftTotals}
+            oneShot={!canSeeShiftTotals || Boolean(p.strictBlindClose)}
             shift={shift}
             accounts={p.accounts}
             cashiers={p.cashiers}

@@ -14,7 +14,7 @@ import { pricePer100g } from "../products/fiambreria";
 // medios de pago y barra de cobro. Es solo vista: el estado vive en
 // useSaleTicket y el cobro (checkout) en Sale.tsx.
 
-export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, loyaltyDiscount = 0, priceLists = [], stockById = null }: {
+export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, loyaltyDiscount = 0, priceLists = [], stockById = null, pointAccountId = null }: {
   ticket: SaleTicket;
   accounts: TreasuryAccount[];
   busy: boolean;
@@ -30,6 +30,8 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
   priceLists?: Array<{ id: string; name: string }>;
   /** Supermercado (etapa 2): stock de cada producto en la sucursal, para mostrarlo en el renglón. */
   stockById?: ReadonlyMap<string, number> | null;
+  /** Posnet integrado (261): la cuenta del posnet de esta caja. Con esa cuenta no se tipea el cupón: lo trae el posnet. */
+  pointAccountId?: string | null;
 }) {
   // Lo que se está tipeando en la cantidad de cada renglón. Sin esto, al borrar
   // la cantidad para escribir los kilos el campo volvía a mostrar "0" y se
@@ -95,9 +97,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
     addProductFromSearch,
     addManualItem,
     handleSearchKeyDown,
-    removeFromCart,
     updateCartQuantity,
-    clearTicket,
     addPaymentRow,
     removePaymentRow,
     updatePaymentRow,
@@ -277,9 +277,15 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
                 const raw = e.target.value;
                 setQtyDrafts((d) => ({ ...d, [line.key]: raw }));
                 const q = parseQuantity(raw);
-                if (q > 0) updateCartQuantity(line.key, String(q));
+                // Con la clave del supervisor para quitar, bajar la cantidad se confirma al salir del campo.
+                if (q > 0 && (!ticket.guardsQuantity || q >= line.quantity)) updateCartQuantity(line.key, String(q));
               }}
-              onBlur={() => setQtyDrafts(({ [line.key]: _done, ...rest }) => rest)}
+              onBlur={() => {
+                const draft = qtyDrafts[line.key];
+                const q = draft === undefined ? 0 : parseQuantity(draft);
+                setQtyDrafts(({ [line.key]: _done, ...rest }) => rest);
+                if (ticket.guardsQuantity && q > 0 && q < line.quantity) void ticket.userLowerQuantity(line.key, q);
+              }}
             />
             <input
               type="text"
@@ -295,7 +301,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
               {formatMoneyCents(lineGross(line) - (parseAmount(itemDiscounts[line.key] || "0") || 0) - (promo.lines[line.key]?.amount ?? 0))}
               {promo.lines[line.key] && <small style={{ display: "block", color: "#176329", fontWeight: 600 }}>{promo.lines[line.key].name} −{formatMoney(promo.lines[line.key].amount)}</small>}
             </span>
-            <button className="pos-remove-btn" onClick={() => removeFromCart(line.key)} aria-label="Quitar" title="Quitar">×</button>
+            <button className="pos-remove-btn" onClick={() => void ticket.userRemoveLine(line.key)} aria-label="Quitar" title="Quitar">×</button>
           </div>
         ))}
       </div>
@@ -310,7 +316,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
           >
             {hasAdjustment ? "Descuento / recargo" : "+ Descuento o recargo"}
           </button>
-          <button className="pos-toolbar-btn" onClick={clearTicket}>Cancelar ticket</button>
+          <button className="pos-toolbar-btn" onClick={() => void ticket.userCancelTicket()}>Cancelar ticket</button>
         </div>
 
         {showDiscountForm && (
@@ -375,7 +381,10 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
               ))}
             </div>
           )}
-          {!isSplit && singleAccount && singleAccount.paymentMethod !== "cash" && (
+          {!isSplit && singleAccount && pointAccountId && singleAccount.id === pointAccountId && (
+            <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Se cobra en el posnet de esta caja: al tocar Cobrar, el importe aparece en el posnet.</p>
+          )}
+          {!isSplit && singleAccount && singleAccount.paymentMethod !== "cash" && singleAccount.id !== pointAccountId && (
             <div className="pos-payment-row">
               <input
                 type="text"
