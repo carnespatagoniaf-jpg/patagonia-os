@@ -14,6 +14,7 @@ import { isSupabaseConfigured } from "./lib/supabase";
 import { setSerialTabPage } from "./features/inventory/kretz/serial-tabs";
 import { trackPageVisit } from "./lib/page-usage";
 import { NAVIGATE_EVENT } from "./lib/navigate";
+import { isUpdatePending, reloadIntoPage, takePageAfterUpdate, useUpdateCheck } from "./lib/app-update";
 
 // Mostrador e Inicio van en el paquete principal; el resto se baja al abrirlo (ver LazyPage.tsx).
 const Inventory = lazyPage(() => import("./features/inventory/Inventory"), "Inventory");
@@ -63,8 +64,19 @@ const DeliveryRoutes = lazyPage(() => import("./features/route/DeliveryRoutes"),
 const AdminCreateClient = lazyPage(() => import("./features/admin/AdminCreateClient"), "AdminCreateClient");
 
 export default function App() {
-  const [page, setPage] = useState<Page>("dashboard");
+  // Si la web se recargó sola por una versión nueva (lib/app-update.ts), abre la pantalla que se había elegido.
+  const [page, setPage] = useState<Page>(() => (takePageAfterUpdate() as Page | null) ?? "dashboard");
   const { loading, session, profile, passwordRecovery, isPlatformAdmin } = useAuth();
+  useUpdateCheck();
+
+  // Cambiar de pantalla desde el menú es el momento seguro para pasar a la versión nueva (nada a medio cargar).
+  const goToPage = (target: Page) => {
+    if (target !== page && isUpdatePending()) {
+      reloadIntoPage(target);
+      return;
+    }
+    setPage(target);
+  };
 
   useEffect(() => {
     setSerialTabPage(page);
@@ -113,12 +125,12 @@ export default function App() {
 
   return (
     <BranchProvider>
-      <Layout page={page} onPageChange={setPage}>
+      <Layout page={page} onPageChange={goToPage}>
         {!allowed && (
           <div className="message warning">No tenés permiso para ver esta sección. Consultá con el dueño o administrador.</div>
         )}
         <PageFrame key={page}>
-        {allowed && page === "dashboard" && (isReparto(profile) ? <RepartoHome onNavigate={setPage} /> : <Dashboard onNavigate={setPage} />)}
+        {allowed && page === "dashboard" && (isReparto(profile) ? <RepartoHome onNavigate={goToPage} /> : <Dashboard onNavigate={goToPage} />)}
         {allowed && page === "sale" && <Sale />}
         {allowed && page === "route" && <RouteSale />}
         {allowed && page === "route_trucks" && <RouteTrucks />}
