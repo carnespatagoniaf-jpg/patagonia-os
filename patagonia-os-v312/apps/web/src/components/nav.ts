@@ -240,7 +240,7 @@ export const fiambreriaNavGroups: Array<{ heading: string | null; items: NavItem
     heading: "Mercadería",
     items: [
       { page: "products", label: "Precios", icon: Tag },
-      { page: "inventory", label: "Stock", icon: Boxes, tabs: [{ page: "inventory", label: "Stock" }, { page: "recipes", label: "Picadas y bandejas" }] },
+      { page: "inventory", label: "Stock", icon: Boxes, tabs: [{ page: "inventory", label: "Stock" }, { page: "pieces", label: "Piezas" }, { page: "recipes", label: "Picadas y bandejas" }] },
       { page: "purchases", label: "Compras", icon: PackagePlus },
       { page: "transfers", label: "Entre locales", icon: ArrowLeftRight }
     ]

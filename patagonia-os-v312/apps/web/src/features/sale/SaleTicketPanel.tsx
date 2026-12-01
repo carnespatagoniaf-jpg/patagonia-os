@@ -6,6 +6,9 @@ import { parseQuantity } from "./quantity";
 import { lineGross, UNIT_LABELS } from "./sale-model";
 import { productPrice } from "../pricing/price-lists";
 import type { SaleTicket } from "./useSaleTicket";
+import { useAuth } from "../auth/AuthProvider";
+import { isFiambreria } from "../auth/permissions";
+import { pricePer100g } from "../products/fiambreria";
 
 // Columna izquierda de Mostrador: buscador, ticket armándose, descuentos,
 // medios de pago y barra de cobro. Es solo vista: el estado vive en
@@ -27,6 +30,8 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
   // la cantidad para escribir los kilos el campo volvía a mostrar "0" y se
   // terminaba escribiendo detrás de ese cero (pedido del dueño, 2026-10-04).
   const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
+  // Sistema Fiambrería (250): el renglón por kilo también dice cuánto son 100 g ("200 de jamón").
+  const per100 = isFiambreria(useAuth().profile);
   const {
     search,
     setSearch,
@@ -217,7 +222,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
             <div className="name">
               {line.name}
               <small>
-                {line.kind === "manual" ? "Manual · " : ""}{line.scalePending ? "Esperando el TOTAL del ticket · " : line.scaleTicket ? "Ticket de la balanza · " : ""}{line.priceListId && line.retailPrice !== undefined && line.retailPrice !== line.unitPrice && <s style={{ marginRight: 4 }}>{formatMoney(line.retailPrice)}</s>}{formatMoney(line.unitPrice)}{line.unit === "kg" ? " /kg" : ` /${UNIT_LABELS[line.unit]}`}
+                {line.kind === "manual" ? "Manual · " : ""}{line.scalePending ? "Esperando el TOTAL del ticket · " : line.scaleTicket ? "Ticket de la balanza · " : ""}{line.priceListId && line.retailPrice !== undefined && line.retailPrice !== line.unitPrice && <s style={{ marginRight: 4 }}>{formatMoney(line.retailPrice)}</s>}{formatMoney(line.unitPrice)}{line.unit === "kg" ? " /kg" : ` /${UNIT_LABELS[line.unit]}`}{per100 && line.unit === "kg" ? ` · ${formatMoney(pricePer100g(line.unitPrice))} los 100 g` : ""}
               </small>
               {line.kind === "product" && !line.scalePending && priceLists.length > 0 && (() => {
                 // Minorista y mayorista en el mismo ticket: cada renglón dice a qué precio va y se cambia acá.
