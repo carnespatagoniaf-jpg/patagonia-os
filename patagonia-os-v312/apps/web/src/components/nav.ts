@@ -272,6 +272,59 @@ export const fiambreriaNavGroups: Array<{ heading: string | null; items: NavItem
   }
 ];
 
+/**
+ * Menú del Sistema Supermercado (migración 252, companies.features 'sistema_supermercado'): caja con código de barras,
+ * productos con sus EAN, compras y varias sucursales. La carnicería del súper sigue con Despiece.
+ */
+export const supermercadoNavGroups: Array<{ heading: string | null; items: NavItem[] }> = [
+  { heading: null, items: [{ page: "dashboard", label: "Inicio", icon: BarChart3 }] },
+  {
+    heading: "Ventas",
+    items: [
+      { page: "sale", label: "Caja", icon: Receipt, tabs: [{ page: "sale", label: "Caja" }, { page: "remitos", label: "Remitos X" }] },
+      { page: "customers", label: "Clientes", icon: Handshake, tabs: [{ page: "customers", label: "Clientes" }, { page: "loyalty", label: "Puntos" }] },
+      { page: "orders", label: "Pedidos", icon: NotebookPen },
+      { page: "whatsapp", label: "WhatsApp", icon: MessageCircle },
+      { page: "sales_report", label: "Reportes", icon: ClipboardList, tabs: [{ page: "sales_report", label: "Ventas" }, { page: "chain_report", label: "Cadena" }] }
+    ]
+  },
+  {
+    heading: "Productos",
+    items: [
+      { page: "products", label: "Precios", icon: Tag, tabs: [{ page: "products", label: "Precios" }, { page: "promotions", label: "Promociones" }, { page: "barcodes", label: "Códigos de barras" }] },
+      { page: "inventory", label: "Stock", icon: Boxes, tabs: [{ page: "inventory", label: "Stock" }, { page: "stock_take", label: "Inventario con lector" }, { page: "recipes", label: "Combos" }] },
+      { page: "purchases", label: "Compras", icon: PackagePlus, tabs: [{ page: "purchase_orders", label: "Órdenes de compra" }, { page: "purchases", label: "Compras" }] },
+      { page: "transfers", label: "Entre sucursales", icon: ArrowLeftRight },
+      { page: "carcass", label: "Carnicería (despiece)", icon: Beef }
+    ]
+  },
+  {
+    heading: "Plata",
+    items: [
+      { page: "treasury", label: "Tesorería", icon: Wallet, tabs: [{ page: "treasury", label: "Tesorería" }, { page: "expenses", label: "Gastos" }, { page: "accounts", label: "Cuentas" }] },
+      { page: "reconciliation", label: "Bancos", icon: Landmark, tabs: [{ page: "reconciliation", label: "Conciliación" }, { page: "cheques", label: "Cheques" }] },
+      { page: "accounting", label: "Contable", icon: BookOpenCheck, tabs: [{ page: "accounting", label: "Contable" }, { page: "invoicing", label: "Facturas" }, { page: "iibb", label: "Ingresos Brutos" }] },
+      { page: "creditors", label: "Proveedores a pagar", icon: HandCoins }
+    ]
+  },
+  {
+    heading: "Equipo",
+    items: [
+      { page: "branches", label: "Sucursales", icon: MapPin },
+      { page: "employees", label: "Empleados", icon: Users },
+      { page: "users", label: "Usuarios", icon: KeyRound }
+    ]
+  },
+  {
+    heading: "Reportes",
+    items: [
+      { page: "reports", label: "Reportes", icon: FileText, tabs: [{ page: "reports", label: "Reportes" }, { page: "profitability", label: "Rentabilidad" }] },
+      { page: "import", label: "Importar y exportar", icon: Upload, tabs: [{ page: "import", label: "Importar" }, { page: "export", label: "Exportar" }] },
+      { page: "audit", label: "Auditoría", icon: History }
+    ]
+  }
+];
+
 export type VisibleItem = { page: Page; label: string; icon: typeof BarChart3; pages: Page[]; tabs: Array<{ page: Page; label: string }> };
 
 /** El botón tal como lo ve esta persona: solo las pestañas que puede abrir; null si no puede abrir ninguna. */

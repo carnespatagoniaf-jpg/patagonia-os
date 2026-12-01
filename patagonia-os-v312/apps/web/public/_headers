@@ -13,3 +13,7 @@
 
 /version.json
   Cache-Control: no-store
+
+# Caja sin internet (Supermercado, etapa 5a): el service worker siempre fresco, así cada versión nueva lo actualiza.
+/sw.js
+  Cache-Control: no-store

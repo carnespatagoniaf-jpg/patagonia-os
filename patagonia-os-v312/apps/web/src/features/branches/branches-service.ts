@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase";
+import { withOfflineCache } from "../../lib/offline-caja";
 import { toError } from "../../lib/supabase-error";
 
 export type SalesMode = "turnos" | "mostrador" | null;
@@ -10,11 +11,13 @@ export interface Branch {
 }
 
 export async function listBranches(): Promise<Branch[]> {
-  if (!supabase) return [];
+  return withOfflineCache("branches", async () => {
+    if (!supabase) return [];
 
-  const { data, error } = await supabase.from("branches").select("id,name,sales_mode").eq("active", true).order("name");
-  if (error) throw toError(error);
-  return data ?? [];
+    const { data, error } = await supabase.from("branches").select("id,name,sales_mode").eq("active", true).order("name");
+    if (error) throw toError(error);
+    return data ?? [];
+  });
 }
 
 export async function createBranch(name: string): Promise<{ id: string }> {

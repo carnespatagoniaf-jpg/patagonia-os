@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import type { Product } from "@patagonia/domain";
 import { useAuth } from "../auth/AuthProvider";
 import { formatMoney } from "../shifts/format";
+import { productsBySupplier } from "../pricing/promotions-service";
+import { useSuppliers } from "../purchases/useSuppliers";
 import { bulkUpdateProductPrices } from "./inventory-service";
 import type { ProductCategory } from "./product-categories-service";
 import { LOW_MARGIN_ALERT, buildPricePlan, lowMarginProducts, validatePlanOptions, type PriceMode, type PriceRounding } from "./price-tools";
@@ -31,6 +33,21 @@ export function PriceTools({ products, categories, onApplied, initialOpen = fals
   const [rounding, setRounding] = useState<PriceRounding>(100);
   const [alsoCost, setAlsoCost] = useState(false);
   const [categoryId, setCategoryId] = useState("");
+  // Por proveedor (migración 255): los productos que se le compraron en Compras.
+  const { suppliers } = useSuppliers();
+  const [supplierId, setSupplierId] = useState("");
+  const [supplierProducts, setSupplierProducts] = useState<ReadonlySet<string> | null>(null);
+  async function chooseSupplier(id: string) {
+    setSupplierId(id);
+    setSupplierProducts(null);
+    if (!id) return;
+    try {
+      setSupplierProducts(await productsBySupplier(id));
+    } catch (err) {
+      setSupplierId("");
+      setMessage(err instanceof Error ? err.message : "No se pudo leer qué se le compró.");
+    }
+  }
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -41,9 +58,10 @@ export function PriceTools({ products, categories, onApplied, initialOpen = fals
       targetMargin: Number(marginText.replace(",", ".")),
       rounding,
       alsoCost,
-      categoryId
+      categoryId,
+      productIds: supplierId ? supplierProducts ?? new Set<string>() : null
     }),
-    [mode, percentText, marginText, rounding, alsoCost, categoryId]
+    [mode, percentText, marginText, rounding, alsoCost, categoryId, supplierId, supplierProducts]
   );
   const validation = validatePlanOptions(options);
   const plan = useMemo(() => buildPricePlan(products, options), [products, options]);
@@ -53,7 +71,11 @@ export function PriceTools({ products, categories, onApplied, initialOpen = fals
 
   async function apply() {
     if (plan.length === 0 || busy) return;
-    const scope = categoryId ? `la categoría "${categories.find((c) => c.id === categoryId)?.name ?? ""}"` : "todos los productos activos";
+    const supplierName = supplierId ? suppliers.find((x) => x.id === supplierId)?.name ?? "" : "";
+    const scope = [
+      categoryId ? `la categoría "${categories.find((c) => c.id === categoryId)?.name ?? ""}"` : null,
+      supplierId ? `lo que se le compra a ${supplierName}` : null
+    ].filter(Boolean).join(" y ") || "todos los productos activos";
     const what = mode === "percent"
       ? `${Number(percentText.replace(",", ".")) > 0 ? "subir" : "bajar"} ${Math.abs(Number(percentText.replace(",", ".")))}%${alsoCost ? " (precio y costo)" : ""}`
       : `llevar al margen mínimo de ${marginText}%`;
@@ -115,6 +137,15 @@ export function PriceTools({ products, categories, onApplied, initialOpen = fals
                 ))}
               </select>
             </label>
+            {suppliers.length > 0 && (
+              <label className="field" style={{ width: 200 }}>
+                <span>Proveedor</span>
+                <select value={supplierId} onChange={(e) => void chooseSupplier(e.target.value)}>
+                  <option value="">Todos</option>
+                  {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </label>
+            )}
             <label className="field" style={{ width: 150 }}>
               <span>Redondeo</span>
               <select value={rounding} onChange={(e) => setRounding(Number(e.target.value) as PriceRounding)}>

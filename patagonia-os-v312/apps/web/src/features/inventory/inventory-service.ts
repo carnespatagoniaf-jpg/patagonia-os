@@ -1,53 +1,56 @@
 import type { Product } from "@patagonia/domain";
+import { withOfflineCache } from "../../lib/offline-caja";
 import { supabase } from "../../lib/supabase";
 import { listProductListPrices } from "../pricing/price-lists-service";
 import { toError } from "../../lib/supabase-error";
 
 export async function listProductsForBranch(branchId: string, includeInactive = false): Promise<Product[]> {
-  if (!supabase) return [];
+  return withOfflineCache(`products:${branchId}:${includeInactive ? "all" : "active"}`, async () => {
+    if (!supabase) return [];
 
-  // Supabase devuelve como máximo 1000 filas por consulta: se pide por páginas
-  // (orden estable por nombre + id) para no cortar el catálogo en silencio.
-  const PAGE_SIZE = 1000;
-  // Precios por lista (Mayorista, migración 167) en paralelo: si la empresa no tiene listas viene vacío.
-  const listPricesPromise = listProductListPrices().catch(() => new Map<string, Record<string, { price: number; manual: boolean }>>());
-  const rows: {
-    id: string; code: string; name: string; unit: Product["unit"]; cost: number | string; price_retail: number | string;
-    min_stock: number | string; stock: number | string; active: boolean; category_id: string | null;
-    stock_source_id: string | null; stock_factor: number | string | null;
-  }[] = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
-    let query = supabase
-      .from("products_with_stock")
-      .select("id,code,name,unit,cost,price_retail,min_stock,stock,active,category_id,stock_source_id,stock_factor")
-      .eq("branch_id", branchId)
-      .order("name")
-      .order("id")
-      .range(from, from + PAGE_SIZE - 1);
-    if (!includeInactive) query = query.eq("active", true);
+    // Supabase devuelve como máximo 1000 filas por consulta: se pide por páginas
+    // (orden estable por nombre + id) para no cortar el catálogo en silencio.
+    const PAGE_SIZE = 1000;
+    // Precios por lista (Mayorista, migración 167) en paralelo: si la empresa no tiene listas viene vacío.
+    const listPricesPromise = listProductListPrices().catch(() => new Map<string, Record<string, { price: number; manual: boolean }>>());
+    const rows: {
+      id: string; code: string; name: string; unit: Product["unit"]; cost: number | string; price_retail: number | string;
+      min_stock: number | string; stock: number | string; active: boolean; category_id: string | null;
+      stock_source_id: string | null; stock_factor: number | string | null;
+    }[] = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+      let query = supabase
+        .from("products_with_stock")
+        .select("id,code,name,unit,cost,price_retail,min_stock,stock,active,category_id,stock_source_id,stock_factor")
+        .eq("branch_id", branchId)
+        .order("name")
+        .order("id")
+        .range(from, from + PAGE_SIZE - 1);
+      if (!includeInactive) query = query.eq("active", true);
 
-    const { data, error } = await query;
-    if (error) throw toError(error);
-    rows.push(...(data ?? []));
-    if (!data || data.length < PAGE_SIZE) break;
-  }
+      const { data, error } = await query;
+      if (error) throw toError(error);
+      rows.push(...(data ?? []));
+      if (!data || data.length < PAGE_SIZE) break;
+    }
 
-  const listPrices = await listPricesPromise;
-  return rows.map((row) => ({
-    id: row.id,
-    code: row.code,
-    name: row.name,
-    unit: row.unit,
-    cost: Number(row.cost),
-    priceRetail: Number(row.price_retail),
-    stock: Number(row.stock),
-    minStock: Number(row.min_stock),
-    active: row.active,
-    categoryId: row.category_id ?? undefined,
-    stockSourceId: row.stock_source_id ?? undefined,
-    stockFactor: row.stock_source_id ? Number(row.stock_factor ?? 1) : undefined,
-    listPrices: listPrices.get(row.id)
-  }));
+    const listPrices = await listPricesPromise;
+    return rows.map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      unit: row.unit,
+      cost: Number(row.cost),
+      priceRetail: Number(row.price_retail),
+      stock: Number(row.stock),
+      minStock: Number(row.min_stock),
+      active: row.active,
+      categoryId: row.category_id ?? undefined,
+      stockSourceId: row.stock_source_id ?? undefined,
+      stockFactor: row.stock_source_id ? Number(row.stock_factor ?? 1) : undefined,
+      listPrices: listPrices.get(row.id)
+    }));
+  });
 }
 
 /**

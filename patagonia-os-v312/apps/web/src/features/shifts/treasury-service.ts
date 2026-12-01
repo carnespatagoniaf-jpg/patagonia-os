@@ -1,4 +1,5 @@
 import type { PaymentMethod, TreasuryAccount } from "@patagonia/domain";
+import { withOfflineCache } from "../../lib/offline-caja";
 import { supabase } from "../../lib/supabase";
 import { toError } from "../../lib/supabase-error";
 
@@ -34,20 +35,22 @@ function mapAccount(row: TreasuryAccountRow): TreasuryAccount {
  * dueño/admin) trae todas. Nunca trae las cuentas de cheques (150): esas
  * solo se mueven desde Cheques, y sus saldos salen en listAllTreasuryAccounts. */
 export async function listTreasuryAccounts(branchId?: string): Promise<TreasuryAccount[]> {
-  if (!supabase) return [];
+  return withOfflineCache(`accounts:${branchId ?? "all"}`, async () => {
+    if (!supabase) return [];
 
-  let query = supabase
-    .from("treasury_accounts")
-    .select("id,name,payment_method,initial_balance,active,branch_id,is_safe,cheque_role,branches(name)")
-    .eq("active", true)
-    .is("cheque_role", null)
-    .order("name");
-  if (branchId) query = query.or(`branch_id.is.null,branch_id.eq.${branchId}`);
+    let query = supabase
+      .from("treasury_accounts")
+      .select("id,name,payment_method,initial_balance,active,branch_id,is_safe,cheque_role,branches(name)")
+      .eq("active", true)
+      .is("cheque_role", null)
+      .order("name");
+    if (branchId) query = query.or(`branch_id.is.null,branch_id.eq.${branchId}`);
 
-  const { data, error } = await query;
+    const { data, error } = await query;
 
-  if (error) throw toError(error);
-  return ((data ?? []) as unknown as TreasuryAccountRow[]).map(mapAccount);
+    if (error) throw toError(error);
+    return ((data ?? []) as unknown as TreasuryAccountRow[]).map(mapAccount);
+  });
 }
 
 /** Incluye cuentas inactivas — se usa solo para el listado de Saldos en Tesorería (activar/desactivar), no para los selectores de cobro/ajuste/transferencia. */

@@ -8,7 +8,17 @@ import { isSupabaseConfigured, supabase } from "../../lib/supabase";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { SYSTEL_PILOT_COMPANIES } from "../inventory/systel/systel-pilot";
-import { can, planAllows } from "../auth/permissions";
+import { can, isSupermercado, planAllows } from "../auth/permissions";
+import { barcodeMap, type ProductBarcode } from "../products/barcode-scan";
+import { listBarcodes } from "../products/barcodes-service";
+import { readRegisterNo, saveRegisterNo } from "./register-no";
+import { listPromotions } from "../pricing/promotions-service";
+import type { Promotion } from "../pricing/promo-engine";
+import { ReturnPanel } from "./ReturnPanel";
+import { OfflineCajaPanel } from "./OfflineCajaPanel";
+import { LoyaltyCajaPanel, type LoyaltySelection } from "../loyalty/LoyaltyCajaPanel";
+import { DEFAULT_LOYALTY, maxRedeem, pointsEarned, redeemValue, type LoyaltySettings } from "../loyalty/loyalty";
+import { getLoyaltySettings, loyaltyApply } from "../loyalty/loyalty-service";
 import { getScaleControl, type ScaleControlState } from "./scale-control-service";
 import { listProductsForBranch } from "../inventory/inventory-service";
 import { listProductCategories, type ProductCategory } from "../inventory/product-categories-service";
@@ -38,7 +48,12 @@ import { ShiftPanel } from "./ShiftPanel";
 import { SaleConfigPanel } from "./SaleConfigPanel";
 import { SaleTicketPanel } from "./SaleTicketPanel";
 import { useSaleTicket } from "./useSaleTicket";
-import { applySoldToStock } from "./sale-stock";
+import { applySoldToStock, shouldReloadCatalog } from "./sale-stock";
+import { emptyRemitoX, remitoRef, remitoXError, type RemitoXDraft } from "./remito-x";
+import { RemitoXFields } from "./RemitoXFields";
+import { issueRemitoX } from "./remito-x-service";
+import { promoUsage } from "../pricing/promo-engine";
+import { recordSalePromotions } from "../pricing/promotions-service";
 import { gramsToKg, suspiciousKgLines, suspiciousKgQuestion } from "./kilos-check";
 import { getMostradorPin } from "./company-settings-service";
 import { PriceListToggle } from "../pricing/PriceListToggle";
@@ -81,6 +96,37 @@ export function Sale() {
   const canSeeShiftTotals = can(profile, "treasury.manage");
 
   const [products, setProducts] = useState<Product[]>(isSupabaseConfigured ? [] : demoProducts);
+  // Sistema Supermercado (migración 252): los códigos de barras de cada producto, guardados también para leerlos sin internet.
+  const supermercado = isSupermercado(profile);
+  const [barcodeList, setBarcodeList] = useState<ProductBarcode[]>([]);
+  useEffect(() => {
+    if (!supermercado) return;
+    listBarcodes().then(setBarcodeList).catch(() => undefined);
+  }, [supermercado, branchId]);
+  const barcodes = useMemo(() => (supermercado ? barcodeMap(barcodeList) : null), [supermercado, barcodeList]);
+  // Promociones (migración 255): la caja las aplica sola; la lista queda guardada para usarla sin internet.
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  useEffect(() => {
+    if (!supermercado) return;
+    listPromotions().then(setPromotions).catch(() => undefined);
+  }, [supermercado, branchId]);
+  // Varias cajas por sucursal (migración 253): el número de caja de esta PC, guardado en el navegador. Solo Supermercado.
+  const [registerNo, setRegisterNoState] = useState<number>(() => (branchId ? readRegisterNo(branchId) : 1));
+  useEffect(() => {
+    if (branchId) setRegisterNoState(readRegisterNo(branchId));
+  }, [branchId]);
+  const shiftRegister = supermercado ? registerNo : null;
+  const stockById = useMemo(() => (supermercado ? new Map(products.map((p) => [p.id, p.stock])) : null), [supermercado, products]);
+  const [showReturn, setShowReturn] = useState(false);
+  // Puntos (etapa 7, migración 258): el cliente que se identificó en esta venta y cuántos canjea.
+  const [loyaltySettings, setLoyaltySettings] = useState<LoyaltySettings>(DEFAULT_LOYALTY);
+  useEffect(() => {
+    if (!supermercado) return;
+    getLoyaltySettings().then(setLoyaltySettings).catch(() => undefined);
+  }, [supermercado]);
+  const [loyalty, setLoyalty] = useState<LoyaltySelection | null>(null);
+  const loyaltyOn = supermercado && loyaltySettings.active;
+  const loyaltyDiscount = loyaltyOn && loyalty ? redeemValue(loyalty.redeem, loyaltySettings) : 0;
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [message, setMessage] = useState("");
@@ -151,6 +197,8 @@ export function Sale() {
   // Factura electrónica (migración 113): solo si el negocio la tiene activa.
   const [fiscal, setFiscal] = useState<FiscalSettings | null>(null);
   const [invoiceDraft, setInvoiceDraft] = useState<InvoiceDraft>(emptyInvoiceDraft());
+  // Remito X (Supermercado, piloto): detalle con el cliente en vez del ticket interno. Con factura, sale la factura.
+  const [remitoX, setRemitoX] = useState<RemitoXDraft>(emptyRemitoX());
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     void getFiscalSettings().then(setFiscal);
@@ -194,7 +242,7 @@ export function Sale() {
       cancelled = true;
     };
   }, [branchId]);
-  const ticket = useSaleTicket({ products, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")) });
+  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")) });
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.
@@ -236,14 +284,25 @@ export function Sale() {
     clearTicket
   } = ticket;
 
+  // Si el ticket bajó, el canje no puede quedar más grande que lo que se cobra.
+  useEffect(() => {
+    if (!loyalty || loyalty.redeem === 0) return;
+    const max = maxRedeem(loyalty.balance, ticket.totalBeforeLoyalty, loyaltySettings);
+    if (loyalty.redeem > max) setLoyalty({ ...loyalty, redeem: max });
+  }, [loyalty, ticket.totalBeforeLoyalty, loyaltySettings]);
+
   const activeShiftSales = shiftSales.filter((s) => !s.voidedAt);
   const shiftTotal = activeShiftSales.reduce((sum, s) => sum + s.total, 0);
+
+  // Última vez que se bajó el catálogo entero (con catálogo grande no se baja después de cada venta: shouldReloadCatalog).
+  const catalogLoadedAtRef = useRef(0);
 
   async function reloadProducts() {
     if (!isSupabaseConfigured || !branchId) return;
     setLoading(true);
     try {
       setProducts(await listProductsForBranch(branchId));
+      catalogLoadedAtRef.current = Date.now();
     } finally {
       setLoading(false);
     }
@@ -256,7 +315,7 @@ export function Sale() {
     }
     setShiftLoading(true);
     try {
-      const open = await getOpenPosShift(branchId);
+      const open = await getOpenPosShift(branchId, shiftRegister);
       // El turno se muestra aunque después falle traer sus ventas (nunca "Abrir turno" con uno abierto).
       setShift(open);
       if (open) {
@@ -287,15 +346,19 @@ export function Sale() {
     const seq = ++refreshSeqRef.current;
     const span = Sentry.startInactiveSpan({ name: "Mostrador: recarga después de cobrar", op: "mostrador.recarga", forceTransaction: true });
     try {
+      const reloadCatalog = shouldReloadCatalog(products.length, catalogLoadedAtRef.current, Date.now());
       const [freshProducts, open, sales, adjustments, vales] = await Promise.all([
-        listProductsForBranch(branchId),
-        getOpenPosShift(branchId),
+        reloadCatalog ? listProductsForBranch(branchId) : Promise.resolve(null),
+        getOpenPosShift(branchId, shiftRegister),
         listPosShiftSales(shiftId),
         listPosShiftAdjustments(shiftId),
         listPosShiftVales(shiftId)
       ]);
       if (seq !== refreshSeqRef.current) return;
-      setProducts(freshProducts);
+      if (freshProducts) {
+        setProducts(freshProducts);
+        catalogLoadedAtRef.current = Date.now();
+      }
       if (open?.id !== shiftId) {
         // El turno se cerró o cambió desde otra caja: recarga completa.
         await reloadShift();
@@ -349,6 +412,17 @@ export function Sale() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId]);
 
+  // Supermercado: al cambiar el número de caja de esta PC se muestra el turno de esa caja.
+  const firstRegister = useRef(true);
+  useEffect(() => {
+    if (firstRegister.current) {
+      firstRegister.current = false;
+      return;
+    }
+    void reloadShift();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shiftRegister]);
+
   useEffect(() => {
     void getMostradorPin().then(setMostradorPinValue);
     void hasPosVoidPin().then(setVoidPinRequired).catch(() => setVoidPinRequired(false));
@@ -383,7 +457,7 @@ export function Sale() {
       saleId = (await createPosSale(sale.input)).saleId;
     } catch (err) {
       if (!isShiftClosedError(err)) throw err;
-      const open = await getOpenPosShift(sale.input.branchId);
+      const open = await getOpenPosShift(sale.input.branchId, shiftRegister);
       if (!open) {
         updatePendingSale(sale.localId, { note: "su turno ya se cerró; se sube sola apenas abras un turno nuevo" });
         return;
@@ -397,6 +471,14 @@ export function Sale() {
     // El servidor no anota nada si la venta quedó en su propio turno.
     if (originalShiftId) void noteOfflineSaleMoved(saleId, originalShiftId, sale.createdAt);
     removePendingSale(sale.localId);
+    // Supermercado: lo que no se pudo hacer sin conexión (259/260). Un error acá no frena la subida de las demás.
+    if (sale.promos?.length) void recordSalePromotions(saleId, sale.promos).catch(() => undefined);
+    if (sale.remito) {
+      const remito = sale.remito;
+      void issueRemitoX(saleId, remito.name, remito.doc)
+        .then((n) => setMessage(`Se subió una venta hecha sin conexión: su Remito X es el N° ${String(n).padStart(8, "0")}${remito.name ? ` (${remito.name})` : ""}. Se reimprime en Caja → Remitos X.`))
+        .catch(() => undefined);
+    }
   }
 
   /** Descarta a mano una venta que el servidor rechaza por un motivo real
@@ -622,7 +704,8 @@ export function Sale() {
         branchId,
         openingCash,
         cashier ? { employeeId: cashier.employeeId, pin: openCashierPin.trim(), fullName: cashier.fullName } : null,
-        cashier ? null : openCashierName
+        cashier ? null : openCashierName,
+        shiftRegister
       ));
       setShiftSales([]);
       setOpeningCashInput("");
@@ -665,6 +748,17 @@ export function Sale() {
         return;
       }
     }
+    const wantsRemito = supermercado && remitoX.wanted && !wantsInvoice;
+    if (wantsRemito) {
+      const remitoError = remitoXError(remitoX);
+      if (remitoError) {
+        setMessage(remitoError);
+        return;
+      }
+    }
+    const remitoSnapshot = remitoX;
+    // Promociones de este ticket (260): se guardan con la venta ya cobrada.
+    const promoSnapshot = ticket.promo;
 
     if (!isSplit) {
       if (!payments[0]?.accountId) {
@@ -714,7 +808,8 @@ export function Sale() {
     const chargeSpan = Sentry.startInactiveSpan({ name: "Mostrador: cobrar", op: "mostrador.cobro", forceTransaction: true });
     try {
       const itemDiscountsSnapshot: Record<string, number> = {};
-      cart.forEach((l) => { itemDiscountsSnapshot[l.key] = parseAmount(itemDiscounts[l.key] || "0") || 0; });
+      // Descuento a mano + el de la promoción del renglón (migración 255): viajan juntos como descuento del renglón.
+      cart.forEach((l) => { itemDiscountsSnapshot[l.key] = (parseAmount(itemDiscounts[l.key] || "0") || 0) + (ticket.promo.lines[l.key]?.amount ?? 0); });
 
       const receiptLines: ReceiptLine[] = cart.map((l) => ({
         name: l.name, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice, discountAmount: itemDiscountsSnapshot[l.key]
@@ -725,8 +820,9 @@ export function Sale() {
 
       if (!isSupabaseConfigured) {
         const demoReceipt: ReceiptState = {
+          ...(wantsRemito ? { remito: { number: await issueRemitoX(null, remitoSnapshot.name, remitoSnapshot.doc), ref: null, customerName: remitoSnapshot.name, customerDoc: remitoSnapshot.doc } } : {}),
           items: receiptLines,
-          saleDiscount: saleDiscountValue,
+          saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + loyaltyDiscount,
           saleSurcharge: saleSurchargeValue,
           total,
           soldAt: new Date().toISOString(),
@@ -737,7 +833,13 @@ export function Sale() {
         setReceipt(demoReceipt);
         setMovementReceipt(null);
         clearTicket();
+        setRemitoX(emptyRemitoX());
         setMessage("Venta registrada (modo demo, no se descuenta stock real).");
+        if (loyaltyOn && loyalty) {
+          const r = await loyaltyApply(null, loyalty.customer.id, loyalty.redeem, pointsEarned(total, loyaltySettings));
+          setMessage(`Venta registrada (modo demo). ${loyalty.customer.name} sumó ${r.earned} puntos; tiene ${r.balance}.`);
+          setLoyalty(null);
+        }
         if (orderBeingCharged) {
           setChargingOrder(null);
           await deliverOrder(orderBeingCharged.orderId, null).then(() => notifyOrdersChanged()).catch(() => undefined);
@@ -772,7 +874,8 @@ export function Sale() {
         posShiftId: shift.id,
         items: itemsPayload,
         payments: paymentsPayload,
-        discountAmount: saleDiscountValue,
+        // Descuento del ticket: el de la cajera más el de la promoción por medio de pago (migración 255).
+        discountAmount: saleDiscountValue + ticket.promoTicketDiscount + loyaltyDiscount,
         surchargeAmount: saleSurchargeValue,
         // Generada una sola vez acá -- si esta venta termina en la cola
         // offline, el reintento reusa el mismo payload (con la misma
@@ -823,14 +926,27 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         saleId = result.saleId;
       } catch (err) {
         if (!isRetryableError(err)) throw err;
-        addPendingSale(salePayload, { companyId: profile?.company_id, total });
+        addPendingSale(salePayload, { companyId: profile?.company_id, total, ...(wantsRemito ? { remito: { name: remitoSnapshot.name, doc: remitoSnapshot.doc } } : {}), ...(supermercado ? { promos: promoUsage(promoSnapshot) } : {}) });
         setPendingSales(getPendingSales());
         queuedOffline = true;
       }
 
+      // Remito X (259): el número se pide con la venta guardada, antes de imprimir. Sin conexión sale "pendiente".
+      let remitoNumber: number | null = null;
+      let remitoText = "";
+      if (wantsRemito && !queuedOffline && saleId) {
+        try {
+          remitoNumber = await issueRemitoX(saleId, remitoSnapshot.name, remitoSnapshot.doc);
+        } catch (err) {
+          remitoText = ` El remito salió sin número (${err instanceof Error ? err.message : "error"}).`;
+        }
+      } else if (wantsRemito) {
+        remitoText = " El remito salió con N° pendiente: el número se saca solo cuando vuelva internet (se reimprime en Caja → Remitos X).";
+      }
       const newReceipt: ReceiptState = {
+        ...(wantsRemito ? { remito: { number: remitoNumber, ref: remitoRef(queuedOffline ? null : saleId), customerName: remitoSnapshot.name, customerDoc: remitoSnapshot.doc } } : {}),
         items: receiptLines,
-        saleDiscount: saleDiscountValue,
+        saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + loyaltyDiscount,
         saleSurcharge: saleSurchargeValue,
         total: saleTotal,
         soldAt: new Date().toISOString(),
@@ -878,6 +994,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       ticket.papers.commit();
       clearTicket();
       setInvoiceDraft(emptyInvoiceDraft());
+      setRemitoX(emptyRemitoX());
       // El stock se descuenta en pantalla con lo cobrado (también si quedó en
       // la cola sin conexión: se va a descontar cuando suba) y el botón queda
       // libre ya. Stock y turno reales se traen de fondo, sin hacer esperar
@@ -900,10 +1017,21 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       void autoPrintReceipt(newReceipt).catch((err) => {
         setMessage(err instanceof Error ? `La venta se cobró, pero el ticket no salió: ${err.message}` : "La venta se cobró, pero el ticket no salió.");
       });
+      // Puntos (258): se suman (y se descuenta lo canjeado) con la venta ya guardada. Sin conexión no hay número de
+      // venta: no se suman y el canje queda sin descontar (se avisa para cargarlo a mano).
+      const loyaltyNow = loyaltyOn ? loyalty : null;
+      setLoyalty(null);
       if (queuedOffline) {
-        setMessage("Sin conexión: la venta se guardó en este equipo y se sube sola apenas vuelva internet." + invoiceText);
+        const pts = loyaltyNow ? ` Los puntos de ${loyaltyNow.customer.name} NO se sumaron (sin conexión)${loyaltyNow.redeem > 0 ? ` y el canje de ${loyaltyNow.redeem} no se descontó: avisale a un encargado` : ""}.` : "";
+        setMessage("Sin conexión: la venta se guardó en este equipo y se sube sola apenas vuelva internet." + invoiceText + remitoText + pts);
       } else {
-        if (invoiceText) setMessage(invoiceText.trim());
+        if (invoiceText || remitoText) setMessage((invoiceText + remitoText).trim());
+        if (supermercado && saleId) void recordSalePromotions(saleId, promoUsage(promoSnapshot)).catch(() => undefined);
+        if (loyaltyNow && saleId) {
+          void loyaltyApply(saleId, loyaltyNow.customer.id, loyaltyNow.redeem)
+            .then((r) => setMessage(`${(invoiceText + remitoText).trim()} ${loyaltyNow.customer.name}: ${r.redeemed ? `canjeó ${r.redeemed}, ` : ""}sumó ${r.earned} puntos; tiene ${r.balance}.`.trim()))
+            .catch((err) => setMessage(`${(invoiceText + remitoText).trim()} La venta se cobró, pero los puntos no se cargaron: ${err instanceof Error ? err.message : "error"}.`.trim()));
+        }
         void refreshAfterSale(shift.id);
       }
     } catch (err) {
@@ -1195,7 +1323,28 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           <p className="eyebrow">VENTA</p>
           <h1>Mostrador</h1>
           <p className="muted">Escaneá la etiqueta de la balanza (carga el peso solo) o buscá por nombre para lo que no tiene código.</p>
+          {/* Caja sin internet (etapa 5a): se prende por PC. */}
+          {supermercado && branchId && <OfflineCajaPanel branchId={branchId} pendingSales={pendingSales.length} />}
         </div>
+        {supermercado && branchId && (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto", marginRight: 8 }}>
+            <label className="muted" style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+              Esta PC es la
+              <select
+                value={registerNo}
+                aria-label="Número de caja de esta PC"
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  saveRegisterNo(branchId, n);
+                  setRegisterNoState(n);
+                }}
+              >
+                {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>Caja {n}</option>)}
+              </select>
+            </label>
+            {shift && <button className="secondary" onClick={() => setShowReturn((v) => !v)}>Devolución</button>}
+          </div>
+        )}
         <button
           className="secondary"
           title="Configuración de impresora y balanza"
@@ -1206,6 +1355,26 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           <Settings size={18} />
         </button>
       </header>
+
+      {showReturn && shift && branchId && (
+        <ReturnPanel
+          branchId={branchId}
+          shiftId={shift.id}
+          accounts={accounts}
+          pinRequired={voidPinRequired}
+          onClose={() => setShowReturn(false)}
+          onDone={async (text, receipt) => {
+            setShowReturn(false);
+            setMessage(text);
+            // El papel de la devolución, con firma y aclaración del cliente (se imprime como un retiro: siempre).
+            setReceipt(null);
+            setMovementReceipt(receipt);
+            await autoPrintMovementReceipt(receipt, true);
+            await reloadShift();
+            await reloadProducts();
+          }}
+        />
+      )}
 
       <SaleConfigPanel
         visible={showConfigPanel}
@@ -1339,6 +1508,9 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       ) : (
         <div className="pos-grid">
           <SaleTicketPanel
+            stockById={stockById}
+            loyaltyDiscount={loyaltyDiscount}
+            loyaltySlot={loyaltyOn ? <LoyaltyCajaPanel settings={loyaltySettings} selection={loyalty} ticketTotal={ticket.totalBeforeLoyalty} onChange={setLoyalty} /> : undefined}
             ticket={ticket}
             accounts={accounts}
             busy={busy}
@@ -1360,8 +1532,11 @@ Cancelar = es el mismo papel: no cobrar.`)) {
               ) : null
             }
             invoiceSlot={
-              fiscal?.enabled && cart.length > 0 ? (
-                <InvoiceRequestFields issuer={fiscal.taxCondition} draft={invoiceDraft} total={total} onChange={setInvoiceDraft} />
+              cart.length > 0 && (fiscal?.enabled || supermercado) ? (
+                <>
+                  {fiscal?.enabled && <InvoiceRequestFields issuer={fiscal.taxCondition} draft={invoiceDraft} total={total} onChange={setInvoiceDraft} />}
+                  {supermercado && <RemitoXFields draft={remitoX} disabled={Boolean(fiscal?.enabled && invoiceDraft.wanted)} onChange={setRemitoX} />}
+                </>
               ) : null
             }
           />

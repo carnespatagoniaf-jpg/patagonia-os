@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { applyPromotions, argentinaToday, type PromoLine, type PromoResult, type Promotion } from "../pricing/promo-engine";
+import { findByBarcode, splitQuantityPrefix, type ProductBarcode } from "../products/barcode-scan";
 import type { Product, TreasuryAccount } from "@patagonia/domain";
 import { parseAmount } from "../../lib/money";
 import { formatMoney, localDateIso } from "../shifts/format";
@@ -39,6 +41,17 @@ import { cachedFreezerStored, loadFreezerStored } from "../freezer/freezer-servi
 
 export interface SaleTicketDeps {
   products: Product[];
+  /** Sistema Supermercado (migración 252): códigos de barras de cada producto (varios por producto), y "12*código". */
+  barcodes?: ReadonlyMap<string, ProductBarcode> | null;
+  /** Supermercado (etapa 2): con el buscador vacío, "+" y "-" cambian la cantidad del último renglón, Supr lo saca y
+   * F12 cancela el ticket. */
+  supermarketKeys?: boolean;
+  /** Supermercado (etapa 3, migración 255): promociones que la caja aplica sola. */
+  promotions?: Promotion[] | null;
+  /** Sucursal activa (para las promociones de algunas sucursales). */
+  promoBranchId?: string | null;
+  /** Supermercado (etapa 7, migración 258): pesos de los puntos que canjea el cliente; van como descuento del ticket. */
+  loyaltyDiscount?: number;
   categories: ProductCategory[];
   scaleConfig: ScaleConfig;
   accounts: TreasuryAccount[];
@@ -59,7 +72,7 @@ export interface SaleTicketDeps {
   freezer?: boolean;
 }
 
-export function useSaleTicket({ products, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false }: SaleTicketDeps) {
+export function useSaleTicket({ products, barcodes = null, supermarketKeys = false, promotions = null, promoBranchId = null, loyaltyDiscount = 0, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false }: SaleTicketDeps) {
   const [search, setSearch] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -198,7 +211,28 @@ export function useSaleTicket({ products, categories, scaleConfig, accounts, shi
     if (systelTicketPilot && systelTicketReadConfigured()) void refreshSystelLabelFormat();
     return () => void closeSystelTicketSession();
   }, [systelTicketPilot]);
-  const itemDiscountTotal = cart.reduce((sum, line) => sum + (parseAmount(itemDiscounts[line.key] || "0") || 0), 0);
+  const manualDiscountTotal = cart.reduce((sum, line) => sum + (parseAmount(itemDiscounts[line.key] || "0") || 0), 0);
+  // Promociones (migración 255): descuento de cada renglón (2x1, segunda al 50 %…) y del ticket por medio de pago.
+  const promo = useMemo(() => {
+    if (!promotions || promotions.length === 0) return { lines: {}, ticket: null } as PromoResult;
+    const today = argentinaToday();
+    const lines: PromoLine[] = cart
+      .filter((l) => l.kind === "product" && l.productId && !l.scalePending && !l.detailOf)
+      .map((l) => ({
+        key: l.key,
+        productId: l.productId ?? null,
+        categoryId: (l.productId && productById.get(l.productId)?.categoryId) || null,
+        unit: l.unit,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        manualDiscount: parseAmount(itemDiscounts[l.key] || "0") || 0
+      }));
+    const single = payments.length === 1 ? payments[0]?.accountId ?? null : null;
+    return applyPromotions(lines, promotions, { date: today.date, isoDay: today.isoDay, branchId: promoBranchId, accountId: single || null });
+  }, [promotions, cart, productById, itemDiscounts, payments, promoBranchId]);
+  const promoLineTotal = Object.values(promo.lines).reduce((t, d) => t + d.amount, 0);
+  const promoTicketDiscount = promo.ticket?.amount ?? 0;
+  const itemDiscountTotal = manualDiscountTotal + promoLineTotal;
   const saleSurchargeRaw = parseAmount(saleSurcharge || "0") || 0;
   const saleSurchargeValue = saleSurchargeMode === "percent" ? Math.round((grossTotal * saleSurchargeRaw) / 100) : saleSurchargeRaw;
   const saleDiscountRaw = parseAmount(saleDiscount || "0") || 0;
@@ -216,8 +250,9 @@ export function useSaleTicket({ products, categories, scaleConfig, accounts, shi
   // si no se redondea acá el total que se ve en pantalla no coincide con el
   // que exige el servidor al dividir el pago a mano.
   // Mismo redondeo que el servidor (roundToPeso): con Math.round, 1,035 kg × $14.300 quedaba $1 abajo.
-  const total = roundToPeso(Math.max(grossTotal - itemDiscountTotal - saleDiscountValue + saleSurchargeValue, 0));
-  const hasAdjustment = itemDiscountTotal > 0 || saleDiscountValue > 0 || saleSurchargeValue > 0;
+  const totalBeforeLoyalty = roundToPeso(Math.max(grossTotal - itemDiscountTotal - saleDiscountValue - promoTicketDiscount + saleSurchargeValue, 0));
+  const total = Math.max(totalBeforeLoyalty - loyaltyDiscount, 0);
+  const hasAdjustment = itemDiscountTotal > 0 || saleDiscountValue > 0 || saleSurchargeValue > 0 || promoTicketDiscount > 0 || loyaltyDiscount > 0;
 
   const isSplit = payments.length > 1;
   const singleAccount = !isSplit ? accounts.find((a) => a.id === payments[0]?.accountId) ?? null : null;
@@ -390,9 +425,54 @@ export function useSaleTicket({ products, categories, scaleConfig, accounts, shi
       setHighlightedIndex(-1);
       return;
     }
+    // Supermercado: atajos sobre el último renglón con el buscador vacío (la pistola nunca manda "+", "-" ni Supr).
+    if (supermarketKeys && search.trim() === "" && (e.key === "+" || e.key === "-" || e.key === "Delete")) {
+      const last = [...cart].reverse().find((l) => l.kind === "product" && !l.scaleTicket && !l.packageCode);
+      if (!last) return;
+      e.preventDefault();
+      if (e.key === "Delete") {
+        removeFromCart(last.key);
+        setMessage(`Sacado: ${last.name}.`);
+        return;
+      }
+      const step = last.unit === "kg" ? 0 : e.key === "+" ? 1 : -1;
+      if (step === 0) {
+        setMessage(`${last.name} va por kilo: corregí los kilos en el renglón.`);
+        return;
+      }
+      if (last.quantity + step <= 0) {
+        removeFromCart(last.key);
+        setMessage(`Sacado: ${last.name}.`);
+        return;
+      }
+      updateCartQuantity(last.key, String(last.quantity + step));
+      return;
+    }
     if (e.key !== "Enter") return;
     const raw = search.trim();
     if (!raw) return;
+
+    // Supermercado (migración 252): "12*código" suma 12 de una vez, y un código de barras cargado (EAN de la unidad, el
+    // pack o la caja) es su producto. Solo si el texto no es el código interno de un producto: eso sigue como siempre.
+    if (barcodes) {
+      const { times, code } = splitQuantityPrefix(raw);
+      const own = products.find((p) => (p.active ?? true) && p.code === code);
+      const hit = own ? null : findByBarcode(code, barcodes, times);
+      const product = own ?? (hit ? productById.get(hit.productId) : undefined);
+      if (product && (product.active ?? true) && (times > 1 || hit)) {
+        if (times > 1 && product.unit === "kg" && !hit) {
+          setMessage(`${product.name} se vende por kilo: escribí los kilos en el renglón en vez de "${times}*".`);
+          return;
+        }
+        quickAdd(product, hit ? hit.quantity : times);
+        return;
+      }
+      if (hit && !product) {
+        setMessage(`El código ${code} es de un producto que no está a la venta en esta sucursal. Revisalo en Stock.`);
+        setSearch("");
+        return;
+      }
+    }
 
     // Paquete envasado en la planta (plan Planta, migración 194): su producto con sus kilos, al precio de hoy.
     if (isPackageCode(raw) && !products.some((p) => p.code === raw)) {
@@ -996,6 +1076,12 @@ ${l.name} ${qty}`);
         setConfirmCharge(false);
         return;
       }
+      // Supermercado: F12 cancela el ticket (con confirmación).
+      if (supermarketKeys && e.key === "F12" && cart.length > 0 && !busy) {
+        e.preventDefault();
+        if (window.confirm("¿Cancelar este ticket? Se borran todos los renglones.")) clearTicket();
+        return;
+      }
       if (isSplit || busy || cart.length === 0 || !shift) return;
       const match = /^F([1-9])$/.exec(e.key);
       if (!match) return;
@@ -1007,11 +1093,11 @@ ${l.name} ${qty}`);
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSplit, busy, cart.length, shift, accounts, confirmCharge]);
+  }, [isSplit, busy, cart.length, shift, accounts, confirmCharge, supermarketKeys]);
 
   /** Lista con la que se muestran los precios al buscar: la elegida o la zona del local. */
   const displayListId = priceListId ?? zoneListId;
-  return { priceListId, setPriceListId: choosePriceList, applyPriceListToAll, setLinePriceList, mixedPrices, displayListId, search, setSearch, highlightedIndex, setHighlightedIndex, showProductTable, setShowProductTable, cart, setCart, itemDiscounts, setItemDiscounts, saleDiscount, setSaleDiscount, saleDiscountMode, setSaleDiscountMode, saleSurcharge, setSaleSurcharge, saleSurchargeMode, setSaleSurchargeMode, showDiscountForm, setShowDiscountForm, showManualForm, setShowManualForm, weighing, setWeighing, manualDesc, setManualDesc, manualPrice, setManualPrice, manualQty, setManualQty, manualUnit, setManualUnit, payments, setPayments, confirmCharge, setConfirmCharge, cashTendered, setCashTendered, focusRowIndex, setFocusRowIndex, searchInputRef, accountSelectRefs, amountInputRefs, cashTenderedRef, chargeButtonRef, grossTotal, itemDiscountTotal, saleSurchargeRaw, saleSurchargeValue, saleDiscountRaw, saleDiscountValue, total, hasAdjustment, isSplit, singleAccount, isSingleCash, tenderedValue, change, splitPaymentsTotal, splitRemaining, filteredProducts, CATEGORY_LESS_LABEL, productGroups, searchMatches, activeMatchIndex, quickAdd, addProductFromSearch, addManualItem, handleSearchKeyDown, removeFromCart, updateCartQuantity, clearTicket, detailing, startTicketDetail, stopTicketDetail, commitScaleTickets, papers, readingScaleTicket, scaleTicketChoices, setScaleTicketChoices, addScaleTicket, addPaymentRow, removePaymentRow, updatePaymentRow, selectSinglePaymentAccount };
+  return { promo, promoTicketDiscount, totalBeforeLoyalty, priceListId, setPriceListId: choosePriceList, applyPriceListToAll, setLinePriceList, mixedPrices, displayListId, search, setSearch, highlightedIndex, setHighlightedIndex, showProductTable, setShowProductTable, cart, setCart, itemDiscounts, setItemDiscounts, saleDiscount, setSaleDiscount, saleDiscountMode, setSaleDiscountMode, saleSurcharge, setSaleSurcharge, saleSurchargeMode, setSaleSurchargeMode, showDiscountForm, setShowDiscountForm, showManualForm, setShowManualForm, weighing, setWeighing, manualDesc, setManualDesc, manualPrice, setManualPrice, manualQty, setManualQty, manualUnit, setManualUnit, payments, setPayments, confirmCharge, setConfirmCharge, cashTendered, setCashTendered, focusRowIndex, setFocusRowIndex, searchInputRef, accountSelectRefs, amountInputRefs, cashTenderedRef, chargeButtonRef, grossTotal, itemDiscountTotal, saleSurchargeRaw, saleSurchargeValue, saleDiscountRaw, saleDiscountValue, total, hasAdjustment, isSplit, singleAccount, isSingleCash, tenderedValue, change, splitPaymentsTotal, splitRemaining, filteredProducts, CATEGORY_LESS_LABEL, productGroups, searchMatches, activeMatchIndex, quickAdd, addProductFromSearch, addManualItem, handleSearchKeyDown, removeFromCart, updateCartQuantity, clearTicket, detailing, startTicketDetail, stopTicketDetail, commitScaleTickets, papers, readingScaleTicket, scaleTicketChoices, setScaleTicketChoices, addScaleTicket, addPaymentRow, removePaymentRow, updatePaymentRow, selectSinglePaymentAccount };
 }
 
 export type SaleTicket = ReturnType<typeof useSaleTicket>;

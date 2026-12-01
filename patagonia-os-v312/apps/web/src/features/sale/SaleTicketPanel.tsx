@@ -14,7 +14,7 @@ import { pricePer100g } from "../products/fiambreria";
 // medios de pago y barra de cobro. Es solo vista: el estado vive en
 // useSaleTicket y el cobro (checkout) en Sale.tsx.
 
-export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, priceLists = [] }: {
+export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, loyaltyDiscount = 0, priceLists = [], stockById = null }: {
   ticket: SaleTicket;
   accounts: TreasuryAccount[];
   busy: boolean;
@@ -23,8 +23,13 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
   invoiceSlot?: ReactNode;
   /** Botón Minorista / Mayorista (solo si la empresa tiene listas de precios). */
   priceSlot?: ReactNode;
+  /** Puntos del cliente (Supermercado, etapa 7). */
+  loyaltySlot?: ReactNode;
+  loyaltyDiscount?: number;
   /** Listas que se eligen en Mostrador (sin zonas): cada renglón dice la suya y se puede cambiar. */
   priceLists?: Array<{ id: string; name: string }>;
+  /** Supermercado (etapa 2): stock de cada producto en la sucursal, para mostrarlo en el renglón. */
+  stockById?: ReadonlyMap<string, number> | null;
 }) {
   // Lo que se está tipeando en la cantidad de cada renglón. Sin esto, al borrar
   // la cantidad para escribir los kilos el campo volvía a mostrar "0" y se
@@ -72,6 +77,8 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
     chargeButtonRef,
     grossTotal,
     itemDiscountTotal,
+    promo,
+    promoTicketDiscount,
     saleSurchargeValue,
     saleDiscountValue,
     total,
@@ -214,7 +221,10 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
     )}
 
     {cart.length === 0 ? (
-      <div className="pos-cart-empty">Escaneá o buscá un producto para empezar el ticket.</div>
+      <div className="pos-cart-empty">
+        Escaneá o buscá un producto para empezar el ticket.
+        {stockById && <small style={{ display: "block", marginTop: 6 }}>Atajos: 12*código suma 12 · con el buscador vacío, + y − cambian el último · Supr lo saca · F1–F9 medio de pago · Enter cobra · F12 cancela</small>}
+      </div>
     ) : (
       <div className="pos-cart">
         {cart.map((line) => (
@@ -222,7 +232,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
             <div className="name">
               {line.name}
               <small>
-                {line.kind === "manual" ? "Manual · " : ""}{line.scalePending ? "Esperando el TOTAL del ticket · " : line.scaleTicket ? "Ticket de la balanza · " : ""}{line.priceListId && line.retailPrice !== undefined && line.retailPrice !== line.unitPrice && <s style={{ marginRight: 4 }}>{formatMoney(line.retailPrice)}</s>}{formatMoney(line.unitPrice)}{line.unit === "kg" ? " /kg" : ` /${UNIT_LABELS[line.unit]}`}{per100 && line.unit === "kg" ? ` · ${formatMoney(pricePer100g(line.unitPrice))} los 100 g` : ""}
+                {line.kind === "manual" ? "Manual · " : ""}{line.scalePending ? "Esperando el TOTAL del ticket · " : line.scaleTicket ? "Ticket de la balanza · " : ""}{line.priceListId && line.retailPrice !== undefined && line.retailPrice !== line.unitPrice && <s style={{ marginRight: 4 }}>{formatMoney(line.retailPrice)}</s>}{formatMoney(line.unitPrice)}{line.unit === "kg" ? " /kg" : ` /${UNIT_LABELS[line.unit]}`}{per100 && line.unit === "kg" ? ` · ${formatMoney(pricePer100g(line.unitPrice))} los 100 g` : ""}{stockById && line.productId && stockById.has(line.productId) ? ` · stock ${(stockById.get(line.productId) ?? 0).toLocaleString("es-AR", { maximumFractionDigits: 3 })}` : ""}
               </small>
               {line.kind === "product" && !line.scalePending && priceLists.length > 0 && (() => {
                 // Minorista y mayorista en el mismo ticket: cada renglón dice a qué precio va y se cambia acá.
@@ -282,7 +292,8 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
               onChange={(e) => setItemDiscounts({ ...itemDiscounts, [line.key]: e.target.value })}
             />
             <span className="pos-line-total">
-              {formatMoneyCents(lineGross(line) - (parseAmount(itemDiscounts[line.key] || "0") || 0))}
+              {formatMoneyCents(lineGross(line) - (parseAmount(itemDiscounts[line.key] || "0") || 0) - (promo.lines[line.key]?.amount ?? 0))}
+              {promo.lines[line.key] && <small style={{ display: "block", color: "#176329", fontWeight: 600 }}>{promo.lines[line.key].name} −{formatMoney(promo.lines[line.key].amount)}</small>}
             </span>
             <button className="pos-remove-btn" onClick={() => removeFromCart(line.key)} aria-label="Quitar" title="Quitar">×</button>
           </div>
@@ -337,9 +348,12 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
           <p className="pos-subtotal-line" style={{ marginTop: showDiscountForm ? 0 : 10 }}>
             Subtotal {formatMoneyCents(grossTotal)}
             {(itemDiscountTotal > 0 || saleDiscountValue > 0) && ` · Descuentos -${formatMoney(itemDiscountTotal + saleDiscountValue)}`}
+            {promo.ticket && ` · ${promo.ticket.name} -${formatMoney(promoTicketDiscount)}`}
+            {loyaltyDiscount > 0 && ` · Puntos -${formatMoney(loyaltyDiscount)}`}
             {saleSurchargeValue > 0 && ` · Recargo +${formatMoney(saleSurchargeValue)}`}
           </p>
         )}
+        {loyaltySlot}
 
         {/* Forma de pago + factura + total quedan fijos abajo (sticky): con muchos
             productos no hace falta bajar para elegir cómo paga ni para cobrar. */}

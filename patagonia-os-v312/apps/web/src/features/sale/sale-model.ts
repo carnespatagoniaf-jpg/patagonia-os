@@ -1,3 +1,4 @@
+import type { RemitoXPrint } from "./remito-x";
 import type { Product } from "@patagonia/domain";
 import { POS_LAST_RECEIPT_KEY } from "../../lib/pos-receipt-storage";
 import type { InvoicePrint } from "../invoicing/invoicing-view";
@@ -126,6 +127,8 @@ export interface ReceiptState {
   /** Factura de ARCA autorizada de esta venta: el papel sale como factura
    * (datos del negocio, CAE y QR) en vez de "no válido como factura". */
   invoice?: InvoicePrint;
+  /** Remito X (Supermercado): el papel sale como detalle con el cliente, "documento no válido como factura". */
+  remito?: RemitoXPrint;
 }
 
 /** Comprobante imprimible para movimientos que no son una venta -- caja,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { UserProfile } from "../features/auth/AuthProvider";
 import { canAccessPage, companySystem, firstAccessiblePage } from "../features/auth/permissions";
-import { envasadoNavGroups, fiambreriaNavGroups, frigoNavGroups, navGroups, repartoNavGroups, visibleItem } from "./nav";
+import { envasadoNavGroups, fiambreriaNavGroups, frigoNavGroups, navGroups, repartoNavGroups, supermercadoNavGroups, visibleItem } from "./nav";
 
 const profile = (role: UserProfile["role"], plan: UserProfile["plan"] = "full", features: string[] = []): UserProfile =>
   ({ id: "u", company_id: "c", branch_id: "b", full_name: "X", role, active: true, plan, features }) as UserProfile;
@@ -166,5 +166,26 @@ describe("Sistema Fiambrería (migración 250): mostrador sin Despiece", () => {
     const admin = profile("admin", "planta", ["sistema_fiambreria", "frigorifico", "venta_ruta", "freezer"]);
     for (const page of ["carcass", "frigorifico", "route", "freezer", "planta"] as const) assert.equal(canAccessPage(admin, page), false, page);
     for (const page of ["sale", "products", "inventory", "recipes", "purchases"] as const) assert.equal(canAccessPage(admin, page), true, page);
+  });
+});
+
+describe("Sistema Supermercado (migración 252)", () => {
+  const labels = (p: UserProfile) =>
+    supermercadoNavGroups.flatMap((g) => g.items.map((i) => visibleItem(i, (page) => canAccessPage(p, page)))).filter((i) => i !== null).map((i) => i!);
+
+  it("el dueño ve Caja, Precios con Códigos de barras, Stock, Compras y lo demás", () => {
+    const owner = profile("owner", "empresa", ["sistema_supermercado"]);
+    assert.equal(companySystem(owner), "supermercado");
+    const items = labels(owner);
+    for (const x of ["Inicio", "Caja", "Clientes", "Precios", "Stock", "Compras", "Tesorería", "Sucursales", "Reportes"]) assert.ok(items.some((i) => i.label === x), x);
+    assert.deepEqual(items.find((i) => i.label === "Precios")!.tabs.map((t) => t.label), ["Precios", "Promociones", "Códigos de barras"]);
+  });
+
+  it("sin Frigorífico, venta en ruta, Freezer ni Planta; la cajera no carga códigos", () => {
+    const admin = profile("admin", "planta", ["sistema_supermercado", "frigorifico", "venta_ruta", "freezer"]);
+    for (const page of ["frigorifico", "route", "freezer", "planta"] as const) assert.equal(canAccessPage(admin, page), false, page);
+    assert.ok(canAccessPage(admin, "barcodes"));
+    assert.ok(!canAccessPage(profile("cashier", "full", ["sistema_supermercado"]), "barcodes"));
+    assert.ok(!canAccessPage(profile("admin", "full", []), "barcodes"));
   });
 });

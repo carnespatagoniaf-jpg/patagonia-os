@@ -277,11 +277,23 @@ export function isFiambreria(profile: UserProfile | null): boolean {
 }
 const FIAMBRERIA_HIDDEN: Permission[] = ["carcass.manage", "frigo.manage", "route.sell", "freezer.manage", "planta.manage"];
 
-export type CompanySystem = "comercial" | "reparto" | "frigorifico" | "envasado" | "fiambreria";
+/**
+ * Sistema Supermercado (migración 252, pedido del dueño 30/11/2026): companies.features 'sistema_supermercado'. Pensado
+ * para una cadena (varias sucursales y cajas, decenas de miles de productos con código de barras). Menú propio
+ * (supermercadoNavGroups en nav.ts) con Códigos de barras; Mostrador lee varios EAN por producto y "12*código".
+ * Sin Frigorífico, venta en ruta, Freezer ni Planta. Despiece queda para la carnicería del súper.
+ */
+export function isSupermercado(profile: UserProfile | null): boolean {
+  return companySystem(profile) === "supermercado";
+}
+const SUPERMERCADO_HIDDEN: Permission[] = ["frigo.manage", "route.sell", "freezer.manage", "planta.manage"];
+
+export type CompanySystem = "comercial" | "reparto" | "frigorifico" | "envasado" | "fiambreria" | "supermercado";
 export function companySystem(profile: UserProfile | null): CompanySystem {
   if (profile?.features?.includes("sistema_frigorifico")) return "frigorifico";
   if (profile?.features?.includes("sistema_envasado")) return "envasado";
   if (profile?.features?.includes("sistema_fiambreria")) return "fiambreria";
+  if (profile?.features?.includes("sistema_supermercado")) return "supermercado";
   if (profile?.features?.includes("reparto")) return "reparto";
   return "comercial";
 }
@@ -320,6 +332,8 @@ export function can(profile: UserProfile | null, permission: Permission) {
   if (isEnvasado(profile) && ENVASADO_HIDDEN.includes(permission)) return false;
   // Sistema Fiambrería (250): sin Despiece, Frigorífico, venta en ruta, Freezer ni Planta.
   if (isFiambreria(profile) && FIAMBRERIA_HIDDEN.includes(permission)) return false;
+  // Sistema Supermercado (252): sin Frigorífico, venta en ruta, Freezer ni Planta.
+  if (isSupermercado(profile) && SUPERMERCADO_HIDDEN.includes(permission)) return false;
   // denied_permissions solo puede sacar permisos que el rol ya daba, nunca agregar.
   return !profile.denied_permissions?.includes(permission);
 }
@@ -336,6 +350,22 @@ export const PAGE_PERMISSIONS = {
   products: "products.view",
   // Piezas (migración 251, Sistema Fiambrería): abrir y terminar hormas y bondiolas, con su merma. También la cajera.
   pieces: "products.view",
+  // Códigos de barras (migración 252, Sistema Supermercado): dueño, administrador y encargado (la base exige lo mismo).
+  barcodes: "purchases.manage",
+  // Promociones (migración 255, Sistema Supermercado): dueño, administrador y encargado (la base exige lo mismo).
+  promotions: "purchases.manage",
+  // Órdenes de compra (migración 256, Sistema Supermercado): dueño, administrador y encargado.
+  purchase_orders: "purchases.manage",
+  // Inventario con lector (256): quien ajusta stock.
+  stock_take: "inventory.adjust",
+  // Padrones de IIBB (migración 257, Sistema Supermercado): dueño y administrador (la base exige lo mismo).
+  iibb: "invoicing.manage",
+  // Reportes de cadena (migración 258, Sistema Supermercado): dueño y administrador (la base exige lo mismo).
+  chain_report: "profitability.view",
+  // Programa de puntos (258): configurarlo es del dueño o administrador; la caja lo usa sin entrar acá.
+  loyalty: "customers.manage",
+  // Remitos X (migración 259, Sistema Supermercado): buscarlos y reimprimirlos; también la cajera.
+  remitos: "sales.create",
   shifts: "sales.create",
   inventory: "inventory.view",
   purchases: "purchases.manage",
@@ -382,7 +412,7 @@ export const PAGE_PERMISSIONS = {
 export type Page = keyof typeof PAGE_PERMISSIONS;
 
 /** Pantallas que solo ve una empresa que las pidió (companies.features, migración 143). Hoy: Martínez, La primera (venta en ruta) y los frigoríficos (migración 169). */
-const PAGE_REQUIRED_FEATURE: Partial<Record<string, string>> = { accounts: "cuentas", expenses: "gastos", sales_report: "reporte_ventas", route: "venta_ruta", route_trucks: "venta_ruta", delivery_routes: "venta_ruta", frigorifico: "frigorifico", orders: "pedidos", freezer: "freezer", pieces: "sistema_fiambreria" };
+const PAGE_REQUIRED_FEATURE: Partial<Record<string, string>> = { accounts: "cuentas", expenses: "gastos", sales_report: "reporte_ventas", route: "venta_ruta", route_trucks: "venta_ruta", delivery_routes: "venta_ruta", frigorifico: "frigorifico", orders: "pedidos", freezer: "freezer", pieces: "sistema_fiambreria", barcodes: "sistema_supermercado", promotions: "sistema_supermercado", purchase_orders: "sistema_supermercado", stock_take: "sistema_supermercado", iibb: "sistema_supermercado", chain_report: "sistema_supermercado", loyalty: "sistema_supermercado", remitos: "sistema_supermercado" };
 
 /** WhatsApp en la caja (migraciones 217 y 241): viene con el plan Full o más; a un plan menor se le prende a pedido
  * (companies.features 'whatsapp'). Igual que whatsapp_company_enabled en la base. */

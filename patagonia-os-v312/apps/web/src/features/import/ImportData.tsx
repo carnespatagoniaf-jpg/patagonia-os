@@ -2,16 +2,19 @@ import { useEffect, useMemo, useState } from "react";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { FIAMBRERIA_PRODUCTS_TEMPLATE } from "../products/fiambreria";
-import { can, isFiambreria } from "../auth/permissions";
+import { can, isFiambreria, isSupermercado } from "../auth/permissions";
+import { listBarcodes } from "../products/barcodes-service";
 import { downloadCsv, toCsv } from "../../lib/csv";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { listProductsForBranch, setProductsVatRate } from "../inventory/inventory-service";
 import { listSuppliers } from "../purchases/suppliers-service";
 import { listCustomers } from "../customers/customers-service";
 import { importCustomers, importProducts, importSuppliers, type ImportCounts } from "./import-service";
+import { chunks, IMPORT_CHUNK } from "./import-chunks";
 import { buildPriceListTable, type ReadPriceItem } from "./price-list-photo";
 import { readPriceListFile } from "./price-list-reader-service";
 import {
+  mapBarcodesToCodes,
   FIELD_LABELS,
   TEMPLATES,
   buildCustomerRows,
@@ -37,6 +40,7 @@ const PREVIEW_LIMIT = 300;
 export function ImportData() {
   const { branchId, activeBranch } = useActiveBranch();
   const { profile } = useAuth();
+  const [barcodeToCode, setBarcodeToCode] = useState<Map<string, string>>(new Map());
   /** Productos propios de cada local (migración 244): lo importado queda solo para el local activo. */
   const perBranchProducts = Boolean(profile?.features?.includes("productos_por_local"));
   const [kind, setKind] = useState<ImportKind>("products");
@@ -50,6 +54,8 @@ export function ImportData() {
   const [result, setResult] = useState<{ counts: ImportCounts; kind: ImportKind } | null>(null);
   /** Si el archivo vino de un programa de balanza (sin encabezados), cuál. */
   const [scaleSource, setScaleSource] = useState<string | null>(null);
+  /** Importaciones grandes (se mandan en tandas): cuántas filas van. */
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   /** Lo que avisó la lectura de la foto de la lista de precios (si los datos vinieron de ahí). */
   const [photoNotes, setPhotoNotes] = useState<string[] | null>(null);
   const [photoProgress, setPhotoProgress] = useState("");
@@ -59,7 +65,14 @@ export function ImportData() {
     try {
       if (target === "products") {
         if (!branchId) return;
-        setExisting(new Set((await listProductsForBranch(branchId, true)).map((p) => p.code.toLowerCase())));
+        const list = await listProductsForBranch(branchId, true);
+        setExisting(new Set(list.map((p) => p.code.toLowerCase())));
+        // Supermercado (255): la lista del proveedor suele venir con el código de barras: se traduce al código interno.
+        if (isSupermercado(profile)) {
+          const codeById = new Map(list.map((p) => [p.id, p.code]));
+          const barcodes = await listBarcodes().catch(() => []);
+          setBarcodeToCode(new Map(barcodes.filter((b) => codeById.has(b.productId)).map((b) => [b.barcode, codeById.get(b.productId) as string])));
+        }
       } else if (target === "suppliers") {
         setExisting(new Set((await listSuppliers(true)).map((s) => s.name.trim().toLowerCase())));
       } else {
@@ -176,12 +189,16 @@ export function ImportData() {
 
   const mapping = useMemo(() => (table ? mapColumns(kind, table[0]) : null), [table, kind]);
 
+  const barcodeMapping = useMemo(
+    () => (table && mapping && kind === "products" ? mapBarcodesToCodes(table, mapping, barcodeToCode, existing) : null),
+    [table, mapping, kind, barcodeToCode, existing]
+  );
   const rows = useMemo((): ImportRow<unknown>[] => {
     if (!table || !mapping || mapping.missingRequired.length > 0) return [];
-    if (kind === "products") return buildProductRows(table, mapping, existing, updateExisting);
+    if (kind === "products") return buildProductRows(barcodeMapping?.table ?? table, mapping, existing, updateExisting);
     if (kind === "suppliers") return buildSupplierRows(table, mapping, existing);
     return buildCustomerRows(table, mapping, existing);
-  }, [table, mapping, kind, existing, updateExisting]);
+  }, [table, mapping, kind, existing, updateExisting, barcodeMapping]);
 
   const summary = summarize(rows);
   const sendable = rows.filter((r) => r.status === "new" || r.status === "update");
@@ -193,22 +210,25 @@ export function ImportData() {
     setError("");
     try {
       const payloads = sendable.map((r) => r.payload);
+      const onProgress = (done: number, total: number) => setProgress(total > IMPORT_CHUNK ? { done, total } : null);
       let counts: ImportCounts;
       if (kind === "products") {
         if (!branchId) throw new Error("Elegí una sucursal primero.");
-        counts = await importProducts(branchId, payloads as never, updateExisting);
+        counts = await importProducts(branchId, payloads as never, updateExisting, onProgress);
         // IVA por producto (columna "IVA", opcional): se pone por código, una llamada por alícuota.
         const byRate = new Map<number, string[]>();
         for (const p of payloads as ProductPayload[]) {
           if (p.vat_rate === null) continue;
           byRate.set(p.vat_rate, [...(byRate.get(p.vat_rate) ?? []), p.code]);
         }
-        for (const [rate, codes] of byRate) await setProductsVatRate({ codes, rate, branchId: perBranchProducts ? branchId : null });
+        for (const [rate, codes] of byRate) {
+          for (const part of chunks(codes, 5000)) await setProductsVatRate({ codes: part, rate, branchId: perBranchProducts ? branchId : null });
+        }
       } else if (kind === "suppliers") {
-        counts = await importSuppliers(payloads as never);
+        counts = await importSuppliers(payloads as never, onProgress);
       } else {
         if (!branchId) throw new Error("Elegí una sucursal primero.");
-        counts = await importCustomers(branchId, payloads as never);
+        counts = await importCustomers(branchId, payloads as never, onProgress);
       }
       setResult({ counts, kind });
       setTable(null);
@@ -219,6 +239,7 @@ export function ImportData() {
       setError(err instanceof Error ? err.message : "No se pudo importar.");
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   }
 
@@ -289,7 +310,8 @@ export function ImportData() {
           <p className="message">
             Listo. {KIND_LABELS[result.kind]}: {result.counts.created} creados
             {result.kind === "products" ? `, ${result.counts.updated} actualizados` : ""}, {result.counts.skipped} ya existían y se saltearon
-            {result.kind === "products" && result.counts.stockAdjusted > 0 ? `; stock inicial cargado en ${result.counts.stockAdjusted}` : ""}.
+            {result.kind === "products" && result.counts.stockAdjusted > 0 ? `; stock inicial cargado en ${result.counts.stockAdjusted}` : ""}
+            {result.counts.barcodes ? `; códigos de barras: ${result.counts.barcodes.added} nuevos${result.counts.barcodes.taken ? `, ${result.counts.barcodes.taken} ya eran de otro producto (no se tocaron)` : ""}${result.counts.barcodes.invalid ? `, ${result.counts.barcodes.invalid} no se pudieron cargar` : ""}` : ""}.
           </p>
         )}
       </section>
@@ -342,6 +364,7 @@ export function ImportData() {
               )}
 
               <div className="import-summary">
+                {barcodeMapping && barcodeMapping.mapped > 0 && <span className="import-chip import-update">{barcodeMapping.mapped} por código de barras</span>}
                 <span className="import-chip import-new">{summary.created} nuevos</span>
                 {kind === "products" && <span className="import-chip import-update">{summary.updated} se actualizan</span>}
                 <span className="import-chip import-skip">{summary.skipped} ya existen</span>
@@ -371,7 +394,7 @@ export function ImportData() {
               {summary.errors > 0 && <p className="muted" style={{ fontSize: 13 }}>Las filas con error no se importan. Corregilas en el archivo y subilo de nuevo cuando quieras.</p>}
 
               <button className="price-tools-apply" disabled={busy || sendable.length === 0} onClick={() => void handleImport()}>
-                {busy ? "Importando…" : sendable.length > 0 ? `Importar ${sendable.length} ${KIND_LABELS[kind].toLowerCase()}` : "No hay filas para importar"}
+                {busy ? (progress ? `Importando ${progress.done.toLocaleString("es-AR")} de ${progress.total.toLocaleString("es-AR")}…` : "Importando…") : sendable.length > 0 ? `Importar ${sendable.length} ${KIND_LABELS[kind].toLowerCase()}` : "No hay filas para importar"}
               </button>
             </>
           )}

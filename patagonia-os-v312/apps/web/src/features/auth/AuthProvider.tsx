@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { isNetworkError, isOfflineCaja, readSnapshot, saveSnapshot } from "../../lib/offline-caja";
 import type { Session, User } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabase } from "../../lib/supabase";
 import { clearStoredPosReceipt } from "../../lib/pos-receipt-storage";
@@ -115,6 +116,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .maybeSingle());
     }
 
+    // Caja sin internet (etapa 5a): sin red, el último perfil guardado en esta PC (solo si la PC lo tiene prendido).
+    if (error && isOfflineCaja() && isNetworkError(error)) {
+      const snap = await readSnapshot<{ profile: UserProfile; province?: string | null }>(`profile:${userId}`);
+      if (snap) {
+        setIsPlatformAdmin(false);
+        setCompanyProvince(snap.value.province ?? undefined);
+        setProfile(snap.value.profile);
+        loadedProfileUserIdRef.current = userId;
+        return;
+      }
+    }
+
     if (error) throw toError(error);
 
     if (!data) {
@@ -154,8 +167,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { data: extra } = await supabase.from("profile_branches").select("branch_id").eq("profile_id", userId);
       extraBranchIds = ((extra ?? []) as Array<{ branch_id: string }>).map((r) => r.branch_id).filter((id) => id !== data.branch_id);
     }
-    setProfile({ ...(data as unknown as UserProfile), plan: company?.plan, features: company?.features ?? [], extra_branch_ids: extraBranchIds });
+    const loaded: UserProfile = { ...(data as unknown as UserProfile), plan: company?.plan, features: company?.features ?? [], extra_branch_ids: extraBranchIds };
+    setProfile(loaded);
     loadedProfileUserIdRef.current = userId;
+    if (isOfflineCaja()) void saveSnapshot(`profile:${userId}`, { profile: loaded, province: company?.province ?? null });
   }
 
   useEffect(() => {

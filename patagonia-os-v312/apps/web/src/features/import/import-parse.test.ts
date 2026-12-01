@@ -205,3 +205,12 @@ describe("IVA por producto en Importar", () => {
     assert.equal(rows[3].status, "error");
   });
 });
+
+it("lista del proveedor con códigos de barras: se cambian por el código interno", async () => {
+  const { mapBarcodesToCodes, mapColumns } = await import("./import-parse");
+  const table = [["Código", "Nombre", "Precio"], ["7790080000016", "Leche", 1600], ["1002", "Yerba", 5200], ["7790000000000", "Nuevo", 900]];
+  const mapping = mapColumns("products", table[0]);
+  const r = mapBarcodesToCodes(table, mapping, new Map([["7790080000016", "1001"]]), new Set(["1001", "1002"]));
+  assert.equal(r.mapped, 1);
+  assert.deepEqual(r.table.map((row) => row[0]), ["Código", "1001", "1002", "7790000000000"]);
+});

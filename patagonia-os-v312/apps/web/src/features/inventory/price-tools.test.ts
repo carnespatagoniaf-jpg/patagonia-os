@@ -156,3 +156,13 @@ describe("costChangesFromPurchase", () => {
     assert.equal(change.newCost, 13000);
   });
 });
+
+it("aumento por proveedor: solo los productos que se le compraron", async () => {
+  const { buildPricePlan } = await import("./price-tools");
+  const products = [
+    { id: "a", priceRetail: 1000, cost: 600, active: true, categoryId: null },
+    { id: "b", priceRetail: 2000, cost: 1200, active: true, categoryId: null }
+  ];
+  const plan = buildPricePlan(products as never, { mode: "percent", percent: 10, targetMargin: 30, rounding: 0, alsoCost: false, categoryId: "", productIds: new Set(["b"]) });
+  assert.deepEqual(plan.map((r) => r.id), ["b"]);
+});
