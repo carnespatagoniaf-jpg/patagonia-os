@@ -58,8 +58,10 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
   const weightBarcode = REPORT_WEIGHT_BARCODE_COMPANIES.has(profile?.company_id ?? "");
   const pesosBarcode = REPORT_PESOS_BARCODE_COMPANIES.has(profile?.company_id ?? "");
   const plu5Barcode = REPORT_PLU5_WEIGHT_COMPANIES.has(profile?.company_id ?? "");
-  // "Traer productos de la balanza": solo empresas que lo pidieron (companies.features, migración 173).
-  const canImport = canManage && !!profile?.features?.includes("traer_balanza") && !!branchId && isSupabaseConfigured;
+  // "Traer productos de la balanza": para todas las empresas desde el 30/11/2026 (antes solo las que tenían
+  // companies.features 'traer_balanza', migración 173). Mucha gente ya tiene todo cargado en la balanza: es la forma
+  // más rápida de arrancar. No escribe nada en la balanza ni toca productos que ya existen (planScaleImport).
+  const canImport = canManage && !!branchId && isSupabaseConfigured;
   const [scales, setScales] = useState<BranchScale[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);

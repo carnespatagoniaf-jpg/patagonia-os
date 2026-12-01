@@ -648,6 +648,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 /* Importar desde Excel */
 .import-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 .import-steps { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 12px; font-size: 14px; }
+.import-photo { margin: 0 0 14px; padding: 12px 14px; border: 1px dashed #c9b29b; border-radius: 12px; background: #fffaf3; font-size: 14px; max-width: 720px; }
 .import-inputs { display: grid; gap: 8px; margin-top: 8px; max-width: 640px; }
 .import-inputs > * { min-width: 0; }
 .import-inputs textarea { width: 100%; border: 1px solid #d6dce5; border-radius: 10px; padding: 10px 12px; font: inherit; box-sizing: border-box; }
