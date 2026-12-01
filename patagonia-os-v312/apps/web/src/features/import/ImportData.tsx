@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { FIAMBRERIA_PRODUCTS_TEMPLATE } from "../products/fiambreria";
-import { can, isFiambreria } from "../auth/permissions";
+import { can, isFiambreria, isSupermercado } from "../auth/permissions";
+import { listBarcodes } from "../products/barcodes-service";
 import { downloadCsv, toCsv } from "../../lib/csv";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { listProductsForBranch, setProductsVatRate } from "../inventory/inventory-service";
@@ -10,6 +11,7 @@ import { listSuppliers } from "../purchases/suppliers-service";
 import { listCustomers } from "../customers/customers-service";
 import { importCustomers, importProducts, importSuppliers, type ImportCounts } from "./import-service";
 import {
+  mapBarcodesToCodes,
   FIELD_LABELS,
   TEMPLATES,
   buildCustomerRows,
@@ -35,6 +37,7 @@ const PREVIEW_LIMIT = 300;
 export function ImportData() {
   const { branchId, activeBranch } = useActiveBranch();
   const { profile } = useAuth();
+  const [barcodeToCode, setBarcodeToCode] = useState<Map<string, string>>(new Map());
   /** Productos propios de cada local (migración 244): lo importado queda solo para el local activo. */
   const perBranchProducts = Boolean(profile?.features?.includes("productos_por_local"));
   const [kind, setKind] = useState<ImportKind>("products");
@@ -54,7 +57,14 @@ export function ImportData() {
     try {
       if (target === "products") {
         if (!branchId) return;
-        setExisting(new Set((await listProductsForBranch(branchId, true)).map((p) => p.code.toLowerCase())));
+        const list = await listProductsForBranch(branchId, true);
+        setExisting(new Set(list.map((p) => p.code.toLowerCase())));
+        // Supermercado (255): la lista del proveedor suele venir con el código de barras: se traduce al código interno.
+        if (isSupermercado(profile)) {
+          const codeById = new Map(list.map((p) => [p.id, p.code]));
+          const barcodes = await listBarcodes().catch(() => []);
+          setBarcodeToCode(new Map(barcodes.filter((b) => codeById.has(b.productId)).map((b) => [b.barcode, codeById.get(b.productId) as string])));
+        }
       } else if (target === "suppliers") {
         setExisting(new Set((await listSuppliers(true)).map((s) => s.name.trim().toLowerCase())));
       } else {
@@ -130,12 +140,16 @@ export function ImportData() {
 
   const mapping = useMemo(() => (table ? mapColumns(kind, table[0]) : null), [table, kind]);
 
+  const barcodeMapping = useMemo(
+    () => (table && mapping && kind === "products" ? mapBarcodesToCodes(table, mapping, barcodeToCode, existing) : null),
+    [table, mapping, kind, barcodeToCode, existing]
+  );
   const rows = useMemo((): ImportRow<unknown>[] => {
     if (!table || !mapping || mapping.missingRequired.length > 0) return [];
-    if (kind === "products") return buildProductRows(table, mapping, existing, updateExisting);
+    if (kind === "products") return buildProductRows(barcodeMapping?.table ?? table, mapping, existing, updateExisting);
     if (kind === "suppliers") return buildSupplierRows(table, mapping, existing);
     return buildCustomerRows(table, mapping, existing);
-  }, [table, mapping, kind, existing, updateExisting]);
+  }, [table, mapping, kind, existing, updateExisting, barcodeMapping]);
 
   const summary = summarize(rows);
   const sendable = rows.filter((r) => r.status === "new" || r.status === "update");
@@ -269,6 +283,7 @@ export function ImportData() {
               )}
 
               <div className="import-summary">
+                {barcodeMapping && barcodeMapping.mapped > 0 && <span className="import-chip import-update">{barcodeMapping.mapped} por código de barras</span>}
                 <span className="import-chip import-new">{summary.created} nuevos</span>
                 {kind === "products" && <span className="import-chip import-update">{summary.updated} se actualizan</span>}
                 <span className="import-chip import-skip">{summary.skipped} ya existen</span>

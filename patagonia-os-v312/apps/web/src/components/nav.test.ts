@@ -178,7 +178,7 @@ describe("Sistema Supermercado (migración 252)", () => {
     assert.equal(companySystem(owner), "supermercado");
     const items = labels(owner);
     for (const x of ["Inicio", "Caja", "Clientes", "Precios", "Stock", "Compras", "Tesorería", "Sucursales", "Reportes"]) assert.ok(items.some((i) => i.label === x), x);
-    assert.deepEqual(items.find((i) => i.label === "Precios")!.tabs.map((t) => t.label), ["Precios", "Códigos de barras"]);
+    assert.deepEqual(items.find((i) => i.label === "Precios")!.tabs.map((t) => t.label), ["Precios", "Promociones", "Códigos de barras"]);
   });
 
   it("sin Frigorífico, venta en ruta, Freezer ni Planta; la cajera no carga códigos", () => {

@@ -9,7 +9,10 @@ import { ScaleButton } from "../scales/ScaleButton";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { useBranchZone } from "../pricing/useBranchZone";
-import { isFiambreria, planAllows } from "../auth/permissions";
+import { isFiambreria, isSupermercado, planAllows } from "../auth/permissions";
+import { argentinaToday, promoForProduct, promoShortLabel, type Promotion } from "../pricing/promo-engine";
+import { listPromotions, productCategoryMap } from "../pricing/promotions-service";
+import { LABELS_PER_PAGE, buildShelfLabelsHtml } from "./shelf-labels";
 import { pricePer100g } from "./fiambreria";
 import { compareByCode, getCompanyName, listProductPrices, type ProductPriceRow } from "./products-service";
 import { buildPosterHtml, defaultDetail } from "./price-poster";
@@ -75,6 +78,15 @@ export function ProductsLookup() {
   const { profile } = useAuth();
   // Sistema Fiambrería (250): el precio por kilo también por 100 g ("200 de jamón").
   const per100 = isFiambreria(profile);
+  // Supermercado (etapa 3): carteles de góndola de toda la lista, con la promoción de cada producto.
+  const supermercado = isSupermercado(profile);
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [categoryOf, setCategoryOf] = useState<Map<string, string | null>>(new Map());
+  useEffect(() => {
+    if (!supermercado) return;
+    void listPromotions().then(setPromotions).catch(() => undefined);
+    void productCategoryMap().then(setCategoryOf).catch(() => undefined);
+  }, [supermercado]);
   const { branchId } = useActiveBranch();
   // Plan Empresa (migración 192): el precio de la zona de este local (consulta, cartel y balanza).
   const zone = useBranchZone(branchId);
@@ -138,6 +150,15 @@ export function ProductsLookup() {
         })
       : "";
 
+  function printShelfLabels() {
+    const today = argentinaToday();
+    const labels = filtered.map((p) => {
+      const promo = promoForProduct(p.id, categoryOf.get(p.id) ?? null, promotions, { date: today.date, isoDay: today.isoDay, branchId: branchId ?? null });
+      return { name: p.name, code: p.code, price: p.priceRetail, detail: defaultDetail(p.unit), promo: promo ? promoShortLabel(promo, formatMoney) : null };
+    });
+    printPosterHtml(buildShelfLabelsHtml(labels, companyName || "Patagonia OS"));
+  }
+
   function handlePrint() {
     if (posterHtml) printPosterHtml(posterHtml);
     else window.print();
@@ -166,6 +187,14 @@ export function ProductsLookup() {
           <h2>Buscar producto</h2>
           <span>{loading ? "Cargando…" : loadError ? "" : `${filtered.length} productos`}</span>
         </div>
+        {supermercado && filtered.length > 0 && (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+            <button type="button" className="secondary" onClick={printShelfLabels}>
+              Imprimir carteles de góndola ({filtered.length}{filtered.length > LABELS_PER_PAGE ? `, ${Math.ceil(filtered.length / LABELS_PER_PAGE)} hojas` : ""})
+            </button>
+            <span className="muted" style={{ fontSize: 13 }}>De la lista de abajo (buscá para elegir un rubro o una marca). Con la promoción de hoy si tiene.</span>
+          </div>
+        )}
         <input
           type="text"
           placeholder="Buscar por nombre o código…"

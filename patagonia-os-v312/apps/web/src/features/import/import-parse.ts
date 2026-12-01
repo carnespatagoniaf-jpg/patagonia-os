@@ -334,6 +334,29 @@ export function parseBarcodesCell(cell: Cell): { valid: string[]; invalid: strin
   return { valid, invalid: parts.filter((p) => !/^\d{6,14}$/.test(p)) };
 }
 
+/**
+ * Lista del proveedor con códigos de barras en la columna "Código" (Supermercado, migración 255): cada código que NO es
+ * un código interno pero sí un código de barras cargado se cambia por el código interno de su producto, así la
+ * importación actualiza ese producto. Devuelve la tabla nueva y cuántos se cambiaron.
+ */
+export function mapBarcodesToCodes(table: Table, mapping: ColumnMapping, barcodeToCode: ReadonlyMap<string, string>, existingCodes: Set<string>): { table: Table; mapped: number } {
+  const col = mapping.columns.code;
+  if (col === undefined || barcodeToCode.size === 0) return { table, mapped: 0 };
+  let mapped = 0;
+  const out = table.map((row, i) => {
+    if (i === 0) return row;
+    const code = parseCode(row[col]);
+    if (!code || existingCodes.has(code.toLowerCase())) return row;
+    const internal = barcodeToCode.get(code);
+    if (!internal) return row;
+    mapped += 1;
+    const copy = [...row];
+    copy[col] = internal;
+    return copy;
+  });
+  return { table: out, mapped };
+}
+
 export function buildProductRows(
   table: Table,
   mapping: ColumnMapping,

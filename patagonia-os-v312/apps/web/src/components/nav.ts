@@ -291,7 +291,7 @@ export const supermercadoNavGroups: Array<{ heading: string | null; items: NavIt
   {
     heading: "Productos",
     items: [
-      { page: "products", label: "Precios", icon: Tag, tabs: [{ page: "products", label: "Precios" }, { page: "barcodes", label: "Códigos de barras" }] },
+      { page: "products", label: "Precios", icon: Tag, tabs: [{ page: "products", label: "Precios" }, { page: "promotions", label: "Promociones" }, { page: "barcodes", label: "Códigos de barras" }] },
       { page: "inventory", label: "Stock", icon: Boxes, tabs: [{ page: "inventory", label: "Stock" }, { page: "recipes", label: "Combos" }] },
       { page: "purchases", label: "Compras", icon: PackagePlus },
       { page: "transfers", label: "Entre sucursales", icon: ArrowLeftRight },

@@ -12,6 +12,8 @@ import { can, isSupermercado, planAllows } from "../auth/permissions";
 import { barcodeMap, type ProductBarcode } from "../products/barcode-scan";
 import { listBarcodes } from "../products/barcodes-service";
 import { readRegisterNo, saveRegisterNo } from "./register-no";
+import { listPromotions } from "../pricing/promotions-service";
+import type { Promotion } from "../pricing/promo-engine";
 import { ReturnPanel } from "./ReturnPanel";
 import { getScaleControl, type ScaleControlState } from "./scale-control-service";
 import { listProductsForBranch } from "../inventory/inventory-service";
@@ -93,6 +95,12 @@ export function Sale() {
     listBarcodes().then(setBarcodeList).catch(() => undefined);
   }, [supermercado, branchId]);
   const barcodes = useMemo(() => (supermercado ? barcodeMap(barcodeList) : null), [supermercado, barcodeList]);
+  // Promociones (migración 255): la caja las aplica sola; la lista queda guardada para usarla sin internet.
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  useEffect(() => {
+    if (!supermercado) return;
+    listPromotions().then(setPromotions).catch(() => undefined);
+  }, [supermercado, branchId]);
   // Varias cajas por sucursal (migración 253): el número de caja de esta PC, guardado en el navegador. Solo Supermercado.
   const [registerNo, setRegisterNoState] = useState<number>(() => (branchId ? readRegisterNo(branchId) : 1));
   useEffect(() => {
@@ -214,7 +222,7 @@ export function Sale() {
       cancelled = true;
     };
   }, [branchId]);
-  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")) });
+  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")) });
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.
@@ -746,7 +754,8 @@ export function Sale() {
     const chargeSpan = Sentry.startInactiveSpan({ name: "Mostrador: cobrar", op: "mostrador.cobro", forceTransaction: true });
     try {
       const itemDiscountsSnapshot: Record<string, number> = {};
-      cart.forEach((l) => { itemDiscountsSnapshot[l.key] = parseAmount(itemDiscounts[l.key] || "0") || 0; });
+      // Descuento a mano + el de la promoción del renglón (migración 255): viajan juntos como descuento del renglón.
+      cart.forEach((l) => { itemDiscountsSnapshot[l.key] = (parseAmount(itemDiscounts[l.key] || "0") || 0) + (ticket.promo.lines[l.key]?.amount ?? 0); });
 
       const receiptLines: ReceiptLine[] = cart.map((l) => ({
         name: l.name, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice, discountAmount: itemDiscountsSnapshot[l.key]
@@ -758,7 +767,7 @@ export function Sale() {
       if (!isSupabaseConfigured) {
         const demoReceipt: ReceiptState = {
           items: receiptLines,
-          saleDiscount: saleDiscountValue,
+          saleDiscount: saleDiscountValue + ticket.promoTicketDiscount,
           saleSurcharge: saleSurchargeValue,
           total,
           soldAt: new Date().toISOString(),
@@ -804,7 +813,8 @@ export function Sale() {
         posShiftId: shift.id,
         items: itemsPayload,
         payments: paymentsPayload,
-        discountAmount: saleDiscountValue,
+        // Descuento del ticket: el de la cajera más el de la promoción por medio de pago (migración 255).
+        discountAmount: saleDiscountValue + ticket.promoTicketDiscount,
         surchargeAmount: saleSurchargeValue,
         // Generada una sola vez acá -- si esta venta termina en la cola
         // offline, el reintento reusa el mismo payload (con la misma
@@ -862,7 +872,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
 
       const newReceipt: ReceiptState = {
         items: receiptLines,
-        saleDiscount: saleDiscountValue,
+        saleDiscount: saleDiscountValue + ticket.promoTicketDiscount,
         saleSurcharge: saleSurchargeValue,
         total: saleTotal,
         soldAt: new Date().toISOString(),

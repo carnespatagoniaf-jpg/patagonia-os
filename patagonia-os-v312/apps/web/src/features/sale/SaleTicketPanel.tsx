@@ -74,6 +74,8 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
     chargeButtonRef,
     grossTotal,
     itemDiscountTotal,
+    promo,
+    promoTicketDiscount,
     saleSurchargeValue,
     saleDiscountValue,
     total,
@@ -287,7 +289,8 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
               onChange={(e) => setItemDiscounts({ ...itemDiscounts, [line.key]: e.target.value })}
             />
             <span className="pos-line-total">
-              {formatMoneyCents(lineGross(line) - (parseAmount(itemDiscounts[line.key] || "0") || 0))}
+              {formatMoneyCents(lineGross(line) - (parseAmount(itemDiscounts[line.key] || "0") || 0) - (promo.lines[line.key]?.amount ?? 0))}
+              {promo.lines[line.key] && <small style={{ display: "block", color: "#176329", fontWeight: 600 }}>{promo.lines[line.key].name} −{formatMoney(promo.lines[line.key].amount)}</small>}
             </span>
             <button className="pos-remove-btn" onClick={() => removeFromCart(line.key)} aria-label="Quitar" title="Quitar">×</button>
           </div>
@@ -342,6 +345,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
           <p className="pos-subtotal-line" style={{ marginTop: showDiscountForm ? 0 : 10 }}>
             Subtotal {formatMoneyCents(grossTotal)}
             {(itemDiscountTotal > 0 || saleDiscountValue > 0) && ` · Descuentos -${formatMoney(itemDiscountTotal + saleDiscountValue)}`}
+            {promo.ticket && ` · ${promo.ticket.name} -${formatMoney(promoTicketDiscount)}`}
             {saleSurchargeValue > 0 && ` · Recargo +${formatMoney(saleSurchargeValue)}`}
           </p>
         )}

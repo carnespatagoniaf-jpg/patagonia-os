@@ -24,7 +24,7 @@ Se trabaja por etapas y **no se pasa a la siguiente sin el OK del dueño**.
 |---|---|---|
 | 1 | Sistema y menú propio; **varios códigos de barras por producto** (unidad, pack, caja del proveedor con sus unidades); cargarlos escaneando o desde Importar; la caja los lee y acepta "12*código". | **Hecha** (migración 252) |
 | 2 | Caja rápida: atajos de teclado, devoluciones parciales con nota de crédito, varias cajas por sucursal con su propio turno, stock visible en el renglón. | **Hecha** (migración 253) |
-| 3 | Precios masivos (aumento por rubro o proveedor, lista del proveedor), carteles de góndola en masa y **promociones**: 2x1, N x M, segunda al X %, precio por cantidad, combos, descuento por medio de pago y por día. | Pendiente |
+| 3 | Precios masivos (aumento por rubro o proveedor, lista del proveedor), carteles de góndola en masa y **promociones**: 2x1, N x M, segunda al X %, precio por cantidad, % de descuento, descuento por medio de pago y por día. | **Hecha** (migración 255) |
 | 4 | Compras: orden de compra, recepción escaneando contra la orden, diferencias, cuentas a pagar, **pedido sugerido** por stock mínimo y venta promedio; inventario por conteo con lector. | Pendiente |
 | 5 | Caja instalable con base local + servidor de sucursal (sin internet para toda la sucursal), sincronización con la nube sin duplicados. | Pendiente |
 | 6 | Fiscal de cadena: **CAEA**, percepciones de IIBB por provincia con padrones, retenciones. | Pendiente (con contador) |
@@ -70,6 +70,27 @@ Se trabaja por etapas y **no se pasa a la siguiente sin el OK del dueño**.
 - **Papel de la devolución**: se imprime siempre (como un retiro), con lo devuelto, el motivo, si lleva nota de crédito y
   firma y aclaración del cliente (`returnReceiptDetail`, comprobante de movimiento de caja).
 
+## Etapa 3 (migración 255)
+
+- **Promociones** (`promotions`; `save_promotion`, `set_promotion_active`; dueño, administrador o encargado; la cajera
+  solo las lee): tipos `nxm` (lleva N paga M, mezclando productos del alcance salen gratis los más baratos), `nth_pct`
+  (la unidad N al X %), `qty_price` (desde Q a $P cada una), `pct` (% en productos, rubros o todo) y `payment_pct` (% del
+  ticket pagando con una cuenta, con tope). Días de la semana, desde/hasta y sucursales. Pantalla Precios →
+  Promociones (`features/pricing/Promotions.tsx`).
+- **Motor** `features/pricing/promo-engine.ts` (probado): a cada renglón le toca la promo que más le descuenta, sin pasar
+  lo que queda después del descuento a mano; la de medio de pago va aparte sobre lo que queda. La Caja (solo
+  Supermercado) carga la lista (guardada para usarla sin internet), muestra la promo en el renglón y la manda como
+  descuento del renglón / del ticket en `create_pos_sale` (que ya los aceptaba). No se guarda qué promo se usó en cada
+  venta (queda en el `audit_log` de la venta los descuentos; un reporte por promoción es para la etapa 7).
+- **Aumento por proveedor**: Stock → Actualizar precios filtra por proveedor (`products_by_supplier`: lo que se le
+  compró en Compras), además del rubro.
+- **Lista del proveedor por código de barras**: Importar → Productos (Supermercado) cambia cada código de barras
+  cargado por el código interno del producto (`mapBarcodesToCodes`), así la lista actualiza esos productos.
+- **Carteles de góndola en masa**: Precios → "Imprimir carteles de góndola" imprime la lista filtrada en hojas A4 de
+  3 × 7 (70 × 42 mm) con nombre, precio, unidad, código y la promo del día (`shelf-labels.ts`).
+- Falta: precio por unidad de medida en el cartel (por litro/kilo, lo pide la ley de góndolas; hace falta cargar el
+  contenido de cada producto) — anotado para confirmar.
+
 ## Para confirmar con el contador o un especialista
 
 1. CAEA en vez de CAE por ticket, y cómo se informa cada quincena.
@@ -78,3 +99,5 @@ Se trabaja por etapas y **no se pasa a la siguiente sin el OK del dueño**.
 4. Notas de crédito de devoluciones sobre ventas hechas con CAEA.
 5. Datos personales del programa de puntos (Ley 25.326): qué se guarda y con qué consentimiento.
 6. Etiquetas de balanza con precio (metrología, INTI): normalmente lo resuelve el fabricante.
+7. Carteles de góndola: si hay que mostrar el precio por unidad de medida (litro/kilo) según la normativa de góndolas vigente.
+8. Promociones bancarias: cómo se registran los reintegros del banco (si el descuento lo absorbe el banco o el comercio).
