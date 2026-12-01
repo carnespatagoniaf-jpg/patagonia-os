@@ -25,6 +25,59 @@ export interface FrigoDt {
   slaughterDate: string | null;
   status: DtStatus;
   notes: string | null;
+  /** Migración 248. null = hacienda propia; si no, faena a terceros (el cliente dueño de la hacienda). */
+  ownerCustomerId: string | null;
+  liveKg: number | null;
+  priceBasis: PriceBasis | null;
+  price: number | null;
+  commissionPct: number;
+  freight: number;
+  otherCosts: number;
+  serviceBasis: ServiceBasis | null;
+  servicePrice: number | null;
+  serviceChargeId: string | null;
+}
+
+/** Cómo se paga la hacienda propia: por kilo vivo, por kilo al gancho o por cabeza. */
+export type PriceBasis = "vivo" | "gancho" | "cabeza";
+/** Cómo se cobra la faena a terceros. */
+export type ServiceBasis = "cabeza" | "kg";
+
+export const PRICE_BASIS_LABELS: Record<PriceBasis, string> = { vivo: "por kilo vivo", gancho: "por kilo al gancho", cabeza: "por cabeza" };
+export const SERVICE_BASIS_LABELS: Record<ServiceBasis, string> = { cabeza: "por cabeza", kg: "por kilo al gancho" };
+
+/** Valores de la 248 para un DT que todavía no los tiene (base sin la migración). */
+export const NO_ECONOMICS: Pick<
+  FrigoDt,
+  "ownerCustomerId" | "liveKg" | "priceBasis" | "price" | "commissionPct" | "freight" | "otherCosts" | "serviceBasis" | "servicePrice" | "serviceChargeId"
+> = {
+  ownerCustomerId: null, liveKg: null, priceBasis: null, price: null, commissionPct: 0, freight: 0, otherCosts: 0,
+  serviceBasis: null, servicePrice: null, serviceChargeId: null
+};
+
+export type ByproductKind = "menudencias" | "cuero" | "grasa" | "cabeza" | "patas" | "otro";
+export const BYPRODUCT_KINDS: { id: ByproductKind; label: string; unit: "kg" | "u" }[] = [
+  { id: "menudencias", label: "Menudencias", unit: "kg" },
+  { id: "cuero", label: "Cuero", unit: "u" },
+  { id: "grasa", label: "Grasa", unit: "kg" },
+  { id: "cabeza", label: "Cabeza", unit: "u" },
+  { id: "patas", label: "Patas", unit: "u" },
+  { id: "otro", label: "Otro", unit: "kg" }
+];
+
+export interface FrigoByproduct {
+  id: string;
+  dtId: string;
+  kind: ByproductKind;
+  description: string | null;
+  quantity: number;
+  unit: "kg" | "u";
+  amount: number;
+  customerId: string | null;
+  customerName: string | null;
+  saleDate: string;
+  notes: string | null;
+  voidedAt: string | null;
 }
 
 export interface FrigoMedia {
@@ -180,4 +233,138 @@ export function findByCode(medias: FrigoMedia[], raw: string, selected: string[]
 
 export function sideLabel(side: 1 | 2): string {
   return `Media ${side} de 2`;
+}
+
+/* ---------------- Costo, rendimiento y ganancia de cada tropa (migración 248) ---------------- */
+
+export interface TropaEconomics {
+  /** Kilos al gancho: la suma de las medias de la faena. */
+  ganchoKg: number;
+  /** Gancho / vivo (0,58 = 58 %). null sin kilos vivos o sin faena. */
+  yieldRatio: number | null;
+  /** Lo que se paga por la hacienda (sin comisión ni gastos). null si falta el precio. */
+  haciendaCost: number | null;
+  commission: number;
+  /** Hacienda + comisión + flete + otros. null si falta el precio. */
+  totalCost: number | null;
+  /** Costo total / kilos al gancho. */
+  costPerKg: number | null;
+  soldKg: number;
+  /** Lo vendido a clientes (remitos no anulados). */
+  soldRevenue: number;
+  /** Kilos mandados a carnicerías propias (van al costo). */
+  ownBranchKg: number;
+  stockKg: number;
+  byproductsIncome: number;
+  /** Faena a terceros: lo que da el servicio (cobrado o no). */
+  serviceIncome: number | null;
+  serviceCharged: boolean;
+  /**
+   * Ganancia hasta hoy. Propia: ventas + subproductos − costo de lo vendido (lo que queda en cámara y lo mandado a
+   * carnicerías propias va al costo: no gana ni pierde). Terceros: servicio + subproductos. null si falta el precio.
+   */
+  result: number | null;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export function serviceAmount(dt: Pick<FrigoDt, "serviceBasis" | "servicePrice" | "heads">, ganchoKg: number): number | null {
+  if (dt.serviceBasis === null || dt.servicePrice === null) return null;
+  return Math.round((dt.serviceBasis === "kg" ? ganchoKg : dt.heads) * dt.servicePrice);
+}
+
+export function haciendaCost(dt: Pick<FrigoDt, "priceBasis" | "price" | "liveKg" | "heads">, ganchoKg: number): number | null {
+  if (dt.priceBasis === null || dt.price === null) return null;
+  if (dt.priceBasis === "vivo") return dt.liveKg === null ? null : round2(dt.liveKg * dt.price);
+  if (dt.priceBasis === "gancho") return ganchoKg > 0 ? round2(ganchoKg * dt.price) : null;
+  return round2(dt.heads * dt.price);
+}
+
+export function tropaEconomics(dt: FrigoDt, medias: FrigoMedia[], salidas: FrigoSalida[], byproducts: FrigoByproduct[]): TropaEconomics {
+  const own = medias.filter((m) => m.dtId === dt.id);
+  const salidaById = new Map(salidas.map((s) => [s.id, s]));
+  const ganchoKg = sumKg(own);
+  let soldKg = 0;
+  let soldRevenue = 0;
+  let ownBranchKg = 0;
+  let stockKg = 0;
+  for (const m of own) {
+    const s = m.salidaId ? salidaById.get(m.salidaId) : undefined;
+    if (!s || s.voidedAt) stockKg += m.kg;
+    else if (s.kind === "sucursal") ownBranchKg += m.kg;
+    else {
+      soldKg += m.kg;
+      soldRevenue += round2(m.kg * (s.pricePerKg ?? 0));
+    }
+  }
+  const byproductsIncome = byproducts.filter((b) => b.dtId === dt.id && !b.voidedAt).reduce((t, b) => t + b.amount, 0);
+  const base = {
+    ganchoKg,
+    yieldRatio: dt.liveKg && ganchoKg > 0 ? ganchoKg / dt.liveKg : null,
+    soldKg: Math.round(soldKg * 10) / 10,
+    soldRevenue: Math.round(soldRevenue),
+    ownBranchKg: Math.round(ownBranchKg * 10) / 10,
+    stockKg: Math.round(stockKg * 10) / 10,
+    byproductsIncome
+  };
+
+  if (dt.ownerCustomerId) {
+    const service = serviceAmount(dt, ganchoKg);
+    return {
+      ...base, haciendaCost: null, commission: 0, totalCost: null, costPerKg: null,
+      serviceIncome: service, serviceCharged: dt.serviceChargeId !== null,
+      result: (service ?? 0) + byproductsIncome
+    };
+  }
+
+  const hacienda = haciendaCost(dt, ganchoKg);
+  const commission = hacienda === null ? 0 : round2((hacienda * dt.commissionPct) / 100);
+  const totalCost = hacienda === null ? null : round2(hacienda + commission + dt.freight + dt.otherCosts);
+  const costPerKg = totalCost !== null && ganchoKg > 0 ? totalCost / ganchoKg : null;
+  return {
+    ...base, haciendaCost: hacienda, commission, totalCost, costPerKg, serviceIncome: null, serviceCharged: false,
+    result: costPerKg === null ? null : Math.round(base.soldRevenue + byproductsIncome - soldKg * costPerKg)
+  };
+}
+
+export function formatPct(ratio: number): string {
+  return `${(ratio * 100).toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
+}
+
+/* ---------------- REC desde una salida ---------------- */
+
+/** Guardado en sessionStorage para que Facturas abra el REC ya cargado (RecPanel lo lee y lo borra). */
+export const REC_PREFILL_KEY = "patagonia-rec-prefill";
+
+export interface RecPrefill {
+  customerId: string;
+  receptorName: string;
+  notes: string;
+  items: { productName: string; tropa: string; kilos: string; unidades: string }[];
+}
+
+/** El REC de una salida a un cliente: un renglón por tropa con los kilos y la cantidad de medias. */
+export function recPrefillFromSalida(salida: FrigoSalida, medias: FrigoMedia[]): RecPrefill | null {
+  if (salida.kind !== "cliente" || !salida.customerId || salida.voidedAt) return null;
+  const byTropa = new Map<number, { kg: number; count: number }>();
+  for (const m of medias.filter((x) => x.salidaId === salida.id)) {
+    const row = byTropa.get(m.tropa) ?? { kg: 0, count: 0 };
+    row.kg += m.kg;
+    row.count += 1;
+    byTropa.set(m.tropa, row);
+  }
+  if (byTropa.size === 0) return null;
+  return {
+    customerId: salida.customerId,
+    receptorName: salida.customerName ?? "",
+    notes: `Frigorífico · remito ${remitoNumber(salida.number)}`,
+    items: [...byTropa.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([tropa, r]) => ({
+        productName: "Media res",
+        tropa: String(tropa),
+        kilos: String(Math.round(r.kg * 10) / 10).replace(".", ","),
+        unidades: String(r.count)
+      }))
+  };
 }

@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { LogOut, Menu, PlayCircle } from "lucide-react";
-import { navGroups, repartoNavGroups, visibleItem, type VisibleItem } from "./nav";
+import { frigoNavGroups, navGroups, repartoNavGroups, visibleItem, type VisibleItem } from "./nav";
 import { TUTORIALS_PLAYLIST, tutorialsFor, youtubeUrl } from "./tutorials";
 import { useAuth } from "../features/auth/AuthProvider";
-import { PLAN_LABELS, canAccessPage, isReparto, planAllows, profilePlan, type Page } from "../features/auth/permissions";
+import { PLAN_LABELS, canAccessPage, companySystem, isReparto, planAllows, profilePlan, type Page } from "../features/auth/permissions";
 
 /**
  * Facturas (ARCA) visible para todos (decisión del dueño, 14/10): se cargan los datos fiscales y se ven los pasos de
@@ -213,8 +213,9 @@ export function Layout({ page, onPageChange, children }: Props) {
   // Solo desde la PC del dueño o de un administrador: no hace falta que cada caja y cada pestaña le pregunten a ARCA.
   useInvoiceRetry(Boolean(profile?.company_id) && (profile?.role === "owner" || profile?.role === "admin"));
   const allowed = (target: Page) => canAccessPage(profile, target) && (target !== "invoicing" || SHOW_INVOICING);
-  // Sistema de Reparto (246): otro menú, corto. El resto de las empresas, el de siempre.
-  const visibleGroups = (isReparto(profile) ? repartoNavGroups : navGroups)
+  // Sistema de Reparto (246) y Frigorífico (247): cada uno su menú, corto. El resto de las empresas, el de siempre.
+  const system = companySystem(profile);
+  const visibleGroups = (system === "frigorifico" ? frigoNavGroups : system === "reparto" ? repartoNavGroups : navGroups)
     .map((group) => ({ ...group, items: group.items.map((item) => visibleItem(item, allowed)).filter((item): item is VisibleItem => item !== null) }))
     .filter((group) => group.items.length > 0);
   const currentItem = visibleGroups.flatMap((g) => g.items).find((i) => i.pages.includes(page));

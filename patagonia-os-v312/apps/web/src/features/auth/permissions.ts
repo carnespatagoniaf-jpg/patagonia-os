@@ -229,7 +229,7 @@ const NOT_BUTCHER_HIDDEN: Permission[] = ["carcass.manage", "scales.manage", "fr
  * 'reparto' trae incluidas las pantallas a pedido que un reparto necesita (venta en ruta, reporte de ventas, gastos).
  */
 export function isReparto(profile: UserProfile | null): boolean {
-  return Boolean(profile?.features?.includes("reparto"));
+  return companySystem(profile) === "reparto";
 }
 export const REPARTO_PAGES: readonly string[] = [
   "dashboard", "route", "route_trucks", "delivery_routes", "customers", "inventory", "products", "purchases",
@@ -238,9 +238,35 @@ export const REPARTO_PAGES: readonly string[] = [
 const REPARTO_FEATURES = ["venta_ruta", "reporte_ventas", "gastos"];
 const REPARTO_HIDDEN: Permission[] = ["pos.sell", "carcass.manage", "scales.manage", "recipes.manage", "frigo.manage", "planta.manage", "freezer.manage", "transfers.manage"];
 
-/** La empresa tiene la pantalla a pedido (o la trae su sistema de Reparto). */
+/**
+ * Sistema Frigorífico (migración 247, pedido del dueño 29/11/2026): companies.features 'sistema_frigorifico'. Tercer
+ * producto, con su propio menú (frigoNavGroups en nav.ts): faena, cámaras, salidas y REC, clientes con cuenta corriente,
+ * compras, caja, empleados y reportes. Sin Mostrador, Despiece ni balanzas. Trae incluida la pantalla Frigorífico
+ * ('frigorifico'), el reporte de ventas y los gastos. Un frigorífico que además tiene carnicerías propias con mostrador
+ * sigue siendo Comercial con la pantalla Frigorífico prendida (como hasta hoy).
+ */
+export function isFrigoSystem(profile: UserProfile | null): boolean {
+  return companySystem(profile) === "frigorifico";
+}
+export const FRIGO_PAGES: readonly string[] = [
+  "frigorifico", "planta", "customers", "sales_report", "inventory", "products", "purchases",
+  "treasury", "expenses", "creditors", "invoicing", "reports", "employees", "users"
+];
+const FRIGO_FEATURES = ["frigorifico", "reporte_ventas", "gastos"];
+const FRIGO_HIDDEN: Permission[] = ["pos.sell", "route.sell", "carcass.manage", "scales.manage", "recipes.manage", "freezer.manage", "transfers.manage"];
+
+/** Qué producto usa la empresa. Si por error tuviera las dos marcas, gana Frigorífico (el panel deja una sola). */
+export type CompanySystem = "comercial" | "reparto" | "frigorifico";
+export function companySystem(profile: UserProfile | null): CompanySystem {
+  if (profile?.features?.includes("sistema_frigorifico")) return "frigorifico";
+  if (profile?.features?.includes("reparto")) return "reparto";
+  return "comercial";
+}
+
+/** La empresa tiene la pantalla a pedido (o la trae su sistema de Reparto o Frigorífico). */
 export function hasCompanyFeature(profile: UserProfile | null, feature: string): boolean {
   if (profile?.features?.includes(feature)) return true;
+  if (isFrigoSystem(profile)) return FRIGO_FEATURES.includes(feature);
   return isReparto(profile) && REPARTO_FEATURES.includes(feature);
 }
 
@@ -265,6 +291,8 @@ export function can(profile: UserProfile | null, permission: Permission) {
   if (isNotButcher(profile) && NOT_BUTCHER_HIDDEN.includes(permission)) return false;
   // Sistema de Reparto (246): sin Mostrador, Despiece, balanzas, recetas, freezer ni planta.
   if (isReparto(profile) && REPARTO_HIDDEN.includes(permission)) return false;
+  // Sistema Frigorífico (247): sin Mostrador, venta en ruta, Despiece, balanzas, recetas, freezer ni entre locales.
+  if (isFrigoSystem(profile) && FRIGO_HIDDEN.includes(permission)) return false;
   // denied_permissions solo puede sacar permisos que el rol ya daba, nunca agregar.
   return !profile.denied_permissions?.includes(permission);
 }
@@ -346,6 +374,7 @@ export function canAccessPage(profile: UserProfile | null, page: Page) {
   // así que "no:reports.view" se llevaría las dos). companies.features "no:page:<página>". Solo web.
   if (profile?.features?.includes(`no:page:${page}`)) return false;
   if (isReparto(profile) && !REPARTO_PAGES.includes(page)) return false;
+  if (isFrigoSystem(profile) && !FRIGO_PAGES.includes(page)) return false;
   const feature = PAGE_REQUIRED_FEATURE[page];
   if (feature && !hasCompanyFeature(profile, feature)) return false;
   if (page === "whatsapp" && !whatsappEnabled(profile)) return false;
@@ -356,6 +385,8 @@ export function canAccessPage(profile: UserProfile | null, page: Page) {
 
 /** Primera página del menú a la que el perfil tiene acceso — para no aterrizar a un rol como "cashier" en Inicio, que ya no ve. */
 export function firstAccessiblePage(profile: UserProfile | null): Page {
+  // Sistema Frigorífico (247): no tiene Inicio, entra directo a la pantalla Frigorífico (su Resumen hace de inicio).
+  if (isFrigoSystem(profile) && canAccessPage(profile, "frigorifico")) return "frigorifico";
   const order = Object.keys(PAGE_PERMISSIONS) as Page[];
   return order.find((page) => canAccessPage(profile, page)) ?? "dashboard";
 }

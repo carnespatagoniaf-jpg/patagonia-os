@@ -6,7 +6,8 @@ import {
   setCompanyActive, setCompanyFeature, setCompanyLocation, setCompanyPaidUntil, setCompanyPlan, setCompanyTrial, listSalesPipeline,
   listScaleSupportReports, resetUserPassword, saveLead, type CompanyPayment, type CompanyPlanInfo, type CompanySummary, type CreateClientResult
 } from "./admin-service";
-import { PLAN_LABELS, PLAN_LIMITS, type Plan } from "../auth/permissions";
+import { PLAN_LABELS, PLAN_LIMITS, type CompanySystem, type Plan } from "../auth/permissions";
+import { SYSTEM_DESCRIPTIONS, SYSTEM_LABELS, systemFeatureSteps, systemOfFeatures } from "./company-system";
 import { billingLabel, billingReminderMessage, billingStatus, formatDayMonth, revenueSummary, matchesBillingFilter, matchesCompanySearch, STATUS_ORDER, type BillingStatus } from "./company-billing";
 import type { CompanyUsage } from "./sales-pipeline";
 import { HEALTH_LABEL, HEALTH_RANK, clientHealth, healthMessage, upsellCandidates, type Health, type HealthLevel } from "./client-health";
@@ -92,8 +93,8 @@ interface Draft {
   province: string;
   city: string;
   plan: Plan;
-  /** Sistema de Reparto (migración 246): otro producto, con su propio menú. */
-  system: "comercial" | "reparto";
+  /** Sistema de Reparto (246) o Frigorífico (247): otro producto, con su propio menú. */
+  system: CompanySystem;
 }
 
 function emptyDraft(): Draft {
@@ -281,17 +282,26 @@ export function AdminCreateClient() {
     }
   }
 
-  async function changeSystem(company: CompanySummary, reparto: boolean) {
+  async function changeSystem(company: CompanySummary, target: CompanySystem) {
     const ok = await ask({
-      title: reparto ? `¿Pasar a ${company.name} al sistema de Reparto?` : `¿Volver ${company.name} al sistema Comercial?`,
-      message: reparto
-        ? "Va a ver solo el menú de Reparto: Hoja de ruta, Camiones y Recorridos, Clientes, Productos y stock, Compras, Caja, Reportes y Usuarios. Mostrador, Despiece y Sucursales desaparecen. No se borra nada."
-        : "Vuelve a ver el menú de la carnicería. No se borra nada.",
-      confirmLabel: reparto ? "Pasar a Reparto" : "Volver a Comercial"
+      title: target === "comercial" ? `¿Volver ${company.name} al sistema Comercial?` : `¿Pasar a ${company.name} al sistema ${SYSTEM_LABELS[target]}?`,
+      message: SYSTEM_DESCRIPTIONS[target],
+      confirmLabel: target === "comercial" ? "Volver a Comercial" : `Pasar a ${SYSTEM_LABELS[target]}`
     });
     if (!ok) return;
-    await toggleFeature(company, "reparto", reparto);
-    if (reparto && plans[company.id]?.plan === "basico") setMessage("Ojo: Reparto necesita el plan Estándar o más para la venta en ruta. Cambiale el plan.");
+    setFeatureBusyId(company.id);
+    setMessage("");
+    try {
+      for (const step of systemFeatureSteps(features[company.id] ?? [], target)) {
+        const next = await setCompanyFeature(company.id, step.feature, step.enabled);
+        setFeatures((prev) => ({ ...prev, [company.id]: next }));
+      }
+      if (target === "reparto" && plans[company.id]?.plan === "basico") setMessage("Ojo: Reparto necesita el plan Estándar o más para la venta en ruta. Cambiale el plan.");
+    } catch (error) {
+      setMessage((error as { message?: string } | null)?.message ?? "No se pudo cambiar el sistema.");
+    } finally {
+      setFeatureBusyId(null);
+    }
   }
 
   useEffect(() => {
@@ -515,11 +525,11 @@ export function AdminCreateClient() {
           setMessage("El cliente se creó, pero no se pudo guardar la ubicación. Cargala desde la lista.");
         }
       }
-      if (draft.system === "reparto") {
+      if (draft.system !== "comercial") {
         try {
-          await setCompanyFeature(created.companyId, "reparto", true);
+          for (const step of systemFeatureSteps([], draft.system)) await setCompanyFeature(created.companyId, step.feature, step.enabled);
         } catch {
-          setMessage("El cliente se creó, pero no se pudo marcar como Reparto. Elegilo desde su tarjeta (Sistema).");
+          setMessage(`El cliente se creó, pero no se pudo marcar como ${SYSTEM_LABELS[draft.system]}. Elegilo desde su tarjeta (Sistema).`);
         }
       }
       if (leadForForm) {
@@ -855,11 +865,12 @@ export function AdminCreateClient() {
               <h3 className="pa-section-title">Plan y pantallas</h3>
               {features[company.id] && (
                 <div className="pa-row" style={{ alignItems: "flex-end" }}>
-                  <Field label="Sistema" hint="Reparto tiene su propio menú corto, sin Mostrador, Despiece ni Sucursales">
+                  <Field label="Sistema" hint="Reparto y Frigorífico tienen su propio menú corto, sin Mostrador ni Despiece">
                     {(id) => (
-                      <Select id={id} value={features[company.id].includes("reparto") ? "reparto" : "comercial"} disabled={featureBusyId === company.id} onChange={(e) => void changeSystem(company, e.target.value === "reparto")}>
+                      <Select id={id} value={systemOfFeatures(features[company.id])} disabled={featureBusyId === company.id} onChange={(e) => void changeSystem(company, e.target.value as CompanySystem)}>
                         <option value="comercial">Comercial</option>
                         <option value="reparto">Reparto</option>
+                        <option value="frigorifico">Frigorífico</option>
                       </Select>
                     )}
                   </Field>
@@ -1162,11 +1173,12 @@ export function AdminCreateClient() {
               <Field label="Nombre del dueño">{(id) => <Input id={id} value={draft.ownerFullName} onChange={(e) => setDraft({ ...draft, ownerFullName: e.target.value })} required />}</Field>
               <Field label="Email del dueño">{(id) => <Input id={id} type="email" value={draft.ownerEmail} onChange={(e) => setDraft({ ...draft, ownerEmail: e.target.value })} required />}</Field>
               <Field label="Teléfono" hint="Uso interno, para escribirle por WhatsApp">{(id) => <Input id={id} inputMode="tel" value={draft.contactPhone} onChange={(e) => setDraft({ ...draft, contactPhone: e.target.value })} />}</Field>
-              <Field label="Sistema" hint="Reparto: achureros, polleros, medias reses, cerdo (menú propio, sin Mostrador)">
+              <Field label="Sistema" hint="Reparto: achureros, polleros, cerdo. Frigorífico: faena, cámaras y medias reses (menú propio, sin Mostrador)">
                 {(id) => (
                   <Select id={id} value={draft.system} onChange={(e) => setDraft({ ...draft, system: e.target.value as Draft["system"] })}>
                     <option value="comercial">Comercial (carnicería, comercio)</option>
                     <option value="reparto">Reparto</option>
+                    <option value="frigorifico">Frigorífico</option>
                   </Select>
                 )}
               </Field>

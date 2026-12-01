@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { parseAmount } from "../../lib/money";
 import { quantityNumber } from "../sale/quantity";
 import { localDateIso } from "../shifts/format";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { CamaraCards, errorText, type FrigoData } from "./FrigoShared";
 import {
   CATEGORIES,
+  SERVICE_BASIS_LABELS,
+  type ServiceBasis,
   byOldest,
   daysBetween,
   formatDay,
@@ -18,31 +21,48 @@ import {
   type FrigoDt,
   type FrigoMedia
 } from "./frigo-logic";
-import { createDt, deleteDt, moveMedias, saveCamara } from "./frigo-service";
+import { createDt, deleteDt, listActiveCustomers, moveMedias, saveCamara, setDtOwner } from "./frigo-service";
 
 // Pestañas chicas del Frigorífico: DT de carga, Cámaras, Trazabilidad y las etiquetas.
 
 /* ---------------- DT de carga ---------------- */
 
-const EMPTY_DT = { dtNumber: "", dtDate: "", producer: "", renspa: "", origin: "", category: CATEGORIES[0], heads: "", notes: "" };
+// ownerCustomerId (migración 248): vacío = hacienda propia; un cliente = faena a terceros, con el precio del servicio.
+const EMPTY_DT = { dtNumber: "", dtDate: "", producer: "", renspa: "", origin: "", category: CATEGORIES[0], heads: "", notes: "", ownerCustomerId: "", serviceBasis: "cabeza" as ServiceBasis, servicePrice: "" };
 
 export function FrigoDts({ dts, onChanged, onFaenar }: { dts: FrigoDt[]; onChanged: () => Promise<void>; onFaenar: (dtId: string) => void }) {
   const { branchId } = useActiveBranch();
   const [form, setForm] = useState({ ...EMPTY_DT, dtDate: localDateIso() });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [customers, setCustomers] = useState<{ id: string; name: string }[]>([]);
+
+  useEffect(() => {
+    listActiveCustomers().then(setCustomers).catch(() => undefined);
+  }, []);
+  const customerName = new Map(customers.map((c) => [c.id, c.name]));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     const heads = Math.round(quantityNumber(form.heads));
     if (!branchId) return setMessage("Elegí una sucursal.");
     if (!(heads > 0)) return setMessage("Poné cuántas cabezas trae el DT.");
+    const servicePrice = parseAmount(form.servicePrice);
+    if (form.ownerCustomerId && !(servicePrice > 0)) return setMessage("Poné el precio del servicio de faena.");
     setBusy(true);
     try {
-      await createDt({ ...form, branchId, heads });
+      const dtId = await createDt({ ...form, branchId, heads });
+      let note = "";
+      if (form.ownerCustomerId) {
+        try {
+          await setDtOwner({ dtId, ownerCustomerId: form.ownerCustomerId, serviceBasis: form.serviceBasis, servicePrice });
+        } catch (err) {
+          note = ` Ojo: no se pudo marcar como faena a terceros (${errorText(err, "error")}); hacelo desde Tropas y ganancia.`;
+        }
+      }
       await onChanged();
       setForm({ ...EMPTY_DT, dtDate: form.dtDate });
-      setMessage(`DT guardado: ${heads} animales para faenar.`);
+      setMessage(`DT guardado: ${heads} animales para faenar.${note}`);
     } catch (err) {
       setMessage(errorText(err, "No se pudo guardar el DT."));
     } finally {
@@ -82,6 +102,24 @@ export function FrigoDts({ dts, onChanged, onFaenar }: { dts: FrigoDt[]; onChang
           </label>
           <label className="field" style={{ width: 110 }}>Cabezas<input inputMode="numeric" value={form.heads} onChange={set("heads")} required /></label>
           <label className="field" style={{ width: 220 }}>Notas<input value={form.notes} onChange={set("notes")} /></label>
+          <label className="field" style={{ width: 240 }}>
+            Hacienda
+            <select value={form.ownerCustomerId} onChange={set("ownerCustomerId")}>
+              <option value="">Propia (la compramos)</option>
+              {customers.map((c) => <option key={c.id} value={c.id}>De {c.name} (faena a terceros)</option>)}
+            </select>
+          </label>
+          {form.ownerCustomerId && (
+            <>
+              <label className="field" style={{ width: 170 }}>
+                Servicio de faena
+                <select value={form.serviceBasis} onChange={set("serviceBasis")}>
+                  {(Object.keys(SERVICE_BASIS_LABELS) as ServiceBasis[]).map((b) => <option key={b} value={b}>{SERVICE_BASIS_LABELS[b]}</option>)}
+                </select>
+              </label>
+              <label className="field" style={{ width: 130 }}>Precio del servicio<input inputMode="decimal" value={form.servicePrice} onChange={set("servicePrice")} placeholder="$" /></label>
+            </>
+          )}
           <button type="submit" disabled={busy}>Guardar DT</button>
         </div>
         {message && <div className="message" style={{ marginTop: 10 }}>{message}</div>}
@@ -102,6 +140,7 @@ export function FrigoDts({ dts, onChanged, onFaenar }: { dts: FrigoDt[]; onChang
                     <td>{formatDay(d.dtDate)}</td>
                     <td>
                       {d.producer}
+                      {d.ownerCustomerId && <span className="muted" style={{ display: "block", fontSize: 12 }}>De {customerName.get(d.ownerCustomerId) ?? "un cliente"} (faena a terceros)</span>}
                       {(d.renspa || d.origin) && <span className="muted" style={{ display: "block", fontSize: 12 }}>{[d.renspa && `RENSPA ${d.renspa}`, d.origin].filter(Boolean).join(" · ")}</span>}
                     </td>
                     <td>{d.category}</td>

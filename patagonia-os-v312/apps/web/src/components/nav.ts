@@ -116,7 +116,53 @@ export const repartoNavGroups: Array<{ heading: string | null; items: NavItem[] 
   { heading: "Equipo", items: [{ page: "users", label: "Usuarios", icon: KeyRound }] }
 ];
 
-export type VisibleItem = { page: Page; label: string; icon: typeof BarChart3; pages: Page[]; tabs: Array<{ page: Page; label: string }> };
+/**
+ * Menú del Sistema Frigorífico (migración 247, companies.features 'sistema_frigorifico'): tercer producto, pedido por el
+ * dueño el 29/11/2026. Sin Inicio (entra a Frigorífico, cuyo Resumen hace de inicio), sin Mostrador, Despiece ni balanzas.
+ * El REC (Remito Electrónico Cárnico) está dentro de Facturas.
+ */
+export const frigoNavGroups: Array<{ heading: string | null; items: NavItem[] }> = [
+  {
+    heading: "Planta",
+    items: [
+      { page: "frigorifico", label: "Frigorífico", icon: Snowflake },
+      // Plan Planta (migración 194): envasar con etiqueta y despachar paquetes escaneando.
+      { page: "planta", label: "Envasado", icon: Package }
+    ]
+  },
+  {
+    heading: "Ventas",
+    items: [
+      { page: "customers", label: "Clientes", icon: Handshake },
+      { page: "sales_report", label: "Reporte de ventas", icon: ClipboardList },
+      { page: "invoicing", label: "Facturas y REC", icon: FileText }
+    ]
+  },
+  {
+    heading: "Mercadería",
+    items: [
+      { page: "inventory", label: "Productos y stock", icon: Boxes, tabs: [{ page: "inventory", label: "Stock" }, { page: "products", label: "Precios" }] },
+      { page: "purchases", label: "Compras", icon: PackagePlus }
+    ]
+  },
+  {
+    heading: "Plata",
+    items: [
+      { page: "treasury", label: "Caja", icon: Wallet, tabs: [{ page: "treasury", label: "Caja" }, { page: "expenses", label: "Gastos" }] },
+      { page: "creditors", label: "Deudas", icon: HandCoins },
+      { page: "reports", label: "Reportes", icon: BarChart3 }
+    ]
+  },
+  {
+    heading: "Equipo",
+    items: [
+      { page: "employees", label: "Empleados", icon: Users },
+      { page: "users", label: "Usuarios", icon: KeyRound }
+    ]
+  }
+];
+
+export type VisibleItem ={ page: Page; label: string; icon: typeof BarChart3; pages: Page[]; tabs: Array<{ page: Page; label: string }> };
 
 /** El botón tal como lo ve esta persona: solo las pestañas que puede abrir; null si no puede abrir ninguna. */
 export function visibleItem(item: NavItem, allowed: (page: Page) => boolean): VisibleItem | null {

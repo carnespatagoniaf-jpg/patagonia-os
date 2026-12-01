@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  NO_ECONOMICS,
   findByCode,
   labelCode,
   nextGarron,
@@ -20,7 +21,7 @@ function media(p: Partial<FrigoMedia> & Pick<FrigoMedia, "id" | "garron">): Frig
 
 const dt: FrigoDt = {
   id: "d1", branchId: "b1", dtNumber: "DT-e 4471203", dtDate: "2026-10-25", producer: "Estancia La Demo", renspa: null,
-  origin: null, category: "Novillo", heads: 10, tropa: 101, slaughterDate: "2026-10-26", status: "faenado", notes: null
+  origin: null, category: "Novillo", heads: 10, tropa: 101, slaughterDate: "2026-10-26", status: "faenado", notes: null, ...NO_ECONOMICS
 };
 
 test("10 animales son 20 medias, 2 por animal", () => {
