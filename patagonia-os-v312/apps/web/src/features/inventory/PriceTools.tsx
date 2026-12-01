@@ -1,6 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Product } from "@patagonia/domain";
 import { useAuth } from "../auth/AuthProvider";
+import { isSupermercado } from "../auth/permissions";
+import { argentinaToday } from "../pricing/promo-engine";
+import { ScheduledPriceBatches } from "./ScheduledPriceBatches";
+import { defaultBatchName, fmtDay, scheduleDateError } from "./scheduled-prices";
+import { applyMyDuePriceBatches, schedulePriceBatch } from "./scheduled-prices-service";
 import { formatMoney } from "../shifts/format";
 import { productsBySupplier } from "../pricing/promotions-service";
 import { useSuppliers } from "../purchases/useSuppliers";
@@ -50,6 +55,26 @@ export function PriceTools({ products, categories, onApplied, initialOpen = fals
   }
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  // Precios programados (migración 262, Supermercado): "Ahora" o "El día…".
+  const scheduling = isSupermercado(profile);
+  const today = argentinaToday().date;
+  const [when, setWhen] = useState<"ahora" | "programar">("ahora");
+  const [applyOn, setApplyOn] = useState("");
+  const [batchName, setBatchName] = useState("");
+  const [batchesKey, setBatchesKey] = useState(0);
+  const currentPrices = useMemo(() => new Map(products.map((p) => [p.id, p.priceRetail])), [products]);
+  // Lo que ya tocaba aplicar y la tarea programada todavía no aplicó: se aplica al abrir la pantalla.
+  useEffect(() => {
+    if (!scheduling) return;
+    void applyMyDuePriceBatches().then(async (n) => {
+      if (n > 0) {
+        setMessage(`Se aplicaron ${n} precios programados para hoy.`);
+        setBatchesKey((k) => k + 1);
+        await onApplied();
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- una vez al abrir
+  }, [scheduling]);
 
   const options = useMemo(
     () => ({
@@ -79,6 +104,29 @@ export function PriceTools({ products, categories, onApplied, initialOpen = fals
     const what = mode === "percent"
       ? `${Number(percentText.replace(",", ".")) > 0 ? "subir" : "bajar"} ${Math.abs(Number(percentText.replace(",", ".")))}%${alsoCost ? " (precio y costo)" : ""}`
       : `llevar al margen mínimo de ${marginText}%`;
+    if (scheduling && when === "programar") {
+      const dateProblem = scheduleDateError(applyOn, today);
+      if (dateProblem) {
+        setMessage(dateProblem);
+        return;
+      }
+      if (!window.confirm(`Vas a programar: ${what} el precio de ${plan.length} productos de ${scope} el ${fmtDay(applyOn)} a las 00:00. Hasta ese día los precios no cambian; lo podés cancelar. ¿Programar?`)) return;
+      setBusy(true);
+      setMessage("");
+      try {
+        await schedulePriceBatch(batchName.trim() || defaultBatchName(scope === "todos los productos activos" ? "" : scope.replace(/^la categoría /, ""), what.charAt(0).toUpperCase() + what.slice(1), applyOn), applyOn,
+          plan.map((r) => ({ id: r.id, priceRetail: r.newPrice, cost: alsoCost && mode === "percent" ? r.newCost : null })));
+        setMessage(`Listo: ${plan.length} precios programados para el ${fmtDay(applyOn)}.${applyOn === today ? " Como es hoy, se aplican en unos minutos." : ""}`);
+        setPercentText("");
+        setBatchName("");
+        setBatchesKey((k) => k + 1);
+      } catch (err) {
+        setMessage(err instanceof Error ? err.message : "No se pudo programar.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     if (!window.confirm(`Vas a ${what} el precio de ${plan.length} productos de ${scope}. Los cambios quedan registrados en Auditoría. ¿Aplicar?`)) return;
 
     setBusy(true);
@@ -101,6 +149,12 @@ export function PriceTools({ products, categories, onApplied, initialOpen = fals
         {open ? "Ocultar actualización de precios" : "Actualizar precios (inflación)"}
         {!open && lowMargin.length > 0 && <span className="price-tools-badge">{lowMargin.length} con margen bajo</span>}
       </button>
+
+      {open && scheduling && (
+        <div style={{ marginTop: 10 }}>
+          <ScheduledPriceBatches refreshKey={batchesKey} currentPrices={currentPrices} onApplied={onApplied} />
+        </div>
+      )}
 
       {open && (
         <div className="price-tools">
@@ -192,8 +246,28 @@ export function PriceTools({ products, categories, onApplied, initialOpen = fals
                   </table>
                 </div>
               )}
+              {scheduling && plan.length > 0 && (
+                <div className="cash-banner-form" style={{ flexWrap: "wrap", alignItems: "flex-end", marginTop: 10 }}>
+                  <label className="price-tools-check"><input type="radio" checked={when === "ahora"} onChange={() => setWhen("ahora")} /> Cambiar ahora</label>
+                  <label className="price-tools-check"><input type="radio" checked={when === "programar"} onChange={() => setWhen("programar")} /> Programar para un día</label>
+                  {when === "programar" && (
+                    <>
+                      <label className="field" style={{ width: 170 }}>
+                        <span>Desde el día (00:00)</span>
+                        <input type="date" min={today} value={applyOn} onChange={(e) => setApplyOn(e.target.value)} />
+                      </label>
+                      <label className="field" style={{ width: 260 }}>
+                        <span>Nombre (opcional)</span>
+                        <input type="text" maxLength={120} placeholder="Ej. Aumento lista Molinos" value={batchName} onChange={(e) => setBatchName(e.target.value)} />
+                      </label>
+                    </>
+                  )}
+                </div>
+              )}
               <button className="price-tools-apply" disabled={plan.length === 0 || busy} onClick={() => void apply()}>
-                {busy ? "Aplicando…" : plan.length > 0 ? `Aplicar ${plan.length} cambios` : "Aplicar"}
+                {scheduling && when === "programar"
+                  ? busy ? "Programando…" : `Programar ${plan.length} cambios${applyOn ? ` para el ${fmtDay(applyOn)}` : ""}`
+                  : busy ? "Aplicando…" : plan.length > 0 ? `Aplicar ${plan.length} cambios` : "Aplicar"}
               </button>
             </>
           )}
