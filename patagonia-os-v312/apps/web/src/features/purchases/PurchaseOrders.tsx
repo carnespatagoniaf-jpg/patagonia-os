@@ -10,9 +10,9 @@ import { listSalesByProduct } from "../sale/pos-shift-service";
 import { quantityNumber } from "../sale/quantity";
 import { formatMoney, localDateIso } from "../shifts/format";
 import { ProductSearch, type PickableProduct } from "../transfers/ProductSearch";
-import { STATUS_LABELS, listPurchaseOrders, receivePurchaseOrder, savePurchaseOrder, voidPurchaseOrder, type PurchaseOrder } from "./purchase-orders-service";
+import { STATUS_LABELS, getSupplierOrdering, listPurchaseOrders, purchaseSuggestion, receivePurchaseOrder, savePurchaseOrder, setSupplierOrdering, voidPurchaseOrder, type PurchaseOrder, type SupplierOrdering } from "./purchase-orders-service";
 import { resolveProductScan } from "./scan-resolve-product";
-import { orderText, orderTotal, receiptDiff, suggestOrder } from "./suggested-order";
+import { coverDaysFor, orderText, orderTotal, receiptDiff, suggestFine, suggestOrder, suggestionReason } from "./suggested-order";
 import { useSuppliers } from "./useSuppliers";
 
 // Órdenes de compra (migración 256, Sistema Supermercado): armarlas a mano o con el pedido sugerido, mandarlas al
@@ -179,6 +179,46 @@ function OrderEditor({ draft, branchId, products, suppliers, barcodes, onCancel,
   const [coverDays, setCoverDays] = useState("15");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  // Compras finas (migración 263): cada cuántos días se le pide al proveedor y cuánto tarda; el porqué de cada sugerido.
+  const [ordering, setOrdering] = useState<SupplierOrdering | null>(null);
+  const [everyInput, setEveryInput] = useState("");
+  const [leadInput, setLeadInput] = useState("");
+  const [reasons, setReasons] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    setOrdering(null);
+    if (!supplierId) return;
+    let cancelled = false;
+    void getSupplierOrdering(supplierId).then((o) => {
+      if (cancelled) return;
+      setOrdering(o);
+      setEveryInput(o?.orderEveryDays ? String(o.orderEveryDays) : "");
+      setLeadInput(o?.leadDays !== null && o?.leadDays !== undefined ? String(o.leadDays) : "");
+      if (o) setCoverDays(String(coverDaysFor(o)));
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [supplierId]);
+
+  async function saveOrdering() {
+    if (!supplierId) return;
+    const every = everyInput.trim() ? Math.round(quantityNumber(everyInput)) : null;
+    const lead = leadInput.trim() ? Math.round(quantityNumber(leadInput)) : null;
+    if (every !== null && (every < 1 || every > 90)) return setProblem("Cada cuántos días: de 1 a 90.");
+    if (lead !== null && (lead < 0 || lead > 60)) return setProblem("Días de entrega: de 0 a 60.");
+    setBusy(true);
+    setProblem("");
+    try {
+      const next = { orderEveryDays: every, leadDays: lead };
+      await setSupplierOrdering(supplierId, next);
+      setOrdering(next);
+      setCoverDays(String(coverDaysFor(next)));
+    } catch (err) {
+      setProblem(errorText(err, "No se pudo guardar."));
+    } finally {
+      setBusy(false);
+    }
+  }
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const pickable: PickableProduct[] = useMemo(() => products.map((p) => ({ id: p.id, name: p.name, code: p.code, unit: p.unit, stock: p.stock })), [products]);
   const total = orderTotal(lines.map((l) => ({ quantity: quantityNumber(l.quantity) || 0, unitPrice: parseAmount(l.unitPrice) || 0 })));
@@ -188,6 +228,21 @@ function OrderEditor({ draft, branchId, products, suppliers, barcodes, onCancel,
     setBusy(true);
     setProblem("");
     try {
+      const cover = Math.max(1, Math.round(quantityNumber(coverDays) || 15));
+      const packsFromBarcodes = new Map<string, number>();
+      for (const b of barcodes) if (b.units > 1) packsFromBarcodes.set(b.productId, Math.max(packsFromBarcodes.get(b.productId) ?? 1, b.units));
+      // Compras finas (263): en la base, con lo ya pedido y el último precio de este proveedor.
+      const rows = await purchaseSuggestion(branchId, supplierId, 28);
+      if (rows) {
+        const fine = suggestFine(rows, productById, { salesDays: 28, coverDays: cover, barcodePacks: packsFromBarcodes });
+        if (fine.length === 0) setProblem(rows.length === 0 ? "Este proveedor todavía no tiene productos: sumalos a mano y quedan para la próxima." : "Con lo que hay en stock y lo ya pedido no hace falta pedirle nada.");
+        setReasons(new Map(fine.map((f) => [f.productId, suggestionReason(f)])));
+        setLines((current) => {
+          const kept = current.filter((l) => !fine.some((s) => s.productId === l.productId));
+          return [...kept, ...fine.map((s) => ({ productId: s.productId, quantity: String(s.quantity), unitPrice: String(s.unitPrice) }))];
+        });
+        return;
+      }
       const ids = await productsBySupplier(supplierId);
       const sales = await listSalesByProduct(branchId, daysAgo(30), localDateIso());
       const sold = new Map(sales.filter((s) => s.productId).map((s) => [s.productId as string, s.quantity]));
@@ -242,7 +297,22 @@ function OrderEditor({ draft, branchId, products, suppliers, barcodes, onCancel,
         <label>Cubrir (días)<input inputMode="numeric" value={coverDays} onChange={(e) => setCoverDays(e.target.value)} /></label>
         <div className="form-actions"><button type="button" className="secondary" disabled={busy} onClick={() => void suggest()}>{busy ? "Calculando…" : "Pedido sugerido"}</button></div>
       </div>
-      <p className="muted" style={{ fontSize: 13 }}>Pedido sugerido: con la venta de los últimos 30 días, cubre los días elegidos (o el stock mínimo), redondeado a la caja del proveedor si su código de barras tiene unidades.</p>
+      {supplierId && ordering !== null && (
+        <div className="form-grid no-stack" style={{ alignItems: "end", marginTop: 8 }}>
+          <label>Le pedís cada (días)<input inputMode="numeric" placeholder="Ej. 7" value={everyInput} onChange={(e) => setEveryInput(e.target.value)} /></label>
+          <label>Tarda en entregar (días)<input inputMode="numeric" placeholder="Ej. 2" value={leadInput} onChange={(e) => setLeadInput(e.target.value)} /></label>
+          <div className="form-actions">
+            {(String(ordering.orderEveryDays ?? "") !== everyInput.trim() || String(ordering.leadDays ?? "") !== leadInput.trim()) && (
+              <button type="button" className="secondary" disabled={busy} onClick={() => void saveOrdering()}>Guardar del proveedor</button>
+            )}
+          </div>
+        </div>
+      )}
+      <p className="muted" style={{ fontSize: 13 }}>
+        {ordering !== null
+          ? "Pedido sugerido: con la venta de las últimas 4 semanas (pesando más la última), cubre los días elegidos (lo que tarda en entregar + hasta el próximo pedido) o el stock mínimo. Descuenta lo ya pedido que no llegó y usa el último precio de este proveedor. Redondea al bulto."
+          : "Pedido sugerido: con la venta de los últimos 30 días, cubre los días elegidos (o el stock mínimo), redondeado a la caja del proveedor si su código de barras tiene unidades."}
+      </p>
 
       <div style={{ marginTop: 8 }}>
         <ProductSearch products={pickable} placeholder="Sumar un producto: buscá por nombre o código" exclude={new Set(lines.map((l) => l.productId))}
@@ -257,7 +327,7 @@ function OrderEditor({ draft, branchId, products, suppliers, barcodes, onCancel,
                 const p = productById.get(l.productId);
                 return (
                   <tr key={l.productId}>
-                    <td>{p?.name ?? "Producto"}</td>
+                    <td>{p?.name ?? "Producto"}{reasons.get(l.productId) && <small className="muted" style={{ display: "block" }}>{reasons.get(l.productId)}</small>}</td>
                     <td className="num">{p ? qty(p.stock) : "—"}</td>
                     <td className="num">{p ? qty(p.minStock) : "—"}</td>
                     <td className="num"><input inputMode="decimal" style={{ width: 80 }} value={l.quantity} onChange={(e) => setLines(lines.map((x, i) => (i === idx ? { ...x, quantity: e.target.value } : x)))} /></td>

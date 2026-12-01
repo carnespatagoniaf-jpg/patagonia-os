@@ -1,5 +1,6 @@
 import { supabase } from "../../lib/supabase";
 import { toError } from "../../lib/supabase-error";
+import type { SuggestionRow } from "./suggested-order";
 
 // Órdenes de compra e inventario con lector (migración 256, Sistema Supermercado).
 
@@ -95,3 +96,45 @@ export async function adjustStockCounts(branchId: string, items: Array<{ product
   if (error) throw toError(error);
   return data as { counted: number; changed: number };
 }
+
+// Compras finas (migración 263) ----------------------------------------------------------------------------------------
+
+export interface SupplierOrdering { orderEveryDays: number | null; leadDays: number | null }
+
+/** null si la base no tiene la 263 (la pantalla usa el sugerido de antes). */
+export async function getSupplierOrdering(supplierId: string): Promise<SupplierOrdering | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.from("suppliers").select("order_every_days,lead_days").eq("id", supplierId).maybeSingle();
+  if (error) {
+    if (error.code === "42703") return null;
+    throw toError(error);
+  }
+  const r = (data ?? {}) as { order_every_days?: number | null; lead_days?: number | null };
+  return { orderEveryDays: r.order_every_days ?? null, leadDays: r.lead_days ?? null };
+}
+
+export async function setSupplierOrdering(supplierId: string, v: SupplierOrdering): Promise<void> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { error } = await supabase.rpc("set_supplier_ordering", { p_supplier_id: supplierId, p_order_every_days: v.orderEveryDays, p_lead_days: v.leadDays });
+  if (error) throw toError(error);
+}
+
+/** Los datos del pedido sugerido fino; null si la base no tiene la 263. */
+export async function purchaseSuggestion(branchId: string, supplierId: string, salesDays = 28): Promise<SuggestionRow[] | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc("purchase_suggestion", { p_branch_id: branchId, p_supplier_id: supplierId, p_sales_days: salesDays });
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42883") return null;
+    throw toError(error);
+  }
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    productId: String(r.product_id),
+    stock: Number(r.stock ?? 0),
+    soldQty: Number(r.sold_qty ?? 0),
+    soldLast7: Number(r.sold_last7 ?? 0),
+    pendingQty: Number(r.pending_qty ?? 0),
+    lastCost: r.last_cost === null || r.last_cost === undefined ? null : Number(r.last_cost),
+    packUnits: Number(r.pack_units ?? 1)
+  }));
+}
+

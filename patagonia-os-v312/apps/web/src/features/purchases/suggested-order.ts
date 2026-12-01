@@ -50,6 +50,84 @@ export function suggestOrder(
   return out.sort((a, b) => daysLeft(a) - daysLeft(b) || a.name.localeCompare(b.name));
 }
 
+/** Compras finas (migración 263): lo que trae purchase_suggestion por producto del proveedor. */
+export interface SuggestionRow {
+  productId: string;
+  stock: number;
+  soldQty: number;
+  soldLast7: number;
+  pendingQty: number;
+  lastCost: number | null;
+  packUnits: number;
+}
+
+export interface FineSuggestion extends Suggestion {
+  pending: number;
+  /** Días que alcanza lo que hay (stock + lo pedido) con la venta de ahora. null = no se vende. */
+  daysLeft: number | null;
+}
+
+/**
+ * Venta por día: mitad el promedio del período y mitad el de los últimos 7 días (sigue más rápido una suba o una baja).
+ * Con un período de 7 días o menos, solo el promedio.
+ */
+export function blendedDaily(soldQty: number, soldLast7: number, salesDays: number): number {
+  const avg = Math.max(0, soldQty) / Math.max(1, salesDays);
+  if (salesDays <= 7) return avg;
+  return 0.5 * avg + 0.5 * (Math.max(0, soldLast7) / 7);
+}
+
+/** Días a cubrir: lo que tarda en entregar + cada cuántos días se le pide; si no se sabe, el valor por defecto. */
+export function coverDaysFor(supplier: { orderEveryDays: number | null; leadDays: number | null }, fallback = 15): number {
+  if (supplier.orderEveryDays === null && supplier.leadDays === null) return fallback;
+  return Math.max(1, (supplier.orderEveryDays ?? 7) + (supplier.leadDays ?? 0));
+}
+
+/**
+ * Pedido sugerido fino: objetivo = máx(mínimo, venta por día × días a cubrir); se pide objetivo − stock − lo ya pedido
+ * sin recibir, redondeado al bulto del proveedor (o a la caja del código de barras). Precio: el último que se le pagó a
+ * ESE proveedor; si nunca se le compró, el costo del producto.
+ */
+export function suggestFine(
+  rows: SuggestionRow[],
+  products: ReadonlyMap<string, { name: string; unit: "kg" | "unit" | "box"; minStock: number; cost: number; active?: boolean }>,
+  opts: { salesDays: number; coverDays: number; barcodePacks?: ReadonlyMap<string, number> }
+): FineSuggestion[] {
+  const out: FineSuggestion[] = [];
+  for (const r of rows) {
+    const p = products.get(r.productId);
+    if (!p || p.active === false) continue;
+    const avgDaily = blendedDaily(r.soldQty, r.soldLast7, opts.salesDays);
+    const target = Math.max(p.minStock, avgDaily * opts.coverDays);
+    const have = Math.max(0, r.stock) + Math.max(0, r.pendingQty);
+    const missing = target - have;
+    if (missing <= 1e-9) continue;
+    const pack = r.packUnits > 1 ? r.packUnits : opts.barcodePacks?.get(r.productId) ?? 1;
+    const quantity = p.unit === "kg" ? Math.ceil(missing * 2) / 2 : Math.ceil(Math.ceil(missing - 1e-9) / pack) * pack;
+    if (quantity <= 0) continue;
+    out.push({
+      productId: r.productId,
+      name: p.name,
+      stock: r.stock,
+      avgDaily: Math.round(avgDaily * 100) / 100,
+      target: Math.round(target * 100) / 100,
+      quantity,
+      unitPrice: r.lastCost ?? p.cost,
+      pending: r.pendingQty,
+      daysLeft: avgDaily > 0 ? Math.round((have / avgDaily) * 10) / 10 : null
+    });
+  }
+  return out.sort((a, b) => (a.daysLeft ?? Infinity) - (b.daysLeft ?? Infinity) || a.name.localeCompare(b.name));
+}
+
+/** El porqué de un renglón sugerido, corto. */
+export function suggestionReason(s: { avgDaily: number; pending: number; daysLeft: number | null }): string {
+  const parts = [s.avgDaily > 0 ? `vende ${s.avgDaily.toLocaleString("es-AR", { maximumFractionDigits: 2 })}/día` : "sin ventas (va por el mínimo)"];
+  if (s.pending > 0) parts.push(`ya pedido ${s.pending.toLocaleString("es-AR", { maximumFractionDigits: 3 })}`);
+  if (s.daysLeft !== null) parts.push(s.daysLeft < 1 ? "se termina hoy" : `alcanza ${s.daysLeft.toLocaleString("es-AR", { maximumFractionDigits: 1 })} días`);
+  return parts.join(" · ");
+}
+
 /** Total de la orden (cantidad × precio pactado). */
 export function orderTotal(items: Array<{ quantity: number; unitPrice: number }>): number {
   return Math.round(items.reduce((t, i) => t + i.quantity * i.unitPrice, 0) * 100) / 100;
