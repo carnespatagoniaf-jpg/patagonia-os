@@ -1679,3 +1679,43 @@ button.ws-card-button:hover { border-color: #c3cad5; }
 .wa-qr { display: block; border: 1px solid var(--line); border-radius: var(--r); padding: 6px; background: #fff; }
 .wa-steps { margin: 8px 0 10px; padding-left: 20px; line-height: 1.6; }
 .wa-status-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+
+/* App de celular: botón "Escanear con la cámara" (components/NativeScanButton.tsx). Solo existe adentro de la app. */
+.native-scan-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+.native-scan-button {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: #161616;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+.native-scan-message {
+  pointer-events: auto;
+  max-width: 420px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #fff;
+  color: #161616;
+  font-size: 15px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+}

@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import * as Sentry from "@sentry/react";
 import App from "./App";
+import { NativeScanButton } from "./components/NativeScanButton";
 import { AuthProvider } from "./features/auth/AuthProvider";
 import "./styles.css";
 import { installSerialTabResponder } from "./features/inventory/kretz/serial-tabs";
@@ -44,6 +45,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <Sentry.ErrorBoundary fallback={<ErrorFallback />}>
       <AuthProvider>
         <App />
+        <NativeScanButton />
       </AuthProvider>
     </Sentry.ErrorBoundary>
   </React.StrictMode>
