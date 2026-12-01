@@ -27,7 +27,7 @@ Se trabaja por etapas y **no se pasa a la siguiente sin el OK del dueño**.
 | 3 | Precios masivos (aumento por rubro o proveedor, lista del proveedor), carteles de góndola en masa y **promociones**: 2x1, N x M, segunda al X %, precio por cantidad, % de descuento, descuento por medio de pago y por día. | **Hecha** (migración 255) |
 | 4 | Compras: orden de compra, recepción escaneando contra la orden, diferencias, **pedido sugerido** por stock mínimo y venta promedio; inventario por conteo con lector. Cuentas a pagar ya existían (Proveedores a pagar). | **Hecha** (migración 256) |
 | 5 | **5a:** caja que abre y vende sin internet aunque se recargue o se reinicie la PC (app guardada + datos de la caja guardados en la PC). **5b:** servidor de sucursal. | **5a hecha** (sin migración); 5b solo si hace falta |
-| 6 | Fiscal de cadena: **CAEA**, percepciones de IIBB por provincia con padrones, retenciones. | Pendiente (con contador) |
+| 6 | Fiscal de cadena: **CAEA**, percepciones de IIBB por provincia con padrones, retenciones. | **6a hecha** (migración 257: padrones y configuración, sin tocar facturas); 6b espera al contador y a ARCA homologación |
 | 7 | Fidelización (tarjeta de puntos), reportes de cadena (rotación, productos sin movimiento, comparación entre sucursales), venta online. | Pendiente |
 
 ## Etapa 1 (migración 252)
@@ -131,6 +131,54 @@ de verdad (por ejemplo, cambiar precios en la sucursal durante un corte largo y 
 - **A probar en el piloto**: un corte largo (más de una hora) con la sesión vencida; el turno abierto/cerrado desde otra
   caja durante el corte; la factura electrónica sin internet (necesita CAEA, etapa 6: hoy la factura queda pendiente y
   se pide al volver la conexión).
+
+## Etapa 6a (migración 257)
+
+- **Configuración de agente** por provincia (`iibb_agent_settings`, `save_iibb_agent_setting`; dueño o administrador):
+  percepción o retención, si es agente, base (neto o total), mínimo y alícuota por defecto.
+- **Padrones** (`iibb_padron`, `import_iibb_padron`): Contable → Ingresos Brutos. Se sube el archivo entero de la
+  provincia y la web guarda solo los CUIT de los clientes (`iibb-padron.ts`: lee cualquier formato separado por ";", "|",
+  tabulación o coma buscando CUIT, fechas y alícuota; vista previa antes de cargar). Volver a cargar el mismo período
+  reemplaza.
+- **Alícuota de cada cliente** hoy (`customer_iibb_rates`), y el cálculo `perceptionFor` (base × alícuota si llega al
+  mínimo; probado).
+- **No cambia ninguna factura todavía.**
+
+## Etapa 6b (pendiente: contador + ARCA homologación)
+
+**Percepciones en la factura.** Con las respuestas del contador: sumar la percepción al total de la factura A (o B,
+según la provincia) del cliente que está en el padrón, mandarla a ARCA en el bloque de tributos de FECAESolicitar
+(el código de tributo se toma de `FEParamGetTiposTributos`, no se escribe a mano) e imprimirla en el comprobante;
+en la Caja, cobrarla junto con el ticket. Probar primero en homologación de ARCA.
+
+**CAEA** (facturar sin internet y en volumen). Diseño, a probar en homologación:
+1. Para cada punto de venta habilitado para CAEA, pedir el código por quincena con anticipación (`FECAEASolicitar`,
+   período y orden 1 o 2) y guardarlo con su vigencia y la fecha tope para informar (vienen en la respuesta).
+2. La Caja factura con el CAEA vigente sin esperar a ARCA: numera sola por punto de venta y tipo, e imprime el código.
+3. Al volver la conexión (y antes de la fecha tope), informar cada comprobante (`FECAEARegInformativo`); si un punto de
+   venta no usó el CAEA, informarlo sin movimiento (`FECAEASinMovimientoInformar`).
+4. Las notas de crédito de devoluciones siguen el mismo camino.
+Requiere: punto de venta dado de alta para CAEA en ARCA, la autorización de la empresa para usarlo, y probarlo en
+homologación antes de producción.
+
+### Preguntas para llevarle al contador del súper
+
+1. **CAEA**: ¿la empresa puede/quiere usarlo? ¿Hay un punto de venta dado de alta para CAEA (uno por caja o por
+   sucursal)? ¿Quién lo pide cada quincena y quién controla que se informe a tiempo?
+2. **IIBB, ¿agente de percepción en qué provincias?** Para cada una: número de agente, régimen (general, grandes
+   contribuyentes, etc.), padrón que corresponde y cada cuánto se publica.
+3. **¿A quién se le percibe?** ¿Solo a clientes con CUIT inscriptos (factura A)? ¿También a monotributistas o a
+   consumidor final? ¿Clientes de otras provincias?
+4. **Base y mínimo**: ¿sobre el neto o el total? ¿Hay un monto mínimo por operación o por mes? ¿Qué alícuota se usa si
+   el cliente no está en el padrón?
+5. **Retenciones**: ¿la empresa es agente de retención al pagarle a proveedores (IIBB, Ganancias, IVA)? ¿Con qué
+   escalas y certificados?
+6. **Convenio Multilateral**: ¿cómo distribuye la base entre provincias con varias sucursales?
+7. **Declaraciones juradas**: ¿qué archivo pide cada provincia para informar percepciones (formato de ARBA, AGIP, etc.)?
+   Así lo armamos directo desde el sistema.
+8. **Promociones bancarias**: si el banco reintegra parte, ¿cómo se registra (descuento del comercio o cobro al banco)?
+9. **Cartel de góndola**: ¿hay que mostrar el precio por unidad de medida (por litro o kilo)?
+10. **Programa de puntos**: qué datos se pueden guardar y con qué consentimiento (Ley 25.326).
 
 ## Para confirmar con el contador o un especialista
 

@@ -303,7 +303,7 @@ export const supermercadoNavGroups: Array<{ heading: string | null; items: NavIt
     items: [
       { page: "treasury", label: "Tesorería", icon: Wallet, tabs: [{ page: "treasury", label: "Tesorería" }, { page: "expenses", label: "Gastos" }, { page: "accounts", label: "Cuentas" }] },
       { page: "reconciliation", label: "Bancos", icon: Landmark, tabs: [{ page: "reconciliation", label: "Conciliación" }, { page: "cheques", label: "Cheques" }] },
-      { page: "accounting", label: "Contable", icon: BookOpenCheck, tabs: [{ page: "accounting", label: "Contable" }, { page: "invoicing", label: "Facturas" }] },
+      { page: "accounting", label: "Contable", icon: BookOpenCheck, tabs: [{ page: "accounting", label: "Contable" }, { page: "invoicing", label: "Facturas" }, { page: "iibb", label: "Ingresos Brutos" }] },
       { page: "creditors", label: "Proveedores a pagar", icon: HandCoins }
     ]
   },
