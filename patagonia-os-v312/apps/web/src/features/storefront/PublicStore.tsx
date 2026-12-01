@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  Apple, Baby, Beef, Candy, Carrot, Check, ChevronLeft, Clock, Cookie, Croissant, CupSoda, Egg, Fish, MessageCircle, Milk, Minus, Package,
+  Apple, Baby, Beef, Megaphone, Candy, Carrot, Check, ChevronLeft, Clock, Cookie, Croissant, CupSoda, Egg, Fish, MessageCircle, Milk, Minus, Package,
   PawPrint, Plus, Sandwich, Search, ShoppingBag, Snowflake, Sparkles, SprayCan, Store as StoreIcon, Truck, Utensils, Wine, X
 } from "lucide-react";
 import { argentinaToday } from "../pricing/promo-engine";
@@ -305,7 +305,7 @@ function StoreHeader({ store, compact }: { store: Store["store"]; compact: boole
       {!compact && (
         <>
           <div className="sf-chips">{chips.map(([icon, text]) => <span key={text}>{icon}{text}</span>)}</div>
-          {store.message && <p className="sf-hero-note">{store.message}</p>}
+          {store.message && <p className="sf-hero-note"><Megaphone size={16} />{store.message}</p>}
         </>
       )}
     </header>

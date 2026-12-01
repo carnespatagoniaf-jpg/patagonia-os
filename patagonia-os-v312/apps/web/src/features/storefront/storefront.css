@@ -21,10 +21,12 @@
 .sf-hero h1 { font-size: 21px; font-weight: 800; color: #fff; }
 .sf-hero.compact h1 { font-size: 17px; }
 .sf-hero-top p { color: #aab3c0; font-size: 13px; margin-top: 2px; }
-.sf-chips { max-width: 1180px; margin: 14px auto 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.sf-chips { max-width: 1180px; margin: 16px auto 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 .sf-chips::-webkit-scrollbar { display: none; }
 .sf-chips span { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 999px; background: rgba(255, 255, 255, .09); color: #e6eaf0; font-size: 13px; white-space: nowrap; }
-.sf-hero-note { max-width: 1180px; margin: 12px auto 0; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .07); color: #dfe4ea; font-size: 13.5px; }
+/* El aviso del súper: separado de los chips y alineado con el resto (".sf p" le sacaba el margen). */
+.sf .sf-hero-note { max-width: 1180px; margin: 16px auto 0; display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; border-radius: 12px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .08); color: #e6eaf0; font-size: 13.5px; line-height: 1.45; }
+.sf .sf-hero-note svg { flex: none; margin-top: 1px; color: #f3b4b6; }
 
 /* Distribución */
 .sf-layout { max-width: 1180px; margin: 0 auto; padding: 0 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
