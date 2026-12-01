@@ -26,7 +26,7 @@ Se trabaja por etapas y **no se pasa a la siguiente sin el OK del dueño**.
 | 2 | Caja rápida: atajos de teclado, devoluciones parciales con nota de crédito, varias cajas por sucursal con su propio turno, stock visible en el renglón. | **Hecha** (migración 253) |
 | 3 | Precios masivos (aumento por rubro o proveedor, lista del proveedor), carteles de góndola en masa y **promociones**: 2x1, N x M, segunda al X %, precio por cantidad, % de descuento, descuento por medio de pago y por día. | **Hecha** (migración 255) |
 | 4 | Compras: orden de compra, recepción escaneando contra la orden, diferencias, **pedido sugerido** por stock mínimo y venta promedio; inventario por conteo con lector. Cuentas a pagar ya existían (Proveedores a pagar). | **Hecha** (migración 256) |
-| 5 | Caja instalable con base local + servidor de sucursal (sin internet para toda la sucursal), sincronización con la nube sin duplicados. | Pendiente |
+| 5 | **5a:** caja que abre y vende sin internet aunque se recargue o se reinicie la PC (app guardada + datos de la caja guardados en la PC). **5b:** servidor de sucursal. | **5a hecha** (sin migración); 5b solo si hace falta |
 | 6 | Fiscal de cadena: **CAEA**, percepciones de IIBB por provincia con padrones, retenciones. | Pendiente (con contador) |
 | 7 | Fidelización (tarjeta de puntos), reportes de cadena (rotación, productos sin movimiento, comparación entre sucursales), venta online. | Pendiente |
 
@@ -110,6 +110,27 @@ Se trabaja por etapas y **no se pasa a la siguiente sin el OK del dueño**.
   Stock → Inventario con lector (`StockTake.tsx`, `stock-take.ts`): cada escaneo suma, se ven sistema / contado /
   diferencia al costo, y se ajusta todo junto (movimientos 'adjustment', aparecen en Resultado → ajustes). Lo que no se
   escaneó no se toca. El conteo queda guardado en la PC hasta ajustarlo.
+
+## Etapa 5a (sin migración)
+
+Decisión: en vez de un programa instalado más un servidor por sucursal (etapa 5 original), la Caja web queda **instalada
+en la PC** y guarda lo que necesita. Es lo que más se usa con menos riesgo: no hay que instalar ni mantener nada en cada
+PC, se actualiza sola, y cada caja vende sola sin internet. El servidor de sucursal (5b) queda para cuando haga falta
+de verdad (por ejemplo, cambiar precios en la sucursal durante un corte largo y que lo vean todas las cajas).
+
+- Se prende **por PC** y solo en Supermercado: "Esta PC trabaja sin internet" en el encabezado de la Caja
+  (`OfflineCajaPanel.tsx`). Apagado (lo normal y siempre en las carnicerías) no cambia nada.
+- **App guardada**: `public/sw.js` (service worker, registrado solo en esas PC, `registerOfflineCajaIfEnabled` en
+  `main.tsx`): páginas primero de la red y sin red la última copia; `/assets/*` desde lo guardado; nunca guarda pedidos a
+  Supabase/ARCA. `/sw.js` va con `Cache-Control: no-store` (`public/_headers`) para que cada versión nueva lo actualice.
+- **Datos guardados** (`src/lib/offline-caja.ts`, IndexedDB): `withOfflineCache` en perfil (AuthProvider), sucursales,
+  productos, rubros, cuentas y turno abierto: cada lectura buena se guarda; sin red se usa lo guardado (un error del
+  servidor nunca usa lo guardado). Códigos de barras y promociones ya se guardaban. Las ventas esperan en la cola de
+  siempre (`offline-queue.ts`) y suben solas sin duplicarse.
+- Verificado: versión de producción servida, service worker activo, servidor apagado → la app y la Caja abren igual.
+- **A probar en el piloto**: un corte largo (más de una hora) con la sesión vencida; el turno abierto/cerrado desde otra
+  caja durante el corte; la factura electrónica sin internet (necesita CAEA, etapa 6: hoy la factura queda pendiente y
+  se pide al volver la conexión).
 
 ## Para confirmar con el contador o un especialista
 

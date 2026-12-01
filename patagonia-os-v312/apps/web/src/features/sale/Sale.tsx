@@ -15,6 +15,7 @@ import { readRegisterNo, saveRegisterNo } from "./register-no";
 import { listPromotions } from "../pricing/promotions-service";
 import type { Promotion } from "../pricing/promo-engine";
 import { ReturnPanel } from "./ReturnPanel";
+import { OfflineCajaPanel } from "./OfflineCajaPanel";
 import { getScaleControl, type ScaleControlState } from "./scale-control-service";
 import { listProductsForBranch } from "../inventory/inventory-service";
 import { listProductCategories, type ProductCategory } from "../inventory/product-categories-service";
@@ -1237,6 +1238,8 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           <p className="eyebrow">VENTA</p>
           <h1>Mostrador</h1>
           <p className="muted">Escaneá la etiqueta de la balanza (carga el peso solo) o buscá por nombre para lo que no tiene código.</p>
+          {/* Caja sin internet (etapa 5a): se prende por PC. */}
+          {supermercado && branchId && <OfflineCajaPanel branchId={branchId} pendingSales={pendingSales.length} />}
         </div>
         {supermercado && branchId && (
           <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto", marginRight: 8 }}>

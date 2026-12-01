@@ -1,4 +1,5 @@
 import type { ProductSalesRow } from "../shifts/sales-by-category";
+import { withOfflineCache } from "../../lib/offline-caja";
 import { parsePeriodResult, type PeriodResultData } from "../shifts/period-result";
 import { parseActivityReport, type CashierActivity, type HourActivity } from "../shifts/sales-activity";
 import { supabase } from "../../lib/supabase";
@@ -20,34 +21,36 @@ export interface PosShift {
  * sin número, como siempre (una sola caja por sucursal).
  */
 export async function getOpenPosShift(branchId: string, registerNo: number | null = null): Promise<PosShift | null> {
-  if (!supabase) return null;
+  return withOfflineCache(`shift:${branchId}:${registerNo ?? 1}`, async () => {
+    if (!supabase) return null;
 
-  const columns = "id,opened_at,opening_cash,cashier_employee_id";
-  const query = (cols: string, byRegister: boolean) => {
-    let q = supabase!.from("pos_shifts").select(cols).eq("branch_id", branchId).eq("status", "open");
-    if (byRegister && registerNo !== null) q = q.eq("register_no", registerNo);
-    return q.maybeSingle();
-  };
-  let result = await query(`${columns},cashier_name`, true);
-  // Base sin la migración 253 (no tiene register_no): una sola caja, como antes.
-  if (result.error?.code === "42703" && registerNo !== null) result = await query(`${columns},cashier_name`, false);
-  // Base sin la migración 172 (no tiene cashier_name): como antes.
-  if (result.error?.code === "42703") {
-    result = await query(columns, false);
-  }
+    const columns = "id,opened_at,opening_cash,cashier_employee_id";
+    const query = (cols: string, byRegister: boolean) => {
+      let q = supabase!.from("pos_shifts").select(cols).eq("branch_id", branchId).eq("status", "open");
+      if (byRegister && registerNo !== null) q = q.eq("register_no", registerNo);
+      return q.maybeSingle();
+    };
+    let result = await query(`${columns},cashier_name`, true);
+    // Base sin la migración 253 (no tiene register_no): una sola caja, como antes.
+    if (result.error?.code === "42703" && registerNo !== null) result = await query(`${columns},cashier_name`, false);
+    // Base sin la migración 172 (no tiene cashier_name): como antes.
+    if (result.error?.code === "42703") {
+      result = await query(columns, false);
+    }
 
-  const { data, error } = result;
-  if (error) throw toError(error);
-  if (!data) return null;
-  const row = data as unknown as { id: string; opened_at: string; opening_cash: number | null; cashier_employee_id?: string | null; cashier_name?: string | null };
-  const cashierEmployeeId = row.cashier_employee_id ?? null;
-  let cashierName: string | null = row.cashier_name?.trim() || null;
-  if (cashierEmployeeId) {
-    // Por RPC y no por embed: un plan sin Empleados lee la tabla vacía.
-    const cashiers = await listPosCashiers(branchId).catch(() => []);
-    cashierName = cashiers.find((c) => c.employeeId === cashierEmployeeId)?.fullName ?? null;
-  }
-  return { id: row.id, openedAt: row.opened_at, openingCash: Number(row.opening_cash ?? 0), cashierEmployeeId, cashierName };
+    const { data, error } = result;
+    if (error) throw toError(error);
+    if (!data) return null;
+    const row = data as unknown as { id: string; opened_at: string; opening_cash: number | null; cashier_employee_id?: string | null; cashier_name?: string | null };
+    const cashierEmployeeId = row.cashier_employee_id ?? null;
+    let cashierName: string | null = row.cashier_name?.trim() || null;
+    if (cashierEmployeeId) {
+      // Por RPC y no por embed: un plan sin Empleados lee la tabla vacía.
+      const cashiers = await listPosCashiers(branchId).catch(() => []);
+      cashierName = cashiers.find((c) => c.employeeId === cashierEmployeeId)?.fullName ?? null;
+    }
+    return { id: row.id, openedAt: row.opened_at, openingCash: Number(row.opening_cash ?? 0), cashierEmployeeId, cashierName };
+  });
 }
 
 export interface PosCashier {
