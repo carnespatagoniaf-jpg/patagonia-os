@@ -1,5 +1,5 @@
 import { supabase } from "../../lib/supabase";
-import type { StoreInfo, StoreProduct } from "./storefront-logic";
+import type { StoreInfo, StoreProduct, StorePromotion } from "./storefront-logic";
 
 // Tienda online (migración 266). La tienda pública solo usa store_public y store_place_order (habilitadas sin usuario).
 // Si la página no tiene servidor (vista previa demo), muestra una tienda de ejemplo para ver cómo queda.
@@ -8,10 +8,11 @@ export interface PublicStore {
   store: StoreInfo;
   categories: Array<{ id: string; name: string }>;
   products: StoreProduct[];
+  promotions: StorePromotion[];
 }
 
 const DEMO: PublicStore = {
-  store: { slug: "demo", name: "Súper de ejemplo", pickup: true, delivery: true, deliveryFee: 1500, freeDeliveryFrom: 30000, minOrder: 3000, deliveryZones: "Haedo, Morón y Ramos Mejía", hours: "Lunes a sábado de 8 a 21", whatsapp: "1155551234", message: "Los pedidos de la mañana salen a la tarde.", branch: "Centro" },
+  store: { slug: "demo", name: "Súper de ejemplo", pickup: true, delivery: true, deliveryFee: 1500, freeDeliveryFrom: 30000, minOrder: 3000, deliveryZones: "Haedo, Morón y Ramos Mejía", hours: "Lunes a sábado de 8 a 21", whatsapp: "1155551234", message: "Los pedidos de la mañana salen a la tarde.", branch: "Centro", bannerTitle: "Ofertas de la semana", bannerText: "Hacé tu compra desde el celular y recibila en tu casa. Envío gratis desde $30.000." },
   categories: [
     { id: "alm", name: "Almacén" }, { id: "lac", name: "Lácteos" }, { id: "beb", name: "Bebidas" }, { id: "car", name: "Carnicería" },
     { id: "ver", name: "Verdulería" }, { id: "lim", name: "Limpieza" }, { id: "per", name: "Perfumería" }, { id: "kio", name: "Kiosco" }
@@ -33,7 +34,14 @@ const DEMO: PublicStore = {
     ["kio", "Alfajor de chocolate Doña Pepa", 650], ["kio", "Chocolate con leche Cumbre 100 g", 1900], ["kio", "Papas fritas Vallecito 250 g", 2300]
   ] as Array<[string, string, number, boolean?, "kg"?]>).map(([categoryId, name, price, inStock = true, unit], i) => ({
     id: String(i + 1), name, price, categoryId, inStock, unit: unit ?? "unit"
-  }))
+  })),
+  promotions: [
+    { kind: "nxm", n: 2, m: 1, productIds: ["4"] },
+    { kind: "pct", pct: 20, productIds: ["6", "7"] },
+    { kind: "nth_pct", n: 2, pct: 50, productIds: ["11", "12"] },
+    { kind: "pct", pct: 15, categoryIds: ["lim"] },
+    { kind: "payment_pct", pct: 10, accountName: "Mercado Pago" }
+  ].map((x, i) => toPromotion({ id: `p${i}`, name: `Oferta ${i + 1}`, min_qty: null, price: null, cap: null, account_name: null, product_ids: [], category_ids: [], ...x, ...("productIds" in x ? { product_ids: x.productIds } : {}), ...("categoryIds" in x ? { category_ids: x.categoryIds } : {}), ...("accountName" in x ? { account_name: x.accountName } : {}) }))
 };
 
 export async function loadPublicStore(slug: string): Promise<PublicStore | null> {
@@ -56,7 +64,9 @@ export async function loadPublicStore(slug: string): Promise<PublicStore | null>
       hours: (s.hours as string | null) ?? null,
       whatsapp: (s.whatsapp as string | null) ?? null,
       message: (s.message as string | null) ?? null,
-      branch: (s.branch as string | null) ?? null
+      branch: (s.branch as string | null) ?? null,
+      bannerTitle: (s.banner_title as string | null) ?? null,
+      bannerText: (s.banner_text as string | null) ?? null
     },
     categories: ((r.categories ?? []) as Array<{ id: string; name: string }>).map((c) => ({ id: String(c.id), name: String(c.name) })),
     products: ((r.products ?? []) as Array<Record<string, unknown>>).map((p) => ({
@@ -66,7 +76,31 @@ export async function loadPublicStore(slug: string): Promise<PublicStore | null>
       price: Number(p.price),
       categoryId: (p.category_id as string | null) ?? null,
       inStock: p.in_stock === true
-    }))
+    })),
+    promotions: ((r.promotions ?? []) as Array<Record<string, unknown>>).map(toPromotion)
+  };
+}
+
+function toPromotion(p: Record<string, unknown>): StorePromotion {
+  return {
+  id: String(p.id),
+  name: String(p.name),
+  kind: p.kind as StorePromotion["kind"],
+  n: p.n === null || p.n === undefined ? null : Number(p.n),
+  m: p.m === null || p.m === undefined ? null : Number(p.m),
+  pct: p.pct === null || p.pct === undefined ? null : Number(p.pct),
+  minQty: p.min_qty === null || p.min_qty === undefined ? null : Number(p.min_qty),
+  price: p.price === null || p.price === undefined ? null : Number(p.price),
+  cap: p.cap === null || p.cap === undefined ? null : Number(p.cap),
+  accountId: null,
+  accountName: (p.account_name as string | null) ?? null,
+  productIds: ((p.product_ids ?? []) as string[]).map(String),
+  categoryIds: ((p.category_ids ?? []) as string[]).map(String),
+  branchIds: [],
+  weekdays: [],
+  startsOn: null,
+  endsOn: null,
+  active: true
   };
 }
 

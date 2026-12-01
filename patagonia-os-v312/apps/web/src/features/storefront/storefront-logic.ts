@@ -1,6 +1,8 @@
 // Tienda online (migración 266). Lógica pura: el carrito y sus totales (la misma cuenta que store_place_order en la
 // base, que es la que manda), y el link de WhatsApp.
 
+import { applyPromotions, argentinaToday, promoForProduct, promoShortLabel, type Promotion } from "../pricing/promo-engine";
+
 export interface StoreInfo {
   slug: string;
   name: string;
@@ -14,6 +16,8 @@ export interface StoreInfo {
   whatsapp: string | null;
   message: string | null;
   branch: string | null;
+  bannerTitle?: string | null;
+  bannerText?: string | null;
 }
 
 export interface StoreProduct {
@@ -99,3 +103,36 @@ export const money = (n: number) => `$${n.toLocaleString("es-AR", { maximumFract
 export function qtyText(qty: number, unit: StoreProduct["unit"]): string {
   return unit === "kg" ? `${qty.toLocaleString("es-AR", { maximumFractionDigits: 1 })} kg` : `${qty}`;
 }
+
+// Ofertas (migración 267) ----------------------------------------------------------------------------------------------
+
+/** Una oferta de la tienda como Promotion del motor de la caja (ya viene filtrada por día, fecha y sucursal). */
+export interface StorePromotion extends Promotion {
+  accountName: string | null;
+}
+
+export function promoFor(p: StoreProduct, promos: StorePromotion[]): StorePromotion | null {
+  const t = argentinaToday();
+  return (promoForProduct(p.id, p.categoryId, promos, { date: t.date, isoDay: t.isoDay, branchId: null }) as StorePromotion | null) ?? null;
+}
+
+/** Etiqueta corta ("2x1", "−20 %") y, para los % de descuento, el precio con la oferta. */
+export function promoBadge(p: StoreProduct, promo: StorePromotion | null): { label: string; offerPrice: number | null } | null {
+  if (!promo) return null;
+  const label = promoShortLabel(promo, money).replace(/\s%/, "%");
+  const offerPrice = promo.kind === "pct" && promo.pct ? Math.round(p.price * (1 - promo.pct / 100)) : null;
+  return { label, offerPrice };
+}
+
+/** Lo que se ahorra el carrito con las ofertas (la misma cuenta que hace la caja al cobrar). */
+export function promoSavings(cart: Cart, products: ReadonlyMap<string, StoreProduct>, promos: StorePromotion[]): number {
+  if (promos.length === 0) return 0;
+  const lines = Object.entries(cart).flatMap(([id, qty]) => {
+    const p = products.get(id);
+    return p && qty > 0 ? [{ key: id, productId: id, categoryId: p.categoryId, unit: p.unit, quantity: qty, unitPrice: p.price, manualDiscount: 0 }] : [];
+  });
+  const t = argentinaToday();
+  const r = applyPromotions(lines, promos, { date: t.date, isoDay: t.isoDay, branchId: null, accountId: null });
+  return Math.round(Object.values(r.lines).reduce((s, x) => s + x.amount, 0));
+}
+
