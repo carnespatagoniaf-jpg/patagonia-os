@@ -101,7 +101,7 @@ export const rolePermissions: Record<UserProfile["role"], (Permission | "*")[]> 
     "planta.manage",
     // freezer.manage (migración 214): la pantalla solo existe si la empresa tiene 'freezer'.
     "freezer.manage",
-    // whatsapp.use (migración 217): la pantalla solo existe si la empresa tiene 'whatsapp'.
+    // whatsapp.use (migración 217): la pantalla viene con el plan Full (241) o se prende a pedido ('whatsapp').
     "whatsapp.use",
     // Pedidos: solo en empresas con 'pedidos_tienda' (196); sin eso PAGE_ONLY_ROLES se los sigue sacando.
     "orders.view",
@@ -325,7 +325,13 @@ export const PAGE_PERMISSIONS = {
 export type Page = keyof typeof PAGE_PERMISSIONS;
 
 /** Pantallas que solo ve una empresa que las pidió (companies.features, migración 143). Hoy: Martínez, La primera (venta en ruta) y los frigoríficos (migración 169). */
-const PAGE_REQUIRED_FEATURE: Partial<Record<string, string>> = { accounts: "cuentas", expenses: "gastos", sales_report: "reporte_ventas", route: "venta_ruta", route_trucks: "venta_ruta", delivery_routes: "venta_ruta", frigorifico: "frigorifico", orders: "pedidos", freezer: "freezer", whatsapp: "whatsapp" };
+const PAGE_REQUIRED_FEATURE: Partial<Record<string, string>> = { accounts: "cuentas", expenses: "gastos", sales_report: "reporte_ventas", route: "venta_ruta", route_trucks: "venta_ruta", delivery_routes: "venta_ruta", frigorifico: "frigorifico", orders: "pedidos", freezer: "freezer" };
+
+/** WhatsApp en la caja (migraciones 217 y 241): viene con el plan Full o más; a un plan menor se le prende a pedido
+ * (companies.features 'whatsapp'). Igual que whatsapp_company_enabled en la base. */
+export function whatsappEnabled(profile: UserProfile | null): boolean {
+  return Boolean(profile?.features?.includes("whatsapp")) || planAllows(profile, "full");
+}
 
 /** Pantallas que son solo del local, no de la administración: ni el dueño ("*") ni el administrador las ven.
  * Pedidos (migración 187) es el cuaderno de cada sucursal: solo cajero y encargado (la base exige lo mismo). */
@@ -342,6 +348,7 @@ export function canAccessPage(profile: UserProfile | null, page: Page) {
   if (isReparto(profile) && !REPARTO_PAGES.includes(page)) return false;
   const feature = PAGE_REQUIRED_FEATURE[page];
   if (feature && !hasCompanyFeature(profile, feature)) return false;
+  if (page === "whatsapp" && !whatsappEnabled(profile)) return false;
   const minPlan = PAGE_MIN_PLAN[page];
   if (minPlan && !planAllows(profile, minPlan)) return false;
   return can(profile, PAGE_PERMISSIONS[page]);

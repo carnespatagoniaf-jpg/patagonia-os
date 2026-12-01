@@ -1,4 +1,9 @@
-# WhatsApp en la caja (migración 217)
+# WhatsApp en la caja (migraciones 217 y 218)
+
+> **Desde la 218 hay dos formas de conectar un local.** La que se usa (decisión del dueño, 29/11/2026, "más sencillo
+> para la gente") es **por QR, como WhatsApp Web**: Ventas → WhatsApp → "Conectar WhatsApp", se escanea desde el
+> celular y listo. Necesita el puente prendido (`tools/whatsapp-puente`, ver su LEEME). WhatsApp no lo permite
+> oficialmente y puede bloquear el número. La API oficial de Meta (abajo) queda disponible para quien la quiera.
 
 Los mensajes que le mandan al WhatsApp de un local aparecen en Ventas → WhatsApp. La cajera contesta desde ahí y puede mandar la lista de precios. Usa la API oficial de WhatsApp Cloud de Meta, la misma del resumen diario (migración 209).
 
@@ -29,7 +34,7 @@ Los mensajes que le mandan al WhatsApp de un local aparecen en Ventas → WhatsA
 
 - Meta llama a la Edge Function `whatsapp` (sin sesión, `--no-verify-jwt`, con la firma `X-Hub-Signature-256` revisada con `WHATSAPP_APP_SECRET`). Cada mensaje entra por `whatsapp_receive` y cada estado (enviado/entregado/leído/falló) por `whatsapp_status`. Un número que no está en `whatsapp_numbers` se ignora.
 - Para mandar, la web llama a la misma función con la sesión. `whatsapp_prepare_send` (con esa sesión) revisa empresa, pantalla, rol y local, y si sigue abierta la ventana de 24 h. Se manda por la Graph API y se anota con `whatsapp_record_sent` (queda en `audit_log` como `whatsapp.send`).
-- La web no usa Realtime: la pantalla consulta los chats cada 6 s y el chat abierto cada 4 s; el número del menú, cada 20 s.
+- La web no usa Realtime: la pantalla consulta los chats y el chat abierto cada 2 s (sin apilar consultas si internet anda lenta); el número del menú, cada 5 s.
 - Quién lo ve: dueño, administrador, encargado y caja (`whatsapp.use`). El contador no.
 - Fotos, audios, videos y archivos: la función los baja de Meta después de contestarle (EdgeRuntime.waitUntil), hasta 16 MB, al bucket privado `whatsapp-media` (`<empresa>/<chat>/<mensaje>.<ext>`) y los anota con `whatsapp_set_media`. La web los muestra con un link firmado de 1 hora; la política del bucket solo deja leer archivos de mensajes que la persona ve.
 - Contactos (`whatsapp_contacts`, uno por teléfono y empresa): nombre de WhatsApp, nombre que le pone el local, notas, cliente de Clientes (al primer mensaje se vincula solo si un único cliente activo tiene los mismos últimos 10 números), primer y último mensaje, cantidad. Se edita con `whatsapp_save_contact`; se baja en CSV o .vcf para el celular.

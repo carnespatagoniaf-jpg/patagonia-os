@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { unreadTotal } from "./whatsapp-service";
 
-const EVERY_MS = 20000;
+const EVERY_MS = 5000;
 
-/** Mensajes de WhatsApp sin leer (migración 217), para el número del menú. Cada 20 s con la pestaña a la vista. */
+/** Mensajes de WhatsApp sin leer (migración 217), para el número del menú. Cada 5 s con la pestaña a la vista. */
 export function useWhatsAppUnread(enabled: boolean): number {
   const [count, setCount] = useState(0);
   useEffect(() => {
