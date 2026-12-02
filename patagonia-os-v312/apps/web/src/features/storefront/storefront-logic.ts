@@ -149,13 +149,18 @@ export function promoBadge(p: StoreProduct, promo: StorePromotion | null): { lab
 
 /** Lo que se ahorra el carrito con las ofertas (la misma cuenta que hace la caja al cobrar). */
 export function promoSavings(cart: Cart, products: ReadonlyMap<string, StoreProduct>, promos: StorePromotion[]): number {
-  if (promos.length === 0) return 0;
+  return Math.round(Object.values(promoLineSavings(cart, products, promos)).reduce((s, x) => s + x, 0));
+}
+
+/** Lo que ahorra cada producto del carrito con las ofertas de hoy (id → pesos). */
+export function promoLineSavings(cart: Cart, products: ReadonlyMap<string, StoreProduct>, promos: StorePromotion[]): Record<string, number> {
+  if (promos.length === 0) return {};
   const lines = Object.entries(cart).flatMap(([id, qty]) => {
     const p = products.get(id);
     return p && qty > 0 ? [{ key: id, productId: id, categoryId: p.categoryId, unit: p.unit, quantity: qty, unitPrice: p.price, manualDiscount: 0 }] : [];
   });
   const t = argentinaToday();
   const r = applyPromotions(lines, promos, { date: t.date, isoDay: t.isoDay, branchId: null, accountId: null });
-  return Math.round(Object.values(r.lines).reduce((s, x) => s + x.amount, 0));
+  return Object.fromEntries(Object.entries(r.lines).map(([id, x]) => [id, x.amount]));
 }
 

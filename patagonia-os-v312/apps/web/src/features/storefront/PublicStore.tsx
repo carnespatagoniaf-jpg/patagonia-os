@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Apple, Baby, Banknote, Beef, CalendarDays, Candy, Carrot, Check, CreditCard, Landmark, QrCode, Wallet, Loader2, AlertCircle, ChevronLeft, ChevronRight, Clock, Cookie, Croissant, CupSoda, Egg, Fish, MapPin, Megaphone,
-  MessageCircle, Milk, Minus, Package, PawPrint, Plus, Sandwich, Search, ShoppingBag, ShoppingCart, Snowflake, Sparkles, SprayCan,
+  MessageCircle, Milk, Minus, Trash2, Package, PawPrint, Plus, Sandwich, Search, ShoppingBag, ShoppingCart, Snowflake, Sparkles, SprayCan,
   Store as StoreIcon, Tag, Truck, Utensils, Wine, X
 } from "lucide-react";
 import { argentinaToday } from "../pricing/promo-engine";
 import { ICON_TINT, categoryIcon, groupForHome, type CategoryIcon } from "./category-look";
 import {
-  ALL_PAYMENTS, PAYMENT_LABELS, paymentOrder, addToCart, cartTotals, cleanCart, money, orderDays, promoBadge, promoFor, promoSavings, qtyText, whatsappLink,
+  ALL_PAYMENTS, PAYMENT_LABELS, paymentOrder, addToCart, cartTotals, cleanCart, money, orderDays, promoBadge, promoFor, promoLineSavings, promoSavings, qtyText, whatsappLink,
   type Cart, type PaymentMethod, type StoreProduct, type StorePromotion
 } from "./storefront-logic";
 import { isOffImage } from "./product-photos";
@@ -104,6 +104,13 @@ export function PublicStore({ slug }: { slug: string }) {
   const offPhotos = data.products.some((p) => isOffImage(p.image));
   const totals = cartTotals(store, byId, cart, form.delivery);
   const savings = promoSavings(cart, byId, promos);
+  const lineSavings = promoLineSavings(cart, byId, promos);
+  const badgeOf = (p: StoreProduct) => promoBadge(p, promoOf.get(p.id) ?? null);
+  const removeLine = (p: StoreProduct) => setCart((c) => {
+    const next = { ...c };
+    delete next[p.id];
+    return next;
+  });
   const step = (p: StoreProduct, dir: 1 | -1) => setCart((c) => addToCart(c, p, dir));
   const iconOf = (p: StoreProduct) => categoryIcon(catById.get(p.categoryId ?? "") ?? null);
   const card = (p: StoreProduct) => (
@@ -170,6 +177,8 @@ export function PublicStore({ slug }: { slug: string }) {
         </div>
         <CartPanel
           store={store} cart={cart} byId={byId} iconOf={iconOf} onStep={step} totals={totals} savings={savings} delivery={form.delivery}
+          lineSavings={lineSavings} badgeOf={badgeOf} onRemove={removeLine}
+          onClear={() => { if (window.confirm("¿Vaciar el carrito?")) setCart({}); }} onClose={() => setCartOpen(false)}
           onCheckout={() => { setCartOpen(false); setView("checkout"); window.scrollTo(0, 0); }}
         />
       </div>
@@ -305,7 +314,7 @@ export function PublicStore({ slug }: { slug: string }) {
 
             <aside className="sf-panel sf-summary">
               <h2>Resumen</h2>
-              <CartLines cart={cart} byId={byId} iconOf={iconOf} onStep={step} />
+              <CartLines cart={cart} byId={byId} iconOf={iconOf} onStep={step} lineSavings={lineSavings} badgeOf={badgeOf} onRemove={removeLine} />
               <Totals totals={totals} savings={savings} delivery={form.delivery} />
               {totals.hasKg && <p className="sf-note-inline">Lo que va por kilo se pesa al armar el pedido: el total puede variar un poco.</p>}
               <p className="sf-pay">{form.payment === "online" ? "Pagás ahora con Mercado Pago. Si al pesar cambia el total, la diferencia se arregla al entregar." : form.payment ? `${PAYMENT_LABELS[form.payment].title}: pagás al recibir.` : "Pagás al recibir."}</p>
@@ -506,7 +515,11 @@ function Stepper({ qty, unit, onStep }: { qty: number; unit: StoreProduct["unit"
 
 type Totals = ReturnType<typeof cartTotals>;
 
-function CartLines({ cart, byId, iconOf, onStep }: { cart: Cart; byId: ReadonlyMap<string, StoreProduct>; iconOf: (p: StoreProduct) => CategoryIcon; onStep: (p: StoreProduct, d: 1 | -1) => void }) {
+type Badge = ReturnType<typeof promoBadge>;
+function CartLines({ cart, byId, iconOf, onStep, lineSavings = {}, badgeOf, onRemove }: {
+  cart: Cart; byId: ReadonlyMap<string, StoreProduct>; iconOf: (p: StoreProduct) => CategoryIcon; onStep: (p: StoreProduct, d: 1 | -1) => void;
+  lineSavings?: Record<string, number>; badgeOf?: (p: StoreProduct) => Badge; onRemove?: (p: StoreProduct) => void;
+}) {
   return (
     <ul className="sf-lines">
       {Object.entries(cart).map(([id, qty]) => {
@@ -514,15 +527,34 @@ function CartLines({ cart, byId, iconOf, onStep }: { cart: Cart; byId: ReadonlyM
         if (!p) return null;
         const icon = iconOf(p);
         const Icon = ICONS[icon];
+        const gross = Math.round(p.price * qty);
+        const saved = Math.round(lineSavings[id] ?? 0);
+        const badge = badgeOf?.(p) ?? null;
         return (
-          <li key={id}>
+          <li key={id} className="sf-line">
             <span className={`sf-line-thumb${p.image ? " photo" : ""}`} style={p.image ? undefined : { background: ICON_TINT[icon] }}>
-              {p.image ? <Photo src={p.image} alt="" fallback={<Icon size={18} strokeWidth={1.8} />} /> : <Icon size={18} strokeWidth={1.8} />}
+              {p.image ? <Photo src={p.image} alt="" fallback={<Icon size={24} strokeWidth={1.6} />} /> : <Icon size={24} strokeWidth={1.6} />}
             </span>
-            <div className="sf-line-name">{p.name}<small>{money(p.price)}{p.unit === "kg" ? " el kg" : ""}</small></div>
-            <div className="sf-line-right">
-              <strong>{money(Math.round(p.price * qty))}</strong>
-              <Stepper qty={qty} unit={p.unit} onStep={(d) => onStep(p, d)} />
+            <div className="sf-line-main">
+              <div className="sf-line-top">
+                <span className="sf-line-title">{p.name}</span>
+                {onRemove && (
+                  <button className="sf-line-remove" aria-label={`Sacar ${p.name}`} onClick={() => onRemove(p)}><Trash2 size={16} /></button>
+                )}
+              </div>
+              <span className="sf-line-unit">{money(p.price)}{p.unit === "kg" ? " el kg" : " c/u"}</span>
+              {badge && (
+                <span className={`sf-line-promo${saved > 0 ? " on" : ""}`}>
+                  <Tag size={12} /> {saved > 0 ? `Oferta ${badge.label}: ahorrás ${money(saved)}` : `Oferta ${badge.label}: sumá más para aprovecharla`}
+                </span>
+              )}
+              <div className="sf-line-bottom">
+                <Stepper qty={qty} unit={p.unit} onStep={(d) => onStep(p, d)} />
+                <span className="sf-line-price">
+                  {saved > 0 && <s>{money(gross)}</s>}
+                  <strong>{money(gross - saved)}</strong>
+                </span>
+              </div>
             </div>
           </li>
         );
@@ -542,9 +574,10 @@ function Totals({ totals, savings, delivery }: { totals: Totals; savings: number
   );
 }
 
-function CartPanel({ store, cart, byId, iconOf, onStep, totals, savings, delivery, onCheckout }: {
+function CartPanel({ store, cart, byId, iconOf, onStep, totals, savings, delivery, onCheckout, lineSavings, badgeOf, onRemove, onClear, onClose }: {
   store: Store["store"]; cart: Cart; byId: ReadonlyMap<string, StoreProduct>; iconOf: (p: StoreProduct) => CategoryIcon;
   onStep: (p: StoreProduct, d: 1 | -1) => void; totals: Totals; savings: number; delivery: "retiro" | "envio"; onCheckout: () => void;
+  lineSavings: Record<string, number>; badgeOf: (p: StoreProduct) => Badge; onRemove: (p: StoreProduct) => void; onClear: () => void; onClose: () => void;
 }) {
   if (totals.items === 0) {
     return (
@@ -552,23 +585,34 @@ function CartPanel({ store, cart, byId, iconOf, onStep, totals, savings, deliver
         <ShoppingCart size={34} strokeWidth={1.5} />
         <strong>Tu carrito está vacío</strong>
         <span>Tocá “Agregar” en un producto para sumarlo.</span>
+        <button className="sf-btn sf-btn-ghost" onClick={onClose}>Ver productos</button>
       </div>
     );
   }
   const freeGoal = store.delivery && store.freeDeliveryFrom ? store.freeDeliveryFrom : null;
   return (
     <div className="sf-cart">
-      {freeGoal && (
-        <div className="sf-progress">
-          <div><i style={{ width: `${Math.min(100, (totals.subtotal / freeGoal) * 100)}%` }} /></div>
-          <span>{totals.missingForFree > 0 ? <>Te faltan <b>{money(totals.missingForFree)}</b> para el envío gratis</> : <><Check size={14} /> Tenés envío gratis</>}</span>
+      <div className="sf-cart-scroll">
+        {freeGoal && (
+          <div className={`sf-progress${totals.missingForFree > 0 ? "" : " done"}`}>
+            <span>{totals.missingForFree > 0 ? <><Truck size={15} /> Te faltan <b>{money(totals.missingForFree)}</b> para el envío gratis</> : <><Check size={15} /> ¡Tenés envío gratis!</>}</span>
+            <div><i style={{ width: `${Math.min(100, (totals.subtotal / freeGoal) * 100)}%` }} /></div>
+          </div>
+        )}
+        <CartLines cart={cart} byId={byId} iconOf={iconOf} onStep={onStep} lineSavings={lineSavings} badgeOf={badgeOf} onRemove={onRemove} />
+        <div className="sf-cart-actions">
+          <button className="sf-link" onClick={onClose}><ChevronLeft size={16} /> Seguir comprando</button>
+          <button className="sf-link sf-link-muted" onClick={onClear}><Trash2 size={15} /> Vaciar carrito</button>
         </div>
-      )}
-      <CartLines cart={cart} byId={byId} iconOf={iconOf} onStep={onStep} />
-      <Totals totals={totals} savings={savings} delivery={delivery} />
-      {savings > 0 && <p className="sf-note-inline sf-note-ok">Las ofertas se descuentan al cobrar.</p>}
-      {totals.belowMin && <p className="sf-note-inline">La compra mínima es {money(store.minOrder)}: te faltan {money(totals.missingForMin)}.</p>}
-      <button className="sf-btn" disabled={totals.belowMin} onClick={onCheckout}>Finalizar compra</button>
+      </div>
+      <div className="sf-cart-foot">
+        <Totals totals={totals} savings={savings} delivery={delivery} />
+        {totals.belowMin && <p className="sf-note-inline">La compra mínima es {money(store.minOrder)}: te faltan {money(totals.missingForMin)}.</p>}
+        <button className="sf-btn sf-btn-go" disabled={totals.belowMin} onClick={onCheckout}>
+          <span>Continuar compra</span><strong>{money(Math.max(0, totals.total - savings))}</strong>
+        </button>
+        {savings > 0 && <p className="sf-cart-hint">Las ofertas ya están descontadas. Lo que va por kilo se pesa al armar el pedido.</p>}
+      </div>
     </div>
   );
 }

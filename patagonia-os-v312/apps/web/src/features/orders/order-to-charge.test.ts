@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ORDER_TO_CHARGE_KEY, matchOrderItems, orderToCharge, saveOrderToCharge, takeOrderToCharge } from "./order-to-charge";
+import { onlineDepositAccount, ORDER_TO_CHARGE_KEY, matchOrderItems, orderToCharge, saveOrderToCharge, takeOrderToCharge } from "./order-to-charge";
 import type { CustomerOrder } from "./orders-logic";
 
 function memoryStorage() {
@@ -44,4 +44,25 @@ test("separa lo que se puede vender de lo que ya no está", () => {
   const { found, missing } = matchOrderItems(orderToCharge(order), [{ id: "p1" }]);
   assert.deepEqual(found, [{ product: { id: "p1" }, quantity: 1 }]);
   assert.deepEqual(missing, ["Bombilla pico de loro"]);
+});
+
+test("onlineDepositAccount: la de Mercado Pago por nombre; si no, la única de QR o billetera", () => {
+  const cash = { id: "1", name: "Efectivo", paymentMethod: "cash" };
+  const mp = { id: "2", name: "Mercado Pago", paymentMethod: "qr" };
+  const ualá = { id: "3", name: "Ualá", paymentMethod: "digital" };
+  assert.equal(onlineDepositAccount([cash, ualá, mp])?.id, "2");
+  assert.equal(onlineDepositAccount([cash, { id: "4", name: "MP local", paymentMethod: "debit" }])?.id, "4");
+  assert.equal(onlineDepositAccount([cash, ualá])?.id, "3");
+  assert.equal(onlineDepositAccount([cash, ualá, { id: "5", name: "QR banco", paymentMethod: "qr" }]), null);
+  assert.equal(onlineDepositAccount([cash]), null);
+});
+
+test("orderToCharge: lleva si la seña se pagó online y el código", () => {
+  const base = { id: "o", branchId: "b", customerId: null, customerName: "Ana", customerPhone: null, pickupDate: "2026-12-02", pickupTime: null,
+    notes: null, total: 5000, status: "pendiente" as const, createdAt: "", items: [] };
+  const paid = orderToCharge({ ...base, deposit: 5000, paidOnline: true, publicCode: "ABC123" });
+  assert.equal(paid.paidOnline, true);
+  assert.equal(paid.code, "ABC123");
+  assert.equal(orderToCharge({ ...base, deposit: 0, paidOnline: true }).paidOnline, false);
+  assert.equal(orderToCharge({ ...base, deposit: 1000 }).paidOnline, false);
 });

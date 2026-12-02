@@ -20,6 +20,8 @@ interface OrderRow {
   deposit: number | string;
   status: OrderStatus;
   created_at: string;
+  online_pay_status?: string | null;
+  public_code?: string | null;
   customer_order_items: Array<{
     product_id: string;
     quantity: number | string;
@@ -48,6 +50,8 @@ function fromRow(r: OrderRow, names: Map<string, ProductNameUnit>): CustomerOrde
     deposit: Number(r.deposit ?? 0),
     status: r.status,
     createdAt: r.created_at,
+    paidOnline: r.online_pay_status === "aprobado",
+    publicCode: r.public_code ?? null,
     items: [...(r.customer_order_items ?? [])]
       .sort((a, b) => a.position - b.position)
       .map((i) => ({
@@ -61,7 +65,7 @@ function fromRow(r: OrderRow, names: Map<string, ProductNameUnit>): CustomerOrde
 }
 
 const SELECT =
-  "id,branch_id,customer_id,customer_name,customer_phone,pickup_date,pickup_time,notes,total,deposit,status,created_at," +
+  "id,branch_id,customer_id,customer_name,customer_phone,pickup_date,pickup_time,notes,total,deposit,status,created_at,online_pay_status,public_code," +
   "customer_order_items(product_id,quantity,unit,notes,position)";
 
 /** Los nombres van aparte (ver product-names.ts: embeber products(name) daba 403 y la lista no cargaba). */

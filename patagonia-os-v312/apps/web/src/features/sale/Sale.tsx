@@ -38,8 +38,8 @@ import { addPendingSale, getPendingSales, isRetryableError, isShiftClosedError, 
 import { closePosShift, deletePosShiftAdjustment, getOpenPosShift, listPosCashiers, listPosShiftAdjustments, listPosShiftSupplierPayments, type PosShiftSupplierPayment, listPosShiftSales, openPosShift, voidPosSale, hasPosVoidPin, type CloseShiftResult, type PosCashier, type PosShift, type PosShiftAdjustment, type PosShiftSale, type SafeDepositResult } from "./pos-shift-service";
 import { CashControlPanel } from "./CashControlPanel";
 import { formatMoney } from "../shifts/format";
-import { parseAmount } from "../../lib/money";
-import { matchOrderItems, takeOrderToCharge, type OrderToCharge } from "../orders/order-to-charge";
+import { amountInputText, parseAmount } from "../../lib/money";
+import { matchOrderItems, onlineDepositAccount, takeOrderToCharge, type OrderToCharge } from "../orders/order-to-charge";
 import { deliverOrder } from "../orders/orders-service";
 import { notifyOrdersChanged } from "../orders/useOrdersToday";
 import { buildTestTicket, getThermalPrintSettings, isThermalPrinterPaired, printBytes } from "./thermal-printer";
@@ -319,6 +319,22 @@ export function Sale() {
   useEffect(() => {
     if (chargingOrder && ticket.cart.length === 0 && !busy) setChargingOrder(null);
   }, [ticket.cart.length, chargingOrder, busy]);
+  // Pedido pagado online (tienda, 269): esa plata ya entró por Mercado Pago. Se deja cargada como primer medio (con el
+  // número de pedido como comprobante) y el cajero cobra solo el resto. Una vez por pedido; si no hay cuenta de
+  // Mercado Pago, queda el aviso para que la elija él.
+  const onlinePrefilledRef = useRef<string | null>(null);
+  const onlineAccount = useMemo(() => onlineDepositAccount(accounts), [accounts]);
+  useEffect(() => {
+    if (!chargingOrder?.paidOnline || chargingOrder.deposit <= 0 || !onlineAccount) return;
+    if (onlinePrefilledRef.current === chargingOrder.orderId) return;
+    onlinePrefilledRef.current = chargingOrder.orderId;
+    ticket.setPayments([
+      { accountId: onlineAccount.id, amount: amountInputText(chargingOrder.deposit), reference: `Pedido online ${chargingOrder.code ?? ""}`.trim() },
+      { accountId: "", amount: "", reference: "" }
+    ]);
+    ticket.setFocusRowIndex(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando llega el pedido o la cuenta
+  }, [chargingOrder, onlineAccount]);
   const {
     cart,
     itemDiscounts,
@@ -1520,7 +1536,13 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         <div className="message" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <span>
             Cobrando el pedido de <strong>{chargingOrder.customerName}</strong>. Al cobrar queda entregado.
-            {chargingOrder.deposit > 0 && (
+            {chargingOrder.deposit > 0 && chargingOrder.paidOnline && onlineAccount && (
+              <> Ya pagó <strong>{formatMoney(chargingOrder.deposit)} online</strong>: está cargado en {onlineAccount.name}. Cobrá solo el resto (si al pesar dio menos, devolvele la diferencia).</>
+            )}
+            {chargingOrder.deposit > 0 && chargingOrder.paidOnline && !onlineAccount && (
+              <> Ya pagó {formatMoney(chargingOrder.deposit)} online con Mercado Pago: dividí el pago, esa parte en la cuenta de Mercado Pago y el resto como te pague ahora.</>
+            )}
+            {chargingOrder.deposit > 0 && !chargingOrder.paidOnline && (
               <> Ya te pagó {formatMoney(chargingOrder.deposit)} de seña: dividí el pago, esa parte en la cuenta donde la recibiste (ej. Transferencia) y el resto como te pague ahora.</>
             )}
           </span>
