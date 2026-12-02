@@ -198,6 +198,9 @@ export class KretzSession implements ScaleSession {
       onProgress("leer", "Leyendo los productos de tu balanza…", i + 1, plan.toSend.length);
       const current = await this.io.readReport(p.code);
       const expected = expectedReportProduct(p);
+      // Para soporte: lo que tiene cada número en la balanza antes de tocar nada (real RPX de Darío 02/12, decimales).
+      const seen = ((this.diagnostic.leidos as unknown[] | undefined) ??= []) as unknown[];
+      if (seen.length < 40) seen.push({ plu: p.code, nombre: current?.name ?? null, precio: current?.price ?? null, decimales: current?.decimals ?? null, esperado_decimales: expected.decimals ?? null });
       // Un número con el producto de ejemplo de fábrica ("NOMBRE", o sin nombre) cuenta como libre:
       // una Report LT recién sacada de la caja lo trae así (real: M2 Alimentos, 24/10, PLU 1 "NOMBRE" a $955481 por unidad).
       if (!current || isFactoryPlaceholder(current.name)) create.push(p);
