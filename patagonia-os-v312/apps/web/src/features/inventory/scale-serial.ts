@@ -294,7 +294,17 @@ async function ensureOpen(port: SerialPort, baudRate: number): Promise<void> {
       break;
     } catch (err) {
       if (attempt >= 4 || !(err instanceof Error) || err.name !== "NetworkError") throw err;
-      await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+      // Truco del CH340 (igual que "destrabar" en kretz/port-session.ts): Windows rechaza esa velocidad pero abre en
+      // otra; abrir un instante en otra velocidad y cerrar lo destraba. Real Darío 02/12: con solo esperar no alcanzó.
+      const prime = attempt % 2 === 0 ? (baudRate === 4800 ? 115200 : 4800) : baudRate === 115200 ? 4800 : 115200;
+      try {
+        await port.open({ baudRate: prime, dataBits: 8, stopBits: 1, parity: "none" });
+        await new Promise((r) => setTimeout(r, 150));
+        await port.close();
+      } catch {
+        // si tampoco abre en otra velocidad, se espera y se reintenta igual
+      }
+      await new Promise((r) => setTimeout(r, 300 + 300 * attempt));
     }
   }
   cachedPortOpenKey = key;
