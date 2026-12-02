@@ -1,22 +1,24 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  Apple, Baby, Banknote, Beef, CalendarDays, Candy, Carrot, Check, CreditCard, Landmark, QrCode, ChevronLeft, ChevronRight, Clock, Cookie, Croissant, CupSoda, Egg, Fish, MapPin, Megaphone,
+  Apple, Baby, Banknote, Beef, CalendarDays, Candy, Carrot, Check, CreditCard, Landmark, QrCode, Wallet, Loader2, AlertCircle, ChevronLeft, ChevronRight, Clock, Cookie, Croissant, CupSoda, Egg, Fish, MapPin, Megaphone,
   MessageCircle, Milk, Minus, Package, PawPrint, Plus, Sandwich, Search, ShoppingBag, ShoppingCart, Snowflake, Sparkles, SprayCan,
   Store as StoreIcon, Tag, Truck, Utensils, Wine, X
 } from "lucide-react";
 import { argentinaToday } from "../pricing/promo-engine";
 import { ICON_TINT, categoryIcon, groupForHome, type CategoryIcon } from "./category-look";
 import {
-  ALL_PAYMENTS, PAYMENT_LABELS, addToCart, cartTotals, cleanCart, money, orderDays, promoBadge, promoFor, promoSavings, qtyText, whatsappLink,
+  ALL_PAYMENTS, PAYMENT_LABELS, paymentOrder, addToCart, cartTotals, cleanCart, money, orderDays, promoBadge, promoFor, promoSavings, qtyText, whatsappLink,
   type Cart, type PaymentMethod, type StoreProduct, type StorePromotion
 } from "./storefront-logic";
 import { isOffImage } from "./product-photos";
-import { loadPublicStore, placeOrder, type PublicStore as Store } from "./storefront-service";
+import { checkOnlinePayment, loadPublicStore, placeOrder, startOnlinePayment, type PublicStore as Store } from "./storefront-service";
+import type { OnlinePayStatus } from "./storefront-logic";
 import "./storefront.css";
 
 // Tienda online pública (migraciones 266 y 267): /tienda/<link>, con el formato de las tiendas de los súper grandes:
 // encabezado blanco con buscador y carrito, barra de rubros, banner, ofertas y filas por rubro. Sin usuario: el cliente
-// arma el carrito (queda guardado en el celular), elige retiro o envío y manda el pedido. Paga al recibir. Cae en Pedidos.
+// arma el carrito (queda guardado en el celular), elige retiro o envío y manda el pedido. Paga al recibir o, si la tienda
+// lo activó, online con Mercado Pago (269): va a pagar y vuelve a /tienda/<link>?pedido=<código>. Cae en Pedidos.
 
 const ICONS: Record<CategoryIcon, typeof Package> = {
   almacen: Package, bebidas: CupSoda, vinos: Wine, lacteos: Milk, carniceria: Beef, pescaderia: Fish, verduleria: Carrot, frutas: Apple,
@@ -52,6 +54,9 @@ export function PublicStore({ slug }: { slug: string }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ code: string; total: number; day: string } | null>(null);
+  // Vuelta de Mercado Pago (o un pago que no se pudo abrir): el código del pedido a mirar.
+  const [payCode, setPayCode] = useState<string | null>(() => new URLSearchParams(window.location.search).get("pedido")?.toUpperCase() ?? null);
+  const [autoPay, setAutoPay] = useState(false);
 
   useEffect(() => {
     void loadPublicStore(slug)
@@ -123,12 +128,22 @@ export function PublicStore({ slug }: { slug: string }) {
     if (cashWith !== null && !(cashWith > 0)) return setError("Revisá con cuánto pagás.");
     setSending(true);
     try {
+      const shown = Math.max(0, totals.total - savings);
       const r = await placeOrder(slug, {
         name: form.name, phone: form.phone, delivery: form.delivery, address: form.address, day: form.day, slot: form.slot,
         payment: form.payment, cash_with: cashWith, notes: form.notes, website: form.website,
+        ...(form.payment === "online" ? { expected_total: Math.round(shown) } : {}),
         items: Object.entries(cart).map(([product_id, quantity]) => ({ product_id, quantity }))
       });
       if (!r.ok) return setError(r.error);
+      if (form.payment === "online") {
+        setCart({});
+        window.history.replaceState(null, "", `${window.location.pathname}?pedido=${r.code}`);
+        setAutoPay(true);
+        setPayCode(r.code);
+        window.scrollTo(0, 0);
+        return;
+      }
       setDone({ code: r.code, total: Math.max(0, (r.total || totals.total) - savings), day: r.day });
       setCart({});
       setView("done");
@@ -160,6 +175,19 @@ export function PublicStore({ slug }: { slug: string }) {
       </div>
     </div>
   );
+
+  if (payCode) {
+    return (
+      <Shell>
+        {header}
+        <div className="sf-wrap">
+          <OnlinePayment slug={slug} code={payCode} autoPay={autoPay} whatsapp={store.whatsapp} storeName={store.name}
+            onBack={() => { window.history.replaceState(null, "", window.location.pathname); setPayCode(null); goShop({}); }} />
+        </div>
+        <StoreFooter store={store} offPhotos={offPhotos} />
+      </Shell>
+    );
+  }
 
   if (view === "done" && done) {
     const day = orderDays(argentinaToday().date).find((d) => d.value === done.day)?.label ?? done.day;
@@ -251,8 +279,8 @@ export function PublicStore({ slug }: { slug: string }) {
 
               <h2><span className="sf-step">4</span> ¿Cómo pagás?</h2>
               <div className="sf-choice sf-pay-choice">
-                {(store.paymentMethods ?? ALL_PAYMENTS).map((m) => {
-                  const Icon = { efectivo: Banknote, transferencia: Landmark, tarjeta: CreditCard, mercadopago: QrCode }[m];
+                {paymentOrder(store.paymentMethods ?? ALL_PAYMENTS).map((m) => {
+                  const Icon = { efectivo: Banknote, transferencia: Landmark, tarjeta: CreditCard, mercadopago: QrCode, online: Wallet }[m];
                   const promo = m === "mercadopago" ? paymentPromos.find((p) => p.accountName && /mercado\s*pago/i.test(p.accountName)) : undefined;
                   return (
                     <button key={m} className={`sf-opt${form.payment === m ? " on" : ""}`} onClick={() => setForm({ ...form, payment: m })}>
@@ -280,7 +308,7 @@ export function PublicStore({ slug }: { slug: string }) {
               <CartLines cart={cart} byId={byId} iconOf={iconOf} onStep={step} />
               <Totals totals={totals} savings={savings} delivery={form.delivery} />
               {totals.hasKg && <p className="sf-note-inline">Lo que va por kilo se pesa al armar el pedido: el total puede variar un poco.</p>}
-              <p className="sf-pay">{form.payment ? `${PAYMENT_LABELS[form.payment].title}: pagás al recibir.` : "Pagás al recibir."}</p>
+              <p className="sf-pay">{form.payment === "online" ? "Pagás ahora con Mercado Pago. Si al pesar cambia el total, la diferencia se arregla al entregar." : form.payment ? `${PAYMENT_LABELS[form.payment].title}: pagás al recibir.` : "Pagás al recibir."}</p>
               {error && <p className="sf-error">{error}</p>}
               <button className="sf-btn" disabled={sending || totals.items === 0} onClick={() => void send()}>
                 {sending ? "Enviando…" : `Confirmar pedido · ${money(Math.max(0, totals.total - savings))}`}
@@ -591,4 +619,92 @@ function Photo({ src, alt, fallback }: { src: string; alt: string; fallback: Rea
   const [broken, setBroken] = useState(false);
   if (broken) return <>{fallback}</>;
   return <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setBroken(true)} />;
+}
+
+/** Después de pedir con pago online: va a Mercado Pago y, a la vuelta, muestra cómo quedó el pago. */
+function OnlinePayment({ slug, code, autoPay, whatsapp, storeName, onBack }: {
+  slug: string; code: string; autoPay: boolean; whatsapp: string | null; storeName: string; onBack: () => void;
+}) {
+  const [state, setState] = useState<{ status: OnlinePayStatus | "cargando" | "error"; amount: number; message: string }>({ status: "cargando", amount: 0, message: "" });
+  const [going, setGoing] = useState(false);
+
+  async function look() {
+    setState((s) => ({ ...s, status: "cargando", message: "" }));
+    try {
+      const r = await checkOnlinePayment(slug, code);
+      setState({ status: r.status, amount: r.amount, message: "" });
+      return r.status;
+    } catch (err) {
+      setState({ status: "error", amount: 0, message: err instanceof Error ? err.message : "No se pudo revisar el pago." });
+      return "error";
+    }
+  }
+  async function pay() {
+    setGoing(true);
+    try {
+      const url = await startOnlinePayment(slug, code);
+      if (url) window.location.assign(url);
+      else await look();
+    } catch (err) {
+      setState((s) => ({ ...s, status: "error", message: err instanceof Error ? err.message : "No se pudo abrir el pago." }));
+    } finally {
+      setGoing(false);
+    }
+  }
+  useEffect(() => {
+    // Recién hecho el pedido o vuelta de Mercado Pago: si todavía no está pagado, se revisa unas veces más (el aviso de
+    // Mercado Pago puede tardar unos segundos).
+    let stop = false;
+    const fromMp = /[?&](collection_status|status|payment_id)=/.test(window.location.search);
+    void (async () => {
+      for (let i = 0; i < (fromMp ? 4 : 1) && !stop; i++) {
+        if (i > 0) await new Promise((r) => window.setTimeout(r, 2500));
+        if (stop) return;
+        const s = await look();
+        if (s !== "pendiente") return;
+      }
+      // Recién hecho el pedido: directo a pagar (volviendo con "atrás" desde Mercado Pago, no: ahí elige él).
+      if (autoPay && !stop) void pay();
+    })();
+    return () => {
+      stop = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, code]);
+
+  const s = state.status;
+  return (
+    <section className="sf-panel sf-done">
+      <div className={`sf-done-icon${s === "aprobado" ? "" : " sf-done-wait"}`}>
+        {s === "aprobado" ? <Check size={34} strokeWidth={3} /> : s === "cargando" || going ? <Loader2 size={30} className="sf-spin" /> : <AlertCircle size={32} />}
+      </div>
+      <h2>
+        {s === "aprobado" ? "¡Pago aprobado! Recibimos tu pedido" : going ? "Te llevamos a Mercado Pago…" : s === "cargando" ? "Revisando el pago…"
+          : s === "rechazado" ? "El pago no se aprobó" : s === "devuelto" ? "Este pago se devolvió" : s === "error" ? "No pudimos revisar el pago" : "Falta pagar el pedido"}
+      </h2>
+      <p className="sf-muted">Número de pedido</p>
+      <p className="sf-code">{code}</p>
+      {state.amount > 0 && (
+        <div className="sf-done-facts">
+          <div><span>{s === "aprobado" ? "Pagaste" : "A pagar"}</span><strong>{money(state.amount)}</strong></div>
+          <div><span>Pago</span><strong>{s === "aprobado" ? "Online, listo" : "Online con Mercado Pago"}</strong></div>
+        </div>
+      )}
+      {state.message && <p className="sf-error">{state.message}</p>}
+      {s === "aprobado" && <p className="sf-muted sf-small">{storeName} lo prepara y te avisa. Lo que va por kilo se pesa al armarlo: si el total cambia, la diferencia se arregla al entregar.</p>}
+      {(s === "rechazado" || s === "pendiente" || s === "error") && (
+        <>
+          <p className="sf-muted sf-small">{s === "rechazado" ? "Podés probar con otra tarjeta o con dinero en cuenta." : "El pedido está guardado: solo falta el pago."}</p>
+          <button className="sf-btn" disabled={going} onClick={() => void pay()}>{going ? "Abriendo…" : s === "rechazado" ? "Probar de nuevo" : "Pagar con Mercado Pago"}</button>
+          {s !== "rechazado" && <button className="sf-btn sf-btn-ghost" disabled={going} onClick={() => void look()}>Ya pagué: revisar de nuevo</button>}
+        </>
+      )}
+      {whatsapp && (
+        <a className="sf-btn sf-btn-wa" href={whatsappLink(whatsapp, `Hola! Hice el pedido ${code} en la tienda online.`)} target="_blank" rel="noreferrer">
+          <MessageCircle size={18} /> Escribirle por WhatsApp
+        </a>
+      )}
+      <button className="sf-btn sf-btn-ghost" onClick={onBack}>Volver a la tienda</button>
+    </section>
+  );
 }

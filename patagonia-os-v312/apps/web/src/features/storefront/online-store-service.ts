@@ -120,3 +120,11 @@ export function slugFrom(name: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
 }
+
+/** Si la empresa tiene la cuenta de Mercado Pago conectada (para cobrar online, migración 269). */
+export async function storeHasMercadoPago(): Promise<boolean> {
+  if (!supabase) return false;
+  const { data, error } = await supabase.rpc("online_store_has_mp");
+  if (error) return false;
+  return data === true;
+}

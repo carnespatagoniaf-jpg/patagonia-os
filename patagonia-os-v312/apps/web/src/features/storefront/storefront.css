@@ -182,6 +182,9 @@
 /* Confirmación */
 .sf-done { max-width: 540px; margin: 26px auto 0; text-align: center; display: grid; justify-items: center; gap: 6px; }
 .sf-done-icon { width: 68px; height: 68px; border-radius: 999px; background: #e7f6ee; color: var(--sf-ok); display: grid; place-items: center; margin-bottom: 6px; }
+.sf-done-icon.sf-done-wait { background: #fff4e5; color: #b54708; }
+.sf-spin { animation: sf-spin 1s linear infinite; }
+@keyframes sf-spin { to { transform: rotate(360deg); } }
 .sf-done h2 { font-size: 22px; margin-bottom: 6px; justify-content: center; }
 .sf-code { font-size: 30px; font-weight: 800; letter-spacing: .12em; }
 .sf-done-facts { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 8px; }
