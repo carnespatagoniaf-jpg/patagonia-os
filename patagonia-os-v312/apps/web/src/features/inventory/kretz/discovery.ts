@@ -215,10 +215,13 @@ const READS: { command: string; data: string; label: string }[] = [
   { command: "5005", data: "000000", label: "Primer PLU guardado en la balanza" }
 ];
 
+/** Espera para la Report vieja con DB9, que contesta en más de un segundo. */
+export const SLOW_REPLY_MS = 2500;
+
 export async function runKretzDiscovery(port: SerialPort, portLabel: string, model: KretzModel, options: DiscoveryOptions = {}): Promise<DiagnosticRecord> {
   const progress = options.onProgress ?? (() => {});
   const stop = options.shouldStop ?? (() => false);
-  const timeout = options.frameTimeoutMs ?? 500;
+  let timeout = options.frameTimeoutMs ?? 500;
   const tries = options.openTries ?? 2;
   // Solo Report (no Aura) con un adaptador USB a serie de los conocidos (CH340, PL2303, FTDI, CP210x).
   const vendor = (port.getInfo?.() ?? {}).usbVendorId;
@@ -347,6 +350,32 @@ export async function runKretzDiscovery(port: SerialPort, portLabel: string, mod
     }
     if (first.kretz) {
       record.responder = { link: primary, deviceType: first.kretz.deviceType || model.deviceTypes[0], equipmentId: first.kretz.equipmentId || id };
+    }
+
+    // Report vieja con DB9 (RPX) por adaptador USB a serie: habla a 9600 / 1 bit de stop y contesta despacio (más de
+    // 900 ms; real Darío, Don Raúl, RPX NP31P2C 02/12/2026: TX 0001 → RX 07 43 30 31 30 30 30 31 36 3c 04 a los
+    // ~1,1 s). Con la espera de 500 ms del resto de las pruebas nunca se la veía. Se prueba eso primero, con espera larga.
+    if (!record.responder && assertLines && model.id === "report-lt" && !(primary.baudRate === 9600 && primary.stopBits === 1)) {
+      const slow: SerialLink = { baudRate: 9600, stopBits: 1 };
+      progress(`Probando Report anterior con DB9 (${linkLabel(slow)}, respuesta lenta)…`);
+      try {
+        await closeQuietly(port);
+        await openLink(port, slow);
+        for (let t = 0; t < 2 && !record.responder; t++) {
+          const ex = await sendRead(port, record.exchanges, "test de conexión (Report vieja, espera larga)", slow, "C", id, "0001", "", SLOW_REPLY_MS);
+          noteExchange(ex);
+          if (ex.kretz) {
+            record.responder = { link: slow, deviceType: ex.kretz.deviceType || "C", equipmentId: ex.kretz.equipmentId || id };
+            timeout = Math.max(timeout, SLOW_REPLY_MS);
+          }
+        }
+        // Cerrado: más abajo se vuelve a abrir en la velocidad de la que contestó.
+        if (record.responder) await closeQuietly(port);
+      } catch {
+        // sigue con el resto de las pruebas
+      }
+      // Si no contestó queda cerrado: las pruebas de abajo abren el puerto cada una (no gasta otra apertura).
+      if (!record.responder) await closeQuietly(port);
     }
 
     // Por cable de red no hay velocidad, bits de stop ni "modo peso" (eso es del cable serie): solo se buscan la letra
@@ -542,7 +571,7 @@ export async function scanAllPlus(
   options: { max?: number; timeoutMs?: number; onProgress?: (text: string) => void; shouldStop?: () => boolean } = {}
 ): Promise<PluScan> {
   const max = options.max ?? 10000;
-  const timeout = options.timeoutMs ?? 1500;
+  const timeout = options.timeoutMs ?? SLOW_REPLY_MS;
   const log: DiagnosticExchange[] = [];
   const scan: PluScan = {
     model: modelId,
@@ -614,7 +643,7 @@ export async function readPluList(
   options: { max?: number; timeoutMs?: number; onProgress?: (text: string) => void; shouldStop?: () => boolean } = {}
 ): Promise<PluListResult> {
   const max = options.max ?? 10000;
-  const timeout = options.timeoutMs ?? 1500;
+  const timeout = options.timeoutMs ?? SLOW_REPLY_MS;
   const result: PluListResult = { records: [], stoppedBy: "fin", lastCode: null, lastDetail: "" };
   let after = 0;
   for (;;) {
