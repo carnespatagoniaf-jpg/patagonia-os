@@ -26,6 +26,7 @@ import { compactSupportLog } from "./support-compact";
 import { submitScaleSupportReport } from "./support-service";
 import { planScaleImport } from "./engine/scale-import";
 import { importProducts } from "../import/import-service";
+import { answeredCount, listenAll, RPX_LISTEN_COMPANIES, type ListenPort } from "./rpx-listen";
 
 /**
  * "Mis balanzas": la única pantalla de balanza que ve el cliente.
@@ -590,6 +591,9 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
             {!active && newChoice === "kretz-report" && !netRef.current && (
               <button className="my-scale-primary" onClick={() => setPhase({ kind: "red" })}>VA CON CABLE DE RED</button>
             )}
+            {!phase.net && RPX_LISTEN_COMPANIES.has(profile?.company_id ?? "") && (newChoice === "kretz-report" || (active != null && choiceForScale(active) === "kretz-report")) && (
+              <button className="secondary" onClick={() => void handleListenOldReport()}>Escuchar la balanza (Report vieja con DB9)</button>
+            )}
             {/* Balanza por red que no contesta: puede que le haya cambiado la dirección. Se busca de nuevo en la red. */}
             {phase.net && (
               <button className="my-scale-primary" onClick={() => setPhase({ kind: "red" })}>
@@ -606,6 +610,37 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
       )}
     </section>
   );
+
+  /** Barrido de solo lectura para Report viejas (RPX): ver rpx-listen.ts. Todo lo que llega va a soporte. */
+  async function handleListenOldReport() {
+    await closeSession();
+    setPhase({ kind: "trabajando", stage: "conectar", step: "permiso", text: "Preparando…" });
+    let port: SerialPort | null = null;
+    try {
+      await releaseSerialEverywhere().catch(() => null);
+      const ports = await navigator.serial.getPorts();
+      port = ports.find((p) => p.getInfo().usbVendorId === 0x1a86) ?? ports.find((p) => p.getInfo().usbVendorId != null) ?? null;
+      port ??= await navigator.serial.requestPort();
+      const info = port.getInfo();
+      const results = await listenAll(port as unknown as ListenPort, (done, total) =>
+        setPhase({ kind: "trabajando", stage: "conectar", step: "leer", text: `Escuchando la balanza en todos los formatos (no se le cambia nada)… ${done} de ${total}`, done, total })
+      );
+      const answered = answeredCount(results);
+      setPhase({
+        kind: "error",
+        canPick: false,
+        message: answered
+          ? `Listo: la balanza contestó en ${answered} de ${results.length} pruebas. Ya le llegó todo a soporte de Patagonia para descifrar cómo habla. No se le cambió nada.`
+          : "Listo: la balanza no contestó en ninguna prueba. Revisá que el adaptador esté enchufado directo a la balanza y que esté prendida. Ya le llegó el detalle a soporte."
+      });
+      reportAndShow("escucha report vieja", `contestó en ${answered} de ${results.length}`, null, {
+        escucha_rpx: { adaptador: `${(info.usbVendorId ?? 0).toString(16)}:${(info.usbProductId ?? 0).toString(16)}`, resultados: results }
+      });
+    } catch (err) {
+      setPhase({ kind: "error", canPick: false, message: `No se pudo escuchar la balanza: ${err instanceof Error ? err.message : String(err)}` });
+      reportAndShow("escucha report vieja", err, null);
+    }
+  }
 
   function handleConnectNew(choice: ScaleChoice) {
     setNewChoice(choice);
