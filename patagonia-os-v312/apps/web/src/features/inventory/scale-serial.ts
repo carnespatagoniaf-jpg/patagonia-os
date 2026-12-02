@@ -943,7 +943,7 @@ async function buildPluFrame(
   // código antes de este incidente. El bug real nunca fue este valor por
   // defecto: fue que antes se heredaba el flag viejo de iTegra en vez de
   // forzar "2" siempre.
-  const posicionDecimal = fixedDigits(2, 6);
+  const posicionDecimal = fixedDigits(reportDecimalFlag, 6);
   // Impuestos siempre en 0: el precio de Patagonia es el precio final que se cobra. Si la balanza tiene
   // un impuesto cargado en el PLU, se lo suma al imprimir (real: $10.000 → $12.100 con 21%).
   const impuesto1 = fixedDigits(0, 6);
@@ -1405,6 +1405,17 @@ export function isFactoryPluName(name: string | null | undefined): boolean {
 /** Formato de etiqueta (campo 15) con el que se graban los productos en la Report conectada. Ver kretz/report-label.ts. */
 let reportLabelCode: string = DEFAULT_REPORT_LABEL;
 
+/**
+ * Flag decimal (campo 10) con el que se graba el precio. En la Report LT "2" = pesos enteros (ver buildPluFrame).
+ * La Report vieja RPX lo interpreta al revés: con "2" imprimió $/kg 240.00 para $24.000 (real Darío 02/12/2026), así
+ * que para esa balanza se usa "0". Lo fija "Mis balanzas" según la empresa.
+ */
+let reportDecimalFlag = 2;
+
+export function setReportDecimalFlag(flag: 0 | 1 | 2): void {
+  reportDecimalFlag = flag;
+}
+
 export function setReportLabelCode(code: string): void {
   reportLabelCode = /^\d{2}$/.test(code) && code !== "00" ? code : DEFAULT_REPORT_LABEL;
 }
@@ -1459,7 +1470,7 @@ export async function readReportProduct(code: string): Promise<ReportProductFiel
 /** Report: cómo tiene que quedar grabado un producto de Patagonia (mismo armado que buildPluFrame). */
 export function expectedReportProduct(product: ScaleSyncableProduct): ReportProductFields {
   // El precio es el de Stock tal cual (reportSkipReason ya descartó centavos o precios que no entran).
-  return { name: fixedAscii(product.name, 26).trimEnd(), byWeight: product.unit === "kg", price: product.priceRetail, taxes: 0, code: Number(product.code), label: reportLabelCode, decimals: fixedDigits(2, 6), expiryDays: 0, description: "" };
+  return { name: fixedAscii(product.name, 26).trimEnd(), byWeight: product.unit === "kg", price: product.priceRetail, taxes: 0, code: Number(product.code), label: reportLabelCode, decimals: fixedDigits(reportDecimalFlag, 6), expiryDays: 0, description: "" };
 }
 
 /** Aura: ¿entrega lo vendido por producto? SOLO LECTURA (5008/5001, nunca borra). Ver kretz/aura-totals-probe.ts. */
