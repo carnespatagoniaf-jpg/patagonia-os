@@ -26,6 +26,9 @@ import { compactSupportLog } from "./support-compact";
 import { submitScaleSupportReport } from "./support-service";
 import { planScaleImport } from "./engine/scale-import";
 import { importProducts } from "../import/import-service";
+import { getBranchScaleConfig, saveBranchScaleConfig } from "../sale/scale-config-service";
+import { scaleConfigLoaded } from "../sale/scale-config-cache";
+import { systelBranchFormat } from "./systel-branch-format";
 
 /**
  * "Mis balanzas": la única pantalla de balanza que ve el cliente.
@@ -256,6 +259,7 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
       }
       // La lectura pudo descubrir con qué señales o a qué número atiende la balanza: se vuelve a guardar su conexión.
       if (branchId && key) saveBinding(key, { branchId, family: result.family, usb: result.usb });
+      if (result.family === "systel") await adoptSystelFormat(result.session.codeFormats?.()?.weighed ?? null, diag);
       if (prepared.blocker) {
         setPhase({ kind: "bloqueado", prepared });
         // Frenada por la balanza (modelo no comprobado o lectura incompleta), no por permisos: va sola a soporte. Antes
@@ -270,6 +274,28 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
       setPhase({ kind: "error", message, net, canPick: !net && (kind === "elegir_cable" || kind === "no_contesta" || kind === "otra_balanza"), canRelease: kind === "balanza_ocupada" && !allowSystelRelease && canManage });
       recordInstall(target?.key, { lastError: friendlyMessage(err).slice(0, 200), lastErrorAt: new Date().toISOString() });
       reportAndShow("conectar", err, diag);
+    }
+  }
+
+  /**
+   * La Systel dice cómo arma el código de sus etiquetas: si la sucursal no tiene formato guardado, se guarda ese, así
+   * Mostrador y la prueba de etiqueta leen bien el producto y los kilos (real Punto Carne 2, 02/12: leía "220" por 22).
+   * Nunca pisa uno que ya está; si es distinto, va a soporte. Si falla, la conexión sigue igual.
+   */
+  async function adoptSystelFormat(weighed: string | null, diag: ConnectDiag) {
+    if (!branchId || !isSupabaseConfigured || !canManage) return;
+    try {
+      const decision = systelBranchFormat(weighed, await getBranchScaleConfig(branchId));
+      if (decision.action === "guardar") {
+        await saveBranchScaleConfig(branchId, decision.config);
+        scaleConfigLoaded(branchId, decision.config);
+        diag.steps.push(`formato de etiquetas de la sucursal guardado desde la balanza (${decision.template})`);
+      } else if (decision.action === "distinto") {
+        diag.steps.push(`la balanza imprime ${decision.template} y la sucursal tiene otro formato guardado: no se cambió`);
+        void submitScaleSupportReport({ branchId, note: `Mis balanzas · formato distinto: la Systel imprime ${decision.template} y la sucursal tiene otro guardado (no se cambió)`, logText: compactSupportLog({ formato_balanza: decision.template, formato_sugerido: { ...decision.config }, pasos: diag.steps }), connections: [] }).catch(() => undefined);
+      } else if (decision.action === "nada") diag.steps.push(`formato de etiquetas: ${decision.reason}`);
+    } catch {
+      diag.steps.push("no se pudo guardar el formato de etiquetas de la sucursal (se reintenta la próxima vez)");
     }
   }
 
