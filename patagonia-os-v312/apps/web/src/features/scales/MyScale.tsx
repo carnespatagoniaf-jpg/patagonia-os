@@ -27,6 +27,7 @@ import { submitScaleSupportReport } from "./support-service";
 import { planScaleImport } from "./engine/scale-import";
 import { importProducts } from "../import/import-service";
 import { answeredCount, listenAll, RPX_LISTEN_COMPANIES, type ListenPort } from "./rpx-listen";
+import { setReportDecimalFlag } from "../inventory/scale-serial";
 
 /**
  * "Mis balanzas": la única pantalla de balanza que ve el cliente.
@@ -63,6 +64,8 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
   // companies.features 'traer_balanza', migración 173). Mucha gente ya tiene todo cargado en la balanza: es la forma
   // más rápida de arrancar. No escribe nada en la balanza ni toca productos que ya existen (planScaleImport).
   const canImport = canManage && !!branchId && isSupabaseConfigured;
+  // Report vieja RPX (solo Darío): el precio va con flag decimal "0" (con "2" imprimía 240.00 en vez de 24000).
+  setReportDecimalFlag(RPX_LISTEN_COMPANIES.has(profile?.company_id ?? "") ? 0 : 2);
   const [scales, setScales] = useState<BranchScale[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
