@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addToCart, cartTotals, cleanCart, orderDays, qtyText, whatsappLink, type StoreInfo, type StoreProduct } from "./storefront-logic";
+import { addToCart, cartTotals, cleanCart, orderDays, paymentOrder, qtyText, whatsappLink, type StoreInfo, type StoreProduct } from "./storefront-logic";
 
 const store: StoreInfo = { slug: "s", name: "Súper", pickup: true, delivery: true, deliveryFee: 1500, freeDeliveryFrom: 30000, minOrder: 3000, deliveryZones: null, hours: null, whatsapp: null, message: null, branch: null };
 const yerba: StoreProduct = { id: "y", name: "Yerba", unit: "unit", price: 2200, categoryId: null, inStock: true };
@@ -47,4 +47,9 @@ test("días para elegir y textos", () => {
   assert.equal(qtyText(1.5, "kg"), "1,5 kg");
   assert.equal(whatsappLink("011 5555-1234", "Hola"), "https://wa.me/5491155551234?text=Hola");
   assert.equal(whatsappLink("5491155551234", "a b"), "https://wa.me/5491155551234?text=a%20b");
+});
+
+test("paymentOrder: primero el pago online y el resto como estaba", () => {
+  assert.deepEqual(paymentOrder(["efectivo", "online", "tarjeta"]), ["online", "efectivo", "tarjeta"]);
+  assert.deepEqual(paymentOrder(["efectivo", "transferencia"]), ["efectivo", "transferencia"]);
 });

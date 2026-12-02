@@ -22,14 +22,24 @@ export interface StoreInfo {
   paymentMethods?: PaymentMethod[];
 }
 
-export type PaymentMethod = "efectivo" | "transferencia" | "tarjeta" | "mercadopago";
+/** "online": pagar al hacer el pedido con Mercado Pago (migración 269); los otros, al recibir. */
+export type PaymentMethod = "efectivo" | "transferencia" | "tarjeta" | "mercadopago" | "online";
 export const PAYMENT_LABELS: Record<PaymentMethod, { title: string; help: string }> = {
   efectivo: { title: "Efectivo", help: "Pagás al recibir" },
   transferencia: { title: "Transferencia", help: "Te pasamos los datos" },
   tarjeta: { title: "Tarjeta", help: "Débito o crédito, con posnet al recibir" },
-  mercadopago: { title: "Mercado Pago", help: "QR o link al recibir" }
+  mercadopago: { title: "Mercado Pago", help: "QR o link al recibir" },
+  online: { title: "Pagar ahora online", help: "Tarjeta o dinero en Mercado Pago" }
 };
+/** Los que se pagan al recibir (el online se activa aparte: necesita la cuenta de Mercado Pago conectada). */
 export const ALL_PAYMENTS: PaymentMethod[] = ["efectivo", "transferencia", "tarjeta", "mercadopago"];
+
+/** Primero "Pagar ahora online" (si está), después los de al recibir. */
+export function paymentOrder(methods: PaymentMethod[]): PaymentMethod[] {
+  return [...methods].sort((a, b) => Number(b === "online") - Number(a === "online"));
+}
+
+export type OnlinePayStatus = "pendiente" | "aprobado" | "rechazado" | "devuelto";
 
 export interface StoreProduct {
   id: string;

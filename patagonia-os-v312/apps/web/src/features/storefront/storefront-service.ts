@@ -1,5 +1,5 @@
 import { supabase } from "../../lib/supabase";
-import { ALL_PAYMENTS, type PaymentMethod, type StoreInfo, type StoreProduct, type StorePromotion } from "./storefront-logic";
+import { ALL_PAYMENTS, type OnlinePayStatus, type PaymentMethod, type StoreInfo, type StoreProduct, type StorePromotion } from "./storefront-logic";
 
 // Tienda online (migración 266). La tienda pública solo usa store_public y store_place_order (habilitadas sin usuario).
 // Si la página no tiene servidor (vista previa demo), muestra una tienda de ejemplo para ver cómo queda.
@@ -115,16 +115,40 @@ export interface PlaceOrderInput {
   slot: "" | "manana" | "tarde";
   payment: PaymentMethod;
   cash_with: number | null;
+  /** Pago online: el total que vio el cliente (con las ofertas). */
+  expected_total?: number;
   notes: string;
   website: string;
   items: Array<{ product_id: string; quantity: number }>;
 }
 
-export async function placeOrder(slug: string, input: PlaceOrderInput): Promise<{ ok: true; code: string; total: number; day: string } | { ok: false; error: string }> {
-  if (!supabase) return { ok: true, code: "DEMO01", total: 0, day: input.day };
+export async function placeOrder(slug: string, input: PlaceOrderInput): Promise<{ ok: true; code: string; total: number; day: string; payAmount: number | null } | { ok: false; error: string }> {
+  if (!supabase) return { ok: true, code: "DEMO01", total: 0, day: input.day, payAmount: null };
   const { data, error } = await supabase.rpc("store_place_order", { p_slug: slug, p_order: input });
   if (error) return { ok: false, error: "No se pudo mandar el pedido. Revisá tu conexión y probá de nuevo." };
   const r = (data ?? {}) as Record<string, unknown>;
   if (r.ok !== true) return { ok: false, error: String(r.error ?? "No se pudo tomar el pedido.") };
-  return { ok: true, code: String(r.code), total: Number(r.total ?? 0), day: String(r.day ?? input.day) };
+  return { ok: true, code: String(r.code), total: Number(r.total ?? 0), day: String(r.day ?? input.day), payAmount: r.pay_amount == null ? null : Number(r.pay_amount) };
+}
+
+// Cobro online (migración 269, Edge Function tienda-pago).
+async function payCall(body: Record<string, string>): Promise<Record<string, unknown>> {
+  if (!supabase) throw new Error("El pago online necesita el servidor.");
+  const { data, error } = await supabase.functions.invoke("tienda-pago", { body });
+  if (error) throw new Error("No se pudo conectar con el pago. Revisá tu conexión y probá de nuevo.");
+  const r = (data ?? {}) as Record<string, unknown>;
+  if (r.error) throw new Error(String(r.error));
+  return r;
+}
+
+/** Crea el cobro en Mercado Pago. Devuelve a dónde mandar al cliente (o null si ya estaba pagado). */
+export async function startOnlinePayment(slug: string, code: string): Promise<string | null> {
+  const r = await payCall({ action: "create", slug, code });
+  return r.alreadyPaid ? null : String(r.url);
+}
+
+/** Cómo quedó el pago (lo pregunta a Mercado Pago). */
+export async function checkOnlinePayment(slug: string, code: string): Promise<{ status: OnlinePayStatus; amount: number }> {
+  const r = await payCall({ action: "check", slug, code });
+  return { status: String(r.payStatus) as OnlinePayStatus, amount: Number(r.amount ?? 0) };
 }

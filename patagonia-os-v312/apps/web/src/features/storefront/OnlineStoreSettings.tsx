@@ -8,7 +8,7 @@ import { listProductCategories, type ProductCategory } from "../inventory/produc
 import { formatMoney } from "../shifts/format";
 import { ProductPhotosPanel } from "./ProductPhotosPanel";
 import { ALL_PAYMENTS, PAYMENT_LABELS } from "./storefront-logic";
-import { getOnlineStore, listOnlineProductIds, saveOnlineStore, setProductsOnline, slugFrom, type OnlineStoreSettings as Settings } from "./online-store-service";
+import { getOnlineStore, listOnlineProductIds, saveOnlineStore, setProductsOnline, slugFrom, storeHasMercadoPago, type OnlineStoreSettings as Settings } from "./online-store-service";
 
 // Tienda online (migración 266, Sistema Supermercado): el dueño o un administrador la configura (link, sucursal que
 // recibe los pedidos, retiro/envío, costos, horarios) y elige qué productos se venden online (por rubro o de a uno).
@@ -28,6 +28,7 @@ export function OnlineStoreSettings() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [hasMp, setHasMp] = useState(false);
 
   const load = useCallback(async () => {
     if (!isSupabaseConfigured) {
@@ -35,7 +36,8 @@ export function OnlineStoreSettings() {
       return;
     }
     try {
-      const [s, ids, cats] = await Promise.all([getOnlineStore(), listOnlineProductIds(), listProductCategories()]);
+      const [s, ids, cats, mp] = await Promise.all([getOnlineStore(), listOnlineProductIds(), listProductCategories(), storeHasMercadoPago()]);
+      setHasMp(mp);
       setOnline(ids);
       setCategories(cats);
       const first = branches[0];
@@ -203,6 +205,18 @@ export function OnlineStoreSettings() {
               {PAYMENT_LABELS[m].title}
             </label>
           ))}
+        </div>
+        <div style={{ marginTop: 10, padding: "10px 12px", border: "1px solid #d6dce5", borderRadius: 10, background: "#f8fafc" }}>
+          <label style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 600 }}>
+            <input type="checkbox" style={{ width: "auto" }} disabled={!hasMp && !s.paymentMethods.includes("online")} checked={s.paymentMethods.includes("online")}
+              onChange={(e) => set({ paymentMethods: e.target.checked ? [...s.paymentMethods, "online"] : s.paymentMethods.filter((x) => x !== "online") })} />
+            Cobrar online con Mercado Pago (el cliente paga al hacer el pedido)
+          </label>
+          <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>
+            {hasMp
+              ? "La plata entra a la cuenta de Mercado Pago del negocio. Lo pagado queda como seña del pedido: si al pesar cambia el total, la diferencia se cobra o se devuelve al entregar."
+              : "Primero conectá la cuenta de Mercado Pago del negocio en Caja → Control de caja → Posnet integrado (la misma clave sirve para cobrar online)."}
+          </p>
         </div>
         <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>Vacío, la tienda arma el banner sola con el envío y el retiro. Las promociones de Precios → Promociones aparecen solas como "Ofertas".</p>
         <div className="form-actions" style={{ marginTop: 12 }}>
