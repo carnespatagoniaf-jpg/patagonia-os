@@ -15,6 +15,9 @@
 export const DEFAULT_REPORT_LABEL = "01";
 
 export interface ReportLabelSample {
+  /** Flag decimal (campo 10) tal como está en la balanza: para soporte. */
+  decimals?: string;
+  price?: string;
   plu: number;
   name: string;
   label: string;

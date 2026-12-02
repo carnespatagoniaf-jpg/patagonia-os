@@ -65,7 +65,9 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
   // más rápida de arrancar. No escribe nada en la balanza ni toca productos que ya existen (planScaleImport).
   const canImport = canManage && !!branchId && isSupabaseConfigured;
   // Report vieja RPX (solo Darío): el precio va con flag decimal "0" (con "2" imprimía 240.00 en vez de 24000).
-  setReportDecimalFlag(RPX_LISTEN_COMPANIES.has(profile?.company_id ?? "") ? 0 : 2);
+  // Soporte puede probar otro valor sin publicar: companies.features "rpx_decimales_N" (N de 0 a 9).
+  const rpxFlag = (profile?.features ?? []).map((f) => /^rpx_decimales_(\d)$/.exec(f)?.[1]).find((x) => x !== undefined);
+  setReportDecimalFlag(RPX_LISTEN_COMPANIES.has(profile?.company_id ?? "") ? Number(rpxFlag ?? 0) : 2);
   const [scales, setScales] = useState<BranchScale[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -260,6 +262,8 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
       }
       // La lectura pudo descubrir con qué señales o a qué número atiende la balanza: se vuelve a guardar su conexión.
       if (branchId && key) saveBinding(key, { branchId, family: result.family, usb: result.usb });
+      // RPX de Darío: cada lectura va a soporte (decimales que tiene cada producto en la balanza).
+      if (RPX_LISTEN_COMPANIES.has(profile?.company_id ?? "")) reportAndShow("rpx lectura", `listo para pasar: ${prepared.writes} a escribir, ${prepared.ready} iguales`, diag);
       if (prepared.blocker) {
         setPhase({ kind: "bloqueado", prepared });
         // Frenada por la balanza (modelo no comprobado o lectura incompleta), no por permisos: va sola a soporte. Antes

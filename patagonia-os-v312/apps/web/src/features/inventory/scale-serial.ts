@@ -1412,7 +1412,7 @@ let reportLabelCode: string = DEFAULT_REPORT_LABEL;
  */
 let reportDecimalFlag = 2;
 
-export function setReportDecimalFlag(flag: 0 | 1 | 2): void {
+export function setReportDecimalFlag(flag: number): void {
   reportDecimalFlag = flag;
 }
 
@@ -1442,7 +1442,7 @@ export async function readReportLabelSample(max = 40): Promise<ReportLabelSample
     const fields = splitPluFields(Array.from(dataBytes).map((b) => String.fromCharCode(b)).join(""));
     const plu = Number(fields[0]);
     if (!Number.isFinite(plu) || plu <= after) break;
-    out.push({ plu, name: (fields[3] ?? "").trimEnd(), label: fields[15] ?? "" });
+    out.push({ plu, name: (fields[3] ?? "").trimEnd(), label: fields[15] ?? "", decimals: fields[10], price: fields[8] });
     after = plu;
   }
   return out;
