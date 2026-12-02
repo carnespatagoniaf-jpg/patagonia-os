@@ -28,6 +28,10 @@ export interface CustomerOrder {
   status: OrderStatus;
   createdAt: string;
   items: OrderItem[];
+  /** Tienda online (269): la seña la pagó online con Mercado Pago (aprobado). */
+  paidOnline?: boolean;
+  /** Código del pedido de la tienda online (lo ve el cliente). */
+  publicCode?: string | null;
 }
 
 export const STATUS_LABELS: Record<OrderStatus, string> = {

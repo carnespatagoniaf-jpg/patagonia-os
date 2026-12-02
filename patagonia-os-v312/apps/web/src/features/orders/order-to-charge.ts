@@ -10,6 +10,9 @@ export interface OrderToCharge {
   customerName: string;
   /** Seña que ya pagó: no se descuenta (no entró al sistema); Mostrador avisa que se cobre como parte del pago. */
   deposit: number;
+  /** La seña la pagó online con Mercado Pago (tienda online, 269): la caja la carga sola en esa cuenta. */
+  paidOnline?: boolean;
+  code?: string | null;
   items: Array<{ productId: string; productName: string; quantity: number }>;
 }
 
@@ -21,6 +24,8 @@ export function orderToCharge(order: CustomerOrder): OrderToCharge {
     branchId: order.branchId,
     customerName: order.customerName,
     deposit: order.deposit > 0 ? order.deposit : 0,
+    paidOnline: Boolean(order.paidOnline && order.deposit > 0),
+    code: order.publicCode ?? null,
     items: order.items.map((i) => ({ productId: i.productId, productName: i.productName, quantity: i.quantity }))
   };
 }
@@ -65,4 +70,13 @@ export function matchOrderItems<P extends { id: string }>(order: OrderToCharge, 
     else missing.push(item.productName);
   }
   return { found, missing };
+}
+
+/** La cuenta de cobro donde entra lo pagado online: la que se llama Mercado Pago; si no hay, la única de QR o
+ * billetera virtual. null si no se puede saber (la caja avisa y el cajero la elige). */
+export function onlineDepositAccount<A extends { id: string; name: string; paymentMethod?: string | null }>(accounts: A[]): A | null {
+  const byName = accounts.filter((a) => /mercado\s*pago|^mp\b/i.test(a.name));
+  if (byName.length > 0) return byName[0];
+  const digital = accounts.filter((a) => a.paymentMethod === "qr" || a.paymentMethod === "digital");
+  return digital.length === 1 ? digital[0] : null;
 }
