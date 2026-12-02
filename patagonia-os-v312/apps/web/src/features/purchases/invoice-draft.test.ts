@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkInvoice, draftLinesFromInvoice, matchProduct, matchSupplier, parseReadInvoice, priceText, quantityText } from "./invoice-draft";
+import { checkInvoice, draftLinesFromInvoice, invoiceTaxes, matchProduct, matchSupplier, parseReadInvoice, priceText, quantityText } from "./invoice-draft";
 
 const products = [
   { id: "bife", name: "BIFE ANCHO" },
@@ -102,4 +102,16 @@ test("avisa cuando las cuentas no cierran", () => {
 
   const badLine = parseReadInvoice({ items: [{ description: "Vacío", quantity: 3, unit: "kg", unit_price: 1000, line_total: 9000 }], total: 9000 });
   assert.match(checkInvoice(badLine).notes[0], /Renglón 1 \(Vacío\)/);
+});
+
+test("los impuestos del papel van aparte del neto de los renglones", () => {
+  // Caso real (El SHOPPING de la carne, 02/12/2026): neto 67.371,03, total 84.887,46.
+  assert.equal(invoiceTaxes({ subtotal: 67371.03, taxTotal: 14147.92, total: 84887.46 }), 17516.43);
+  // Sin subtotal: lo que sumó de impuestos.
+  assert.equal(invoiceTaxes({ subtotal: 0, taxTotal: 2100, total: 12100 }), 2100);
+  // Factura B/C o ticket: no discrimina, nada aparte.
+  assert.equal(invoiceTaxes({ subtotal: 0, taxTotal: 0, total: 12100 }), 0);
+  assert.equal(invoiceTaxes({ subtotal: 12100, taxTotal: 0, total: 12100 }), 0);
+  // Un "impuesto" igual o mayor al total es un error de lectura.
+  assert.equal(invoiceTaxes({ subtotal: 0, taxTotal: 12100, total: 12100 }), 0);
 });
