@@ -26,6 +26,8 @@ export interface CreatePurchaseInput {
   purchaseDate: string;
   invoiceNumber?: string;
   items: PurchaseLineInput[];
+  /** IVA + percepciones + otros impuestos del papel (migración 270): suman a la deuda, no al costo. */
+  taxAmount?: number;
 }
 
 export async function createPurchase(input: CreatePurchaseInput): Promise<{ id: string; total: number; carcass: PurchaseCarcassResult[] }> {
@@ -40,13 +42,17 @@ export async function createPurchase(input: CreatePurchaseInput): Promise<{ id: 
     ...(item.carcassAnimalType ? { carcass_animal_type: item.carcassAnimalType, carcass_weight: item.carcassWeight ?? null } : {})
   }));
 
-  const { data, error } = await supabase.rpc("create_purchase_transaction", {
+  const args = {
     p_branch_id: input.branchId,
     p_supplier_id: input.supplierId,
     p_purchase_date: input.purchaseDate,
     p_invoice_number: input.invoiceNumber ?? null,
     p_items: payload
-  });
+  };
+  const taxAmount = input.taxAmount ?? 0;
+  const { data, error } = taxAmount > 0
+    ? await supabase.rpc("create_purchase_with_taxes", { ...args, p_tax_amount: taxAmount })
+    : await supabase.rpc("create_purchase_transaction", args);
 
   if (error) throw toError(error);
   const carcass = ((data.carcass ?? []) as Array<{ batch_id: string; animal_type: string; cuts: number }>).map((c) => ({
@@ -165,6 +171,14 @@ export async function updatePurchaseItem(
 
   if (error) throw toError(error);
   return { purchaseId: data.purchase_id, total: Number(data.total) };
+}
+
+/** Corrige los impuestos (IVA + percepciones) de una compra ya cargada (migración 270). */
+export async function setPurchaseTaxes(purchaseId: string, taxAmount: number): Promise<{ total: number }> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { data, error } = await supabase.rpc("set_purchase_taxes", { p_purchase_id: purchaseId, p_tax_amount: taxAmount });
+  if (error) throw toError(error);
+  return { total: Number(data.total) };
 }
 
 export interface RegisterSupplierPaymentInput {
