@@ -285,7 +285,18 @@ async function ensureOpen(port: SerialPort, baudRate: number): Promise<void> {
   if (port.readable || port.writable) {
     await port.close();
   }
-  await port.open({ baudRate, dataBits: 8, stopBits, parity: "none" });
+  // Recién cerrado por la búsqueda, Windows a veces todavía no suelta el adaptador USB a serie y el open falla con
+  // NetworkError (real Darío, RPX + CH340, 02/12/2026: la búsqueda la encontró y el paso siguiente no pudo abrir).
+  // Se reintenta unas veces con una pausa corta; cualquier otro error sale enseguida.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await port.open({ baudRate, dataBits: 8, stopBits, parity: "none" });
+      break;
+    } catch (err) {
+      if (attempt >= 4 || !(err instanceof Error) || err.name !== "NetworkError") throw err;
+      await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+    }
+  }
   cachedPortOpenKey = key;
   // Report por adaptador USB a serie (DB9): DTR y RTS activos, igual que en la búsqueda (kretz/discovery.ts).
   // Las Report por Bluetooth (sin vendedor USB) y la Aura ("H") quedan como siempre.
