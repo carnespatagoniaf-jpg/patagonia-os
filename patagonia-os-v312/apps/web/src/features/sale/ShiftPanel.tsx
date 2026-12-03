@@ -731,6 +731,8 @@ export interface ShiftPanelProps {
   onToggleValeForm: () => void;
 
   showCloseConfirm: boolean;
+  /** Delivery: cadetes que todavía no rindieron (plata en la calle). null = nada. */
+  cashOnStreetWarning?: string | null;
   onRequestClose: () => void;
   /** Cajeras con PIN (vacío = no se pide quién cierra). */
   cashiers: PosCashier[];
@@ -1084,6 +1086,11 @@ export function ShiftPanel(p: ShiftPanelProps) {
       {p.showCloseConfirm && (
         <div style={{ marginTop: 14 }}>
           {p.scaleCloseControl && <ScaleCloseControl shift={shift} onStatusChange={setScaleControlStatus} />}
+          {p.cashOnStreetWarning && (
+            <p role="status" style={{ margin: "0 0 10px", padding: "8px 10px", borderRadius: 8, background: "var(--warn-soft, #fff7e6)", fontSize: 14 }}>
+              <strong>En la calle con el cadete.</strong> {p.cashOnStreetWarning}
+            </p>
+          )}
           <BlindCloseForm
             // Con 'caja_primer_conteo' el cierre es a ciegas para todos, también con el usuario del dueño (dueño 2026-12-03:
             // "así no trabajan los supermercados, conteo a ciegas y no se puede volver"): se cuenta y se cierra en un paso.

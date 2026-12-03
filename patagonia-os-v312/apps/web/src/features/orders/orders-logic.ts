@@ -50,6 +50,10 @@ export interface CustomerOrder {
   deliveredAt?: string | null;
   /** Delivery (282/284): viaje en el que ya se le avisó por WhatsApp que salió. */
   deliveryNotifiedTripId?: string | null;
+  /** La venta de Mostrador con que se cobró (196/278): al cancelar, se ofrece anularla. */
+  posSaleId?: string | null;
+  /** Retiro (285): cuándo se le avisó por WhatsApp que ya estaba listo. */
+  readyNotifiedAt?: string | null;
 }
 
 export const STATUS_LABELS: Record<OrderStatus, string> = {

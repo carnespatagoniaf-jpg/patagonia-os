@@ -151,6 +151,23 @@ export async function notifyOrder(orderId: string, phone: string | null): Promis
   return { sent: Number(r.sent ?? 0), reason: r.reason ?? null, skipped: (r.skipped ?? []).map((x) => ({ name: x.name ?? "", reason: x.reason })) };
 }
 
+/** "Ya está listo para retirar" por el WhatsApp del sistema (migración 285). Solo pedidos de retiro en estado Listo. */
+export async function notifyReady(orderId: string): Promise<{ sent: number; reason: NotifyResult["reason"]; skippedReason: "sin_telefono" | "telefono_raro" | null }> {
+  if (!supabase) {
+    const order = demoList().find((o) => o.id === orderId);
+    if (!order || order.status !== "listo" || order.delivery === "envio") throw new Error("Solo se avisa a los pedidos para retirar que están listos");
+    if ((order.customerPhone ?? "").replace(/\D/g, "").length < 10) return { sent: 0, reason: null, skippedReason: "sin_telefono" };
+    demoWrite(demoList().map((o) => (o.id === orderId ? { ...o, readyNotifiedAt: new Date().toISOString() } : o)));
+    return { sent: 1, reason: null, skippedReason: null };
+  }
+  const { data, error } = await supabase.rpc("order_notify_ready", { p_order_id: orderId });
+  if (error) throw toError(error);
+  const r = (data ?? {}) as { sent?: number; reason?: string | null };
+  const reason = r.reason === "sin_whatsapp" || r.reason === "whatsapp_desconectado" ? r.reason : null;
+  const skippedReason = r.reason === "sin_telefono" || r.reason === "telefono_raro" ? r.reason : null;
+  return { sent: Number(r.sent ?? 0), reason, skippedReason };
+}
+
 /** Marcar una entrega desde el local. */
 export async function staffMark(orderId: string, result: "entregado" | "no_estaba", method: CollectMethod | null, amount: number | null): Promise<void> {
   if (!supabase) {

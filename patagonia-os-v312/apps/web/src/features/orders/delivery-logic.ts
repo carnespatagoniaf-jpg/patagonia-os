@@ -182,6 +182,15 @@ export function notifySummary(r: NotifyResult): string {
   return parts.join(" ") || "No había clientes para avisar.";
 }
 
+/** "Listo para retirar" (285): lo que ve la cajera. null = no decir nada (el plan no tiene WhatsApp). */
+export function readySummary(name: string, r: Pick<NotifyResult, "sent" | "reason"> & { skippedReason?: "sin_telefono" | "telefono_raro" | null }): string | null {
+  if (r.sent > 0) return `Le avisamos a ${name} por WhatsApp que ya puede pasar a retirar.`;
+  if (r.reason === "sin_whatsapp") return null;
+  if (r.reason === "whatsapp_desconectado") return `No se le avisó a ${name}: el WhatsApp del sistema está desconectado. Conectalo desde WhatsApp.`;
+  if (r.skippedReason === "telefono_raro") return `No se le avisó a ${name}: el celular no se entiende (poné el código de área).`;
+  return `${name} no tiene celular cargado: no se le pudo avisar por WhatsApp.`;
+}
+
 /** Un envío necesita celular con código de área: si no, no le llega el aviso por WhatsApp. null si está bien. */
 export function deliveryPhoneProblem(isEnvio: boolean, phone: string | null | undefined): string | null {
   if (!isEnvio) return null;
@@ -197,4 +206,39 @@ export function customerByPhone<C extends { phone: string | null }>(customers: C
   if (last10.length < 10) return null;
   const hits = customers.filter((c) => (c.phone ?? "").replace(/\D/g, "").slice(-10) === last10);
   return hits.length === 1 ? hits[0] : null;
+}
+
+export interface CashOnStreet {
+  courierName: string;
+  /** Efectivo que el cadete ya cobró y todavía no rindió. */
+  cash: number;
+  /** Lo que le falta cobrar de las entregas que todavía no marcó. */
+  toCollect: number;
+}
+
+/** Al cerrar la caja: la plata de los viajes sin rendir (está en la calle, no en el cajón). Un renglón por cadete. */
+export function cashOnStreet(trips: Pick<DeliveryTrip, "id" | "status" | "courierName">[], orders: CustomerOrder[]): CashOnStreet[] {
+  const byCourier = new Map<string, CashOnStreet>();
+  for (const t of trips.filter((x) => x.status === "en_camino")) {
+    const mine = orders.filter((o) => o.deliveryTripId === t.id);
+    const toCollect = mine.filter((o) => o.status === "en_camino").reduce((s, o) => s + (amountToCollect(o) ?? 0), 0);
+    const key = t.courierName.trim().toLowerCase();
+    const prev = byCourier.get(key) ?? { courierName: t.courierName.trim(), cash: 0, toCollect: 0 };
+    byCourier.set(key, {
+      ...prev,
+      cash: Math.round((prev.cash + tripSummary(t, orders).cash) * 100) / 100,
+      toCollect: Math.round((prev.toCollect + toCollect) * 100) / 100
+    });
+  }
+  return [...byCourier.values()].filter((c) => c.cash > 0 || c.toCollect > 0);
+}
+
+/** El aviso del cierre de caja. null si no hay plata en la calle. */
+export function cashOnStreetWarning(list: CashOnStreet[], money: (n: number) => string): string | null {
+  if (list.length === 0) return null;
+  const parts = list.map((c) => {
+    const bits = [c.cash > 0 ? `tiene ${money(c.cash)} en efectivo` : null, c.toCollect > 0 ? `le falta cobrar ${money(c.toCollect)}` : null].filter(Boolean);
+    return `${c.courierName} todavía no rindió: ${bits.join(" y ")}.`;
+  });
+  return `${parts.join(" ")} Esa plata no está en el cajón: si cerrás ahora, rendilo después desde Pedidos → Delivery.`;
 }
