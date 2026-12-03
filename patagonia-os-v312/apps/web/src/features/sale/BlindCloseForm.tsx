@@ -10,8 +10,10 @@ import { changePosSalePaymentAccount, checkPosShiftCount, type PosCashier, type 
 // el total de cada posnet / transferencias SIN ver cuánto tendría que dar.
 // Recién después de "Controlar" el sistema muestra la diferencia por medio de
 // pago, propone ventas cobradas con el medio equivocado y pregunta si guardó
-// plata en la caja fuerte sin anotarla. Cada control queda guardado: el dueño
-// ve el primero aunque después se corrija.
+// plata en la caja fuerte sin anotarla. Cada control queda guardado.
+// Lo contado la primera vez NO se cambia (migración 280, dueño 2026-12-03: "la cajera no puede ir para atrás"):
+// después de ver la diferencia no hay "Volver a contar" ni "Cancelar", y si igual mandan otros números el servidor se
+// queda con los del primer conteo y cierra con ese efectivo.
 
 export interface BlindCloseFormProps {
   shift: PosShift;
@@ -131,7 +133,7 @@ export function BlindCloseForm(p: BlindCloseFormProps) {
     if (!result) return;
     if (!countIsOk(result)) {
       const lines = [`Efectivo: ${diffLabel(result.cashDifference)}`, ...result.accounts.map((r) => `${r.name}: ${diffLabel(r.difference)}`)];
-      if (!window.confirm(`La caja NO da bien:\n\n${lines.join("\n")}\n\n¿Cerrar el turno igual? El dueño va a ver esta diferencia.`)) return;
+      if (!window.confirm(`La caja NO da bien:\n\n${lines.join("\n")}\n\nSe cierra con esta diferencia y el dueño la va a ver. ¿Cerrar el turno?`)) return;
     }
     p.onConfirmClose(result.cashDeclared, Object.fromEntries(result.accounts.filter((r) => r.declared !== null).map((r) => [r.accountId, String(r.declared)])));
   }
@@ -141,7 +143,7 @@ export function BlindCloseForm(p: BlindCloseFormProps) {
       <div style={{ display: "grid", gap: 10 }}>
         <p style={{ margin: 0, fontWeight: 700 }}>Cerrar la caja</p>
         <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-          Contá los billetes del cajón y copiá el total de cada posnet y de las transferencias. El sistema no te dice cuánto tendría que dar hasta que pongas lo que contaste.
+          Contá los billetes del cajón y copiá el total de cada posnet y de las transferencias. El sistema no te dice cuánto tendría que dar hasta que pongas lo que contaste, y después no se puede cambiar.
         </p>
         {needsCashier && (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -188,7 +190,12 @@ export function BlindCloseForm(p: BlindCloseFormProps) {
     <div style={{ display: "grid", gap: 10 }}>
       <div className={ok ? "message" : "message warning"} style={{ margin: 0 }}>
         <strong>{ok ? "La caja da bien." : "La caja no da."}</strong>
-        {result.attempt > 1 && (
+        {result.locked && (
+          <span style={{ display: "block", fontSize: 13 }}>
+            La caja ya se había contado: queda lo que se contó la primera vez y no se puede cambiar.
+          </span>
+        )}
+        {result.attempt > 1 && !result.locked && (
           <span className="muted" style={{ display: "block", fontSize: 12 }}>
             Control N.º {result.attempt}. El primer conteo dio {diffLabel(result.firstCashDifference)} en efectivo y quedó guardado.
           </span>
@@ -242,10 +249,11 @@ export function BlindCloseForm(p: BlindCloseFormProps) {
       ))}
 
       {error && <p className="num-negative" style={{ margin: 0 }}>{error}</p>}
+      <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+        Lo contado ya quedó guardado y no se puede cambiar. Si hay diferencia, el dueño la ve en Control de caja.
+      </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button disabled={p.busy} onClick={confirmClose}>{p.busy ? "Cerrando…" : ok ? "Cerrar caja" : "Cerrar igual con diferencia"}</button>
-        <button className="secondary" onClick={() => setResult(null)}>Volver a contar</button>
-        <button className="secondary" onClick={p.onCancel}>Cancelar</button>
+        <button disabled={p.busy} onClick={confirmClose}>{p.busy ? "Cerrando…" : ok ? "Cerrar caja" : "Cerrar con la diferencia"}</button>
       </div>
     </div>
   );
