@@ -7,7 +7,7 @@
 //
 // La clave de acceso (Access Token) de Mercado Pago es DEL NEGOCIO (la plata entra a su cuenta, no a la nuestra). Se
 // guarda cifrada (AES-GCM) en payment_terminal_credentials, que no tiene políticas: solo esta función la lee. Secreto
-// del cifrado: POS_VAULT_KEY (32 bytes en base64); si no está, ARCA_VAULT_KEY (el mismo de los certificados de ARCA).
+// del cifrado: POS_VAULT_KEY (32 bytes en base64). Desde la auditoría del 02/12 ya no cae en ARCA_VAULT_KEY.
 //
 // Acciones (POST JSON, con la sesión del usuario):
 //   { action: "status" }                            dueño/admin: si hay clave cargada (últimos 4) y las terminales asignadas.
@@ -35,7 +35,8 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const VAULT_KEY = Deno.env.get("POS_VAULT_KEY") || Deno.env.get("ARCA_VAULT_KEY") || "";
+// Clave propia del posnet y la tienda (auditoría 02/12, A-03): ya no se usa la de ARCA.
+const VAULT_KEY = Deno.env.get("POS_VAULT_KEY") ?? "";
 const MP_API = "https://api.mercadopago.com";
 /** Lo más que se manda a un posnet de una vez (evita un importe absurdo por un error de tipeo). */
 const MAX_AMOUNT = 50_000_000;
@@ -57,7 +58,7 @@ type Row = any;
 // ---------- cifrado de la clave de Mercado Pago ----------
 
 async function vaultKey(): Promise<CryptoKey> {
-  if (!VAULT_KEY) throw new Error("Falta el secreto POS_VAULT_KEY (o ARCA_VAULT_KEY) en la Edge Function.");
+  if (!VAULT_KEY) throw new Error("Falta el secreto POS_VAULT_KEY en la Edge Function.");
   const raw = Uint8Array.from(atob(VAULT_KEY), (c) => c.charCodeAt(0));
   return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
