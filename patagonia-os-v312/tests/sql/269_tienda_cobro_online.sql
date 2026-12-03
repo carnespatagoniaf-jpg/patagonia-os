@@ -13,7 +13,7 @@ insert into products (id, company_id, code, name, unit, cost, price_retail, sell
 insert into inventory_movements (company_id, branch_id, product_id, movement_type, quantity, reason) values
   ('00000000-0000-0000-0000-0000000e2691', '00000000-0000-0000-0000-0000000e2692', '00000000-0000-0000-0000-0000000e2695', 'adjustment', 50, 'Inicial');
 
-create temp table _o (code text, id uuid);
+create temp table _o (code text, id uuid, token text);
 grant all on _o to public;
 
 set local role authenticated;
@@ -74,7 +74,7 @@ begin
   exception when insufficient_privilege then null;
   end;
   begin
-    perform public.store_order_for_payment('super-269', 'X');
+    perform public.store_order_for_payment('super-269', 'X', 'Y');
     raise exception 'anon leyó un pedido';
   exception when insufficient_privilege then null;
   end;
@@ -82,7 +82,7 @@ end;
 $$;
 reset role;
 
-update _o set id = (select id from customer_orders where public_code = _o.code and company_id = '00000000-0000-0000-0000-0000000e2691');
+update _o set (id, token) = (select id, pay_token from customer_orders where public_code = _o.code and company_id = '00000000-0000-0000-0000-0000000e2691');
 
 set local role service_role;
 do $$
@@ -92,7 +92,8 @@ declare
   r jsonb;
   o record;
 begin
-  r := public.store_order_for_payment('super-269', lower(v_code));
+  -- Desde la 275 hace falta la clave del pago.
+  r := public.store_order_for_payment('super-269', lower(v_code), (select token from _o));
   if (r->>'order_id')::uuid <> v_id or r->>'pay_status' <> 'pendiente' or (r->>'pay_amount')::numeric <> 5000 then raise exception 'pedido a cobrar mal: %', r; end if;
   select * into o from customer_orders where id = v_id;
   if o.notes not like '%PAGO ONLINE pendiente ($5.000)%' or o.deposit <> 0 then raise exception 'nota inicial mal: %', o.notes; end if;

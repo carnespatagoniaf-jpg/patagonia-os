@@ -56,6 +56,8 @@ export function PublicStore({ slug }: { slug: string }) {
   const [done, setDone] = useState<{ code: string; total: number; day: string } | null>(null);
   // Vuelta de Mercado Pago (o un pago que no se pudo abrir): el código del pedido a mirar.
   const [payCode, setPayCode] = useState<string | null>(() => new URLSearchParams(window.location.search).get("pedido")?.toUpperCase() ?? null);
+  // La clave del pago (275): viaja solo en el link del propio cliente.
+  const [payToken, setPayToken] = useState<string>(() => new URLSearchParams(window.location.search).get("t")?.toLowerCase() ?? "");
   const [autoPay, setAutoPay] = useState(false);
 
   useEffect(() => {
@@ -145,8 +147,10 @@ export function PublicStore({ slug }: { slug: string }) {
       if (!r.ok) return setError(r.error);
       if (form.payment === "online") {
         setCart({});
-        window.history.replaceState(null, "", `${window.location.pathname}?pedido=${r.code}`);
+        const token = r.payToken ?? "";
+        window.history.replaceState(null, "", `${window.location.pathname}?pedido=${r.code}${token ? `&t=${token}` : ""}`);
         setAutoPay(true);
+        setPayToken(token);
         setPayCode(r.code);
         window.scrollTo(0, 0);
         return;
@@ -190,7 +194,7 @@ export function PublicStore({ slug }: { slug: string }) {
       <Shell>
         {header}
         <div className="sf-wrap">
-          <OnlinePayment slug={slug} code={payCode} autoPay={autoPay} whatsapp={store.whatsapp} storeName={store.name}
+          <OnlinePayment slug={slug} code={payCode} token={payToken} autoPay={autoPay} whatsapp={store.whatsapp} storeName={store.name}
             onBack={() => { window.history.replaceState(null, "", window.location.pathname); setPayCode(null); goShop({}); }} />
         </div>
         <StoreFooter store={store} offPhotos={offPhotos} />
@@ -666,8 +670,8 @@ function Photo({ src, alt, fallback }: { src: string; alt: string; fallback: Rea
 }
 
 /** Después de pedir con pago online: va a Mercado Pago y, a la vuelta, muestra cómo quedó el pago. */
-function OnlinePayment({ slug, code, autoPay, whatsapp, storeName, onBack }: {
-  slug: string; code: string; autoPay: boolean; whatsapp: string | null; storeName: string; onBack: () => void;
+function OnlinePayment({ slug, code, token, autoPay, whatsapp, storeName, onBack }: {
+  slug: string; code: string; token: string; autoPay: boolean; whatsapp: string | null; storeName: string; onBack: () => void;
 }) {
   const [state, setState] = useState<{ status: OnlinePayStatus | "cargando" | "error"; amount: number; message: string }>({ status: "cargando", amount: 0, message: "" });
   const [going, setGoing] = useState(false);
@@ -675,7 +679,7 @@ function OnlinePayment({ slug, code, autoPay, whatsapp, storeName, onBack }: {
   async function look() {
     setState((s) => ({ ...s, status: "cargando", message: "" }));
     try {
-      const r = await checkOnlinePayment(slug, code);
+      const r = await checkOnlinePayment(slug, code, token);
       setState({ status: r.status, amount: r.amount, message: "" });
       return r.status;
     } catch (err) {
@@ -686,7 +690,7 @@ function OnlinePayment({ slug, code, autoPay, whatsapp, storeName, onBack }: {
   async function pay() {
     setGoing(true);
     try {
-      const url = await startOnlinePayment(slug, code);
+      const url = await startOnlinePayment(slug, code, token);
       if (url) window.location.assign(url);
       else await look();
     } catch (err) {
@@ -714,7 +718,7 @@ function OnlinePayment({ slug, code, autoPay, whatsapp, storeName, onBack }: {
       stop = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, code]);
+  }, [slug, code, token]);
 
   const s = state.status;
   return (

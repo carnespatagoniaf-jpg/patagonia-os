@@ -4,23 +4,28 @@
 // plata entra a la cuenta del súper, no a la nuestra.
 //
 // Sin sesión (la tienda es pública): deploy con --no-verify-jwt. Nada de lo que llega se cree: el pedido se busca por
-// tienda + código, el importe sale de la base y el estado del pago se pregunta SIEMPRE a Mercado Pago con la clave del
-// negocio.
+// tienda + código + clave del pago (275: 32 letras al azar que viajan solo en el link del cliente), el importe sale de
+// la base y el estado del pago se pregunta SIEMPRE a Mercado Pago con la clave del negocio.
+// Auditoría 02/12 (A-03): clave de cifrado propia (POS_VAULT_KEY, ya no la de ARCA), aviso de Mercado Pago firmado y
+// tope de consultas por origen (store_payment_throttle).
 //
-//   POST { action: "create", slug, code }   crea el cobro del pedido y devuelve { url } (a donde mandar al cliente).
-//   POST { action: "check", slug, code }    pregunta a Mercado Pago cómo quedó y devuelve { payStatus, amount }.
-//   ?o=<pedido>  (aviso de Mercado Pago, notification_url): hace lo mismo que "check" para ese pedido.
+//   POST { action: "create", slug, code, token }   crea el cobro del pedido y devuelve { url } (a donde mandar al cliente).
+//   POST { action: "check", slug, code, token }    pregunta a Mercado Pago cómo quedó y devuelve { payStatus, amount }.
+//   ?o=<pedido>&s=<firma>  (aviso de Mercado Pago, notification_url): hace lo mismo que "check" para ese pedido.
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const VAULT_KEY = Deno.env.get("POS_VAULT_KEY") || Deno.env.get("ARCA_VAULT_KEY") || "";
+const VAULT_KEY = Deno.env.get("POS_VAULT_KEY") ?? "";
 const MP_API = "https://api.mercadopago.com";
 const DEFAULT_SITE = "https://app.patagoniasystem.com.ar";
 /** Desde dónde se puede volver después de pagar (la app publicada, sus vistas previas y la compu de desarrollo). */
 const SITE_OK = /^(https:\/\/([a-z0-9-]+\.)?patagoniasystem\.com\.ar|https:\/\/([a-z0-9-]+--)?sistemapatagonia\.netlify\.app|http:\/\/localhost:\d{2,5})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Pedidos a la función por minuto: por origen (la tienda) y por pedido (los avisos de Mercado Pago). */
+const MAX_PER_ORIGIN = 20;
+const MAX_PER_ORDER = 20;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -36,7 +41,7 @@ type Row = any;
 // ---------- la clave del negocio (mismo cifrado que mp-point) ----------
 
 async function vaultKey(): Promise<CryptoKey> {
-  if (!VAULT_KEY) throw new Error("Falta el secreto POS_VAULT_KEY (o ARCA_VAULT_KEY) en la Edge Function.");
+  if (!VAULT_KEY) throw new Error("Falta el secreto POS_VAULT_KEY en la Edge Function.");
   const raw = Uint8Array.from(atob(VAULT_KEY), (c) => c.charCodeAt(0));
   return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
 }
@@ -69,17 +74,49 @@ async function mp(token: string, method: string, path: string, body?: unknown): 
   return data;
 }
 
+// ---------- firma del aviso y tope ----------
+
+/** Firma del pedido para el aviso de Mercado Pago: solo esta función la sabe armar (con la clave de servicio). */
+async function signOrder(orderId: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(`tienda-pago:${SERVICE_ROLE_KEY}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(orderId)));
+  return Array.from(mac.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function sameText(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function allowed(admin: SupabaseClient, key: string, max: number): Promise<boolean> {
+  const { data, error } = await admin.rpc("store_payment_throttle", { p_key: key, p_max: max });
+  if (error) {
+    // Si el tope no responde, no se corta el cobro.
+    console.error("tienda-pago: tope", error);
+    return true;
+  }
+  return data !== false;
+}
+
+function originOf(req: Request): string {
+  const forwarded = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
+  return `ip:${forwarded || req.headers.get("cf-connecting-ip") || "desconocido"}`;
+}
+
 // ---------- el pedido ----------
 
-async function orderFor(admin: SupabaseClient, slug: unknown, code: unknown): Promise<Row> {
+async function orderFor(admin: SupabaseClient, slug: unknown, code: unknown, token: unknown): Promise<Row> {
   const s = String(slug ?? "").trim().toLowerCase();
   const c = String(code ?? "").trim().toUpperCase();
-  if (!/^[a-z0-9-]{2,60}$/.test(s) || !/^[0-9A-F]{6}$/.test(c)) throw new UserError("No encontramos el pedido.");
-  const { data, error } = await admin.rpc("store_order_for_payment", { p_slug: s, p_code: c });
+  const t = String(token ?? "").trim().toLowerCase();
+  if (!/^[a-z0-9-]{2,60}$/.test(s) || !/^[0-9A-F]{6}$/.test(c) || !/^[0-9a-f]{32}$/.test(t)) throw new UserError("No encontramos el pedido.");
+  const { data, error } = await admin.rpc("store_order_for_payment", { p_slug: s, p_code: c, p_token: t });
   if (error) throw error;
   if (!data?.ok) throw new UserError(String(data?.error ?? "No encontramos el pedido."));
   if (data.payment_method !== "online" || !data.pay_status) throw new UserError("Este pedido se paga al recibir.");
-  return { ...data, slug: s };
+  return { ...data, slug: s, token: t };
 }
 
 function siteFrom(req: Request): string {
@@ -88,7 +125,7 @@ function siteFrom(req: Request): string {
 }
 
 async function create(admin: SupabaseClient, req: Request, body: Row) {
-  const order = await orderFor(admin, body.slug, body.code);
+  const order = await orderFor(admin, body.slug, body.code, body.token);
   if (order.pay_status === "aprobado") return { alreadyPaid: true };
   if (order.pay_status === "devuelto") throw new UserError("Este pago ya se devolvió. Escribile al negocio.");
   if (order.status === "cancelado" || order.status === "entregado") throw new UserError("Este pedido ya no se puede pagar.");
@@ -99,7 +136,7 @@ async function create(admin: SupabaseClient, req: Request, body: Row) {
 
   const token = await tokenFor(admin, order.company_id);
   const site = siteFrom(req);
-  const back = `${site}/tienda/${order.slug}?pedido=${order.code}`;
+  const back = `${site}/tienda/${order.slug}?pedido=${order.code}&t=${order.token}`;
   const pref = await mp(token, "POST", "/checkout/preferences", {
     items: [{ id: order.code, title: `Pedido ${order.code} · ${String(order.store_name).slice(0, 120)}`, quantity: 1, unit_price: amount, currency_id: "ARS" }],
     payer: { name: String(order.customer_name ?? "").slice(0, 80) },
@@ -107,7 +144,7 @@ async function create(admin: SupabaseClient, req: Request, body: Row) {
     back_urls: { success: back, failure: back, pending: back },
     // Mercado Pago solo vuelve solo a una dirección https.
     ...(back.startsWith("https://") ? { auto_return: "approved" } : {}),
-    notification_url: `${SUPABASE_URL}/functions/v1/tienda-pago?o=${order.order_id}`,
+    notification_url: `${SUPABASE_URL}/functions/v1/tienda-pago?o=${order.order_id}&s=${await signOrder(order.order_id)}`,
     // Aprobado o rechazado en el momento: sin cupones de pago en efectivo que quedan "pendientes" días.
     binary_mode: true,
     payment_methods: { excluded_payment_types: [{ id: "ticket" }, { id: "atm" }] },
@@ -137,7 +174,7 @@ async function sync(admin: SupabaseClient, orderId: string, companyId: string) {
 }
 
 async function check(admin: SupabaseClient, body: Row) {
-  const order = await orderFor(admin, body.slug, body.code);
+  const order = await orderFor(admin, body.slug, body.code, body.token);
   const synced = await sync(admin, order.order_id, order.company_id);
   return { payStatus: synced ?? order.pay_status, amount: Number(order.pay_amount) };
 }
@@ -155,6 +192,10 @@ Deno.serve(async (req) => {
   if (orderParam !== null) {
     // Aviso de Mercado Pago. Con 200 deja de reintentar; con 500 (Mercado Pago o la base fallaron) vuelve a avisar.
     if (!UUID.test(orderParam)) return new Response("ok");
+    // Sin firma (o con una que no es nuestra) no es un aviso que armamos nosotros: se ignora.
+    const signature = new URL(req.url).searchParams.get("s") ?? "";
+    if (!sameText(signature, await signOrder(orderParam))) return new Response("ok");
+    if (!(await allowed(admin, `o:${orderParam}`, MAX_PER_ORDER))) return new Response("ok");
     try {
       await notification(admin, orderParam);
       return new Response("ok");
@@ -165,6 +206,9 @@ Deno.serve(async (req) => {
   }
   if (req.method !== "POST") return jsonResponse({ error: "Método no permitido" }, 405);
   try {
+    if (!(await allowed(admin, originOf(req), MAX_PER_ORIGIN))) {
+      return jsonResponse({ error: "Muchos intentos seguidos. Esperá un minuto y probá de nuevo." });
+    }
     const body = await req.json().catch(() => ({}));
     switch (body.action) {
       case "create":

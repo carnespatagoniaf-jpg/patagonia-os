@@ -122,16 +122,17 @@ export interface PlaceOrderInput {
   items: Array<{ product_id: string; quantity: number }>;
 }
 
-export async function placeOrder(slug: string, input: PlaceOrderInput): Promise<{ ok: true; code: string; total: number; day: string; payAmount: number | null } | { ok: false; error: string }> {
-  if (!supabase) return { ok: true, code: "DEMO01", total: 0, day: input.day, payAmount: null };
-  const { data, error } = await supabase.rpc("store_place_order", { p_slug: slug, p_order: input });
+export async function placeOrder(slug: string, input: PlaceOrderInput): Promise<{ ok: true; code: string; total: number; day: string; payAmount: number | null; payToken: string | null } | { ok: false; error: string }> {
+  if (!supabase) return { ok: true, code: "DEMO01", total: 0, day: input.day, payAmount: null, payToken: null };
+  // store_place_order_pay (275) = store_place_order + la clave del pago online, que va solo en el link del cliente.
+  const { data, error } = await supabase.rpc("store_place_order_pay", { p_slug: slug, p_order: input });
   if (error) return { ok: false, error: "No se pudo mandar el pedido. Revisá tu conexión y probá de nuevo." };
   const r = (data ?? {}) as Record<string, unknown>;
   if (r.ok !== true) return { ok: false, error: String(r.error ?? "No se pudo tomar el pedido.") };
-  return { ok: true, code: String(r.code), total: Number(r.total ?? 0), day: String(r.day ?? input.day), payAmount: r.pay_amount == null ? null : Number(r.pay_amount) };
+  return { ok: true, code: String(r.code), total: Number(r.total ?? 0), day: String(r.day ?? input.day), payAmount: r.pay_amount == null ? null : Number(r.pay_amount), payToken: typeof r.pay_token === "string" ? r.pay_token : null };
 }
 
-// Cobro online (migración 269, Edge Function tienda-pago).
+// Cobro online (migración 269, Edge Function tienda-pago). Desde la 275 pide la clave del pago además del código.
 async function payCall(body: Record<string, string>): Promise<Record<string, unknown>> {
   if (!supabase) throw new Error("El pago online necesita el servidor.");
   const { data, error } = await supabase.functions.invoke("tienda-pago", { body });
@@ -142,13 +143,13 @@ async function payCall(body: Record<string, string>): Promise<Record<string, unk
 }
 
 /** Crea el cobro en Mercado Pago. Devuelve a dónde mandar al cliente (o null si ya estaba pagado). */
-export async function startOnlinePayment(slug: string, code: string): Promise<string | null> {
-  const r = await payCall({ action: "create", slug, code });
+export async function startOnlinePayment(slug: string, code: string, token: string): Promise<string | null> {
+  const r = await payCall({ action: "create", slug, code, token });
   return r.alreadyPaid ? null : String(r.url);
 }
 
 /** Cómo quedó el pago (lo pregunta a Mercado Pago). */
-export async function checkOnlinePayment(slug: string, code: string): Promise<{ status: OnlinePayStatus; amount: number }> {
-  const r = await payCall({ action: "check", slug, code });
+export async function checkOnlinePayment(slug: string, code: string, token: string): Promise<{ status: OnlinePayStatus; amount: number }> {
+  const r = await payCall({ action: "check", slug, code, token });
   return { status: String(r.payStatus) as OnlinePayStatus, amount: Number(r.amount ?? 0) };
 }
