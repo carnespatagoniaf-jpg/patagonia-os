@@ -1679,3 +1679,15 @@ button.ws-card-button:hover { border-color: #c3cad5; }
 .wa-qr { display: block; border: 1px solid var(--line); border-radius: var(--r); padding: 6px; background: #fff; }
 .wa-steps { margin: 8px 0 10px; padding-left: 20px; line-height: 1.6; }
 .wa-status-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+
+/* Pestaña Reuniones del panel (AdminMeetings) */
+.meetings { display: grid; gap: 14px; }
+.meeting-day { display: grid; gap: 10px; }
+.meeting-day-title { margin: 4px 0 0; font-size: 14px; text-transform: capitalize; color: #697386; }
+.meeting-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.meeting-time { font-size: 22px; font-weight: 800; color: #18202b; }
+.meeting-stage { font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: #f1f3f5; color: #495057; }
+.meeting-stage-demo, .meeting-stage-alta { background: #ebfbee; color: #2b8a3e; }
+.meeting-card .admin-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.pa .pa-legacy .sales-wa-button.meeting-meet, .meeting-meet { background: #1a73e8; }
+.meeting-cancelled summary { cursor: pointer; list-style: none; margin-bottom: 10px; }
