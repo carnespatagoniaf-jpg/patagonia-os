@@ -35,6 +35,8 @@ export interface OrderRow {
   collected_amount?: number | string | null;
   delivered_at?: string | null;
   delivery_notified_trip_id?: string | null;
+  pos_sale_id?: string | null;
+  ready_notified_at?: string | null;
   customer_order_items: Array<{
     product_id: string;
     quantity: number | string;
@@ -80,6 +82,8 @@ function fromRow(r: OrderRow, names: Map<string, ProductNameUnit>): CustomerOrde
     collectedAmount: numOrNull(r.collected_amount),
     deliveredAt: r.delivered_at ?? null,
     deliveryNotifiedTripId: r.delivery_notified_trip_id ?? null,
+    posSaleId: r.pos_sale_id ?? null,
+    readyNotifiedAt: r.ready_notified_at ?? null,
     items: [...(r.customer_order_items ?? [])]
       .sort((a, b) => a.position - b.position)
       .map((i) => ({
@@ -98,7 +102,7 @@ const BASE_COLUMNS =
 /** Delivery (278). Si la base todavía no tiene la 278 (42703), se lee sin estas columnas. */
 const DELIVERY_COLUMNS =
   "delivery,delivery_address,delivery_fee,payment_method,cash_with,charged_total,collect_amount,delivery_trip_id,delivery_result," +
-  "collected_method,collected_amount,delivered_at,delivery_notified_trip_id,";
+  "collected_method,collected_amount,delivered_at,delivery_notified_trip_id,pos_sale_id,ready_notified_at,";
 let SELECT = BASE_COLUMNS + DELIVERY_COLUMNS + ITEMS;
 
 /** Corre la consulta; si falta una columna de Delivery, la repite sin ellas (y no las vuelve a pedir). */

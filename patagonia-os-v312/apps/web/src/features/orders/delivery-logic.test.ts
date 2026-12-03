@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   amountToCollect,
+  cashOnStreet,
+  cashOnStreetWarning,
   courierLink,
   courierWhatsAppText,
   customerByPhone,
@@ -11,6 +13,7 @@ import {
   mapsLink,
   notifySummary,
   phoneDigits,
+  readySummary,
   settleDifference,
   tripSummary,
   weightWarnings
@@ -151,4 +154,36 @@ test("el celular encuentra al cliente de Clientes", () => {
   assert.equal(customerByPhone(customers, "11 4444-3333")?.id, "a");
   assert.equal(customerByPhone(customers, "221 5551234"), null); // dos con el mismo: no adivina
   assert.equal(customerByPhone(customers, "4444"), null);
+});
+
+test("cierre de caja: la plata que está con el cadete", () => {
+  const trips = [
+    { id: "t", status: "en_camino" as const, courierName: "Juan" },
+    { id: "r", status: "rendido" as const, courierName: "Leo" },
+    { id: "v", status: "en_camino" as const, courierName: "Vacío" },
+    { id: "t2", status: "en_camino" as const, courierName: "juan " }
+  ];
+  const orders = [
+    order({ id: "1", deliveryTripId: "t", status: "entregado", deliveryResult: "entregado", collectedMethod: "efectivo", collectedAmount: 12000 }),
+    order({ id: "2", deliveryTripId: "t", status: "entregado", deliveryResult: "entregado", collectedMethod: "qr", collectedAmount: 5000 }),
+    order({ id: "3", deliveryTripId: "t", status: "en_camino", collectAmount: 8000.5 }),
+    order({ id: "4", deliveryTripId: "r", status: "entregado", deliveryResult: "entregado", collectedMethod: "efectivo", collectedAmount: 999 }),
+    order({ id: "5", deliveryTripId: "v", status: "en_camino", collectAmount: 0 }),
+    order({ id: "6", deliveryTripId: "t2", status: "en_camino", collectAmount: 1000 })
+  ];
+  const list = cashOnStreet(trips, orders);
+  assert.deepEqual(list, [{ courierName: "Juan", cash: 12000, toCollect: 9000.5 }]);
+  assert.equal(
+    cashOnStreetWarning(list, (n) => `$${n}`),
+    "Juan todavía no rindió: tiene $12000 en efectivo y le falta cobrar $9000.5. Esa plata no está en el cajón: si cerrás ahora, rendilo después desde Pedidos → Delivery."
+  );
+  assert.equal(cashOnStreetWarning([], String), null);
+});
+
+test("listo para retirar: lo que ve la cajera", () => {
+  assert.equal(readySummary("Marta", { sent: 1, reason: null }), "Le avisamos a Marta por WhatsApp que ya puede pasar a retirar.");
+  assert.equal(readySummary("Marta", { sent: 0, reason: "sin_whatsapp" }), null);
+  assert.match(readySummary("Marta", { sent: 0, reason: "whatsapp_desconectado" }) ?? "", /desconectado/);
+  assert.match(readySummary("Marta", { sent: 0, reason: null, skippedReason: "telefono_raro" }) ?? "", /código de área/);
+  assert.match(readySummary("Marta", { sent: 0, reason: null, skippedReason: "sin_telefono" }) ?? "", /no tiene celular/);
 });

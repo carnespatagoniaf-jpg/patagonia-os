@@ -8,7 +8,7 @@ import { isSupabaseConfigured, supabase } from "../../lib/supabase";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { hasScaleFlag, SCALE_FLAG } from "../scales/scale-flags";
-import { can, isSupermercado, planAllows } from "../auth/permissions";
+import { can, deliveryEnabled, isSupermercado, planAllows } from "../auth/permissions";
 import { barcodeMap, type ProductBarcode } from "../products/barcode-scan";
 import { listBarcodes } from "../products/barcodes-service";
 import { readRegisterNo, saveRegisterNo } from "./register-no";
@@ -41,8 +41,8 @@ import { formatMoney } from "../shifts/format";
 import { amountInputText, parseAmount } from "../../lib/money";
 import { deliveryFeeLine, matchOrderItems, onlineDepositAccount, takeOrderToCharge, type OrderToCharge } from "../orders/order-to-charge";
 import { deliverOrder } from "../orders/orders-service";
-import { deliveryOrderCharged } from "../orders/delivery-service";
-import { weightWarnings } from "../orders/delivery-logic";
+import { deliveryOrderCharged, loadDeliveryBoard } from "../orders/delivery-service";
+import { cashOnStreet, cashOnStreetWarning, weightWarnings } from "../orders/delivery-logic";
 import { notifyOrdersChanged } from "../orders/useOrdersToday";
 import { buildTestTicket, getThermalPrintSettings, isThermalPrinterPaired, printBytes } from "./thermal-printer";
 import { pingPrintAgent } from "./printer-agent";
@@ -202,6 +202,22 @@ export function Sale() {
   const [showShiftTotals, setShowShiftTotals] = useState(false);
   const [openingCashInput, setOpeningCashInput] = useState("");
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  // Delivery: al ir a cerrar, avisa la plata que todavía está con el cadete (viajes sin rendir).
+  const [streetWarning, setStreetWarning] = useState<string | null>(null);
+  const withDelivery = deliveryEnabled(profile);
+  useEffect(() => {
+    setStreetWarning(null);
+    if (!showCloseConfirm || !withDelivery || !branchId) return;
+    let alive = true;
+    loadDeliveryBoard(branchId)
+      .then((board) => {
+        if (alive) setStreetWarning(cashOnStreetWarning(cashOnStreet(board.trips, board.orders), formatMoney));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [showCloseConfirm, withDelivery, branchId]);
   const [closeSummary, setCloseSummary] = useState<CloseShiftResult | null>(null);
   // "Controlar la balanza al cerrar" (migración 164): de la empresa; el dueño lo cambia en "Control de caja".
   const [scaleCloseOverride, setScaleCloseOverride] = useState<boolean | null>(null);
@@ -1774,6 +1790,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             showValeForm={showValeForm}
             onToggleValeForm={() => setShowValeForm((v) => !v)}
             showCloseConfirm={showCloseConfirm}
+            cashOnStreetWarning={streetWarning}
             onRequestClose={() => {
               if (pendingSales.length > 0) {
                 setMessage("Todavía hay ventas sin subir al servidor -- sincronizalas antes de cerrar el turno para que el total esté completo.");

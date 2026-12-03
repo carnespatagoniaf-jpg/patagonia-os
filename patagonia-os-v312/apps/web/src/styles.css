@@ -1227,6 +1227,10 @@ input[type="file"], main textarea { max-width: 100%; }
 .order-card-money { margin: 0; font-size: 14px; }
 .order-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 340px; }
 .order-card-actions button { padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+.order-cancel-ask { grid-column: 1 / -1; display: grid; gap: 8px; background: var(--warn-soft, #fff7e6); border-radius: 8px; padding: 10px; font-size: 14px; }
+.order-cancel-ask p { margin: 0; }
+.order-cancel-ask input { max-width: 220px; }
+.order-cancel-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .order-form-label { margin: 14px 0 6px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
 .order-product-picks { display: flex; flex-wrap: wrap; gap: 6px; }
 .order-product-picks button { padding: 6px 10px; font-size: 13px; }

@@ -31,6 +31,9 @@ import {
 } from "./orders-logic";
 import { listOrders, listOverdueBefore, setOrderStatus } from "./orders-service";
 import { notifyOrdersChanged } from "./useOrdersToday";
+import { notifyReady } from "./delivery-service";
+import { readySummary } from "./delivery-logic";
+import { hasPosVoidPin, voidPosSale } from "../sale/pos-shift-service";
 
 // Pedidos de clientes (migración 187, pantalla a pedido 'pedidos'): el cuaderno de cada local, siempre de la sucursal
 // elegida (nunca suma sucursales). Reemplaza el papelito que se pierde: el cajero
@@ -91,6 +94,11 @@ export function Orders() {
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [printing, setPrinting] = useState<CustomerOrder | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Cancelar un pedido que ya se cobró en Mostrador: se ofrece anular la venta (con el PIN de anulación si hay).
+  const [cancelling, setCancelling] = useState<CustomerOrder | null>(null);
+  const [cancelPin, setCancelPin] = useState("");
+  const [cancelNeedsPin, setCancelNeedsPin] = useState(false);
+  const canNotify = whatsappEnabled(profile);
   const [now, setNow] = useState(() => new Date());
   const [boardVersion, setBoardVersion] = useState(0);
 
@@ -141,6 +149,13 @@ export function Orders() {
   }
 
   async function changeStatus(order: CustomerOrder, status: OrderStatus) {
+    if (status === "cancelado" && order.posSaleId && isSupabaseConfigured) {
+      // Ya se cobró: la venta sigue en la caja si no se anula.
+      setCancelling(order);
+      setCancelPin("");
+      setCancelNeedsPin(await hasPosVoidPin().catch(() => false));
+      return;
+    }
     if (status === "cancelado" && !window.confirm(`¿Cancelar el pedido de ${order.customerName}?`)) return;
     setBusyId(order.id);
     setMessage("");
@@ -148,8 +163,57 @@ export function Orders() {
       await setOrderStatus(order.id, status);
       await reload();
       notifyOrdersChanged();
+      if (status === "listo" && order.delivery !== "envio" && canNotify) await sendReady(order);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudo cambiar el pedido.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  /** "Ya está listo para retirar" por el WhatsApp del sistema (285). Sale solo al marcar listo; el botón lo reenvía. */
+  async function sendReady(order: CustomerOrder) {
+    try {
+      const r = await notifyReady(order.id);
+      const text = readySummary(order.customerName, r);
+      if (text) setMessage(text);
+      await reload();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "No se pudo avisar por WhatsApp.");
+    }
+  }
+
+  async function confirmCancel(voidSale: boolean) {
+    const order = cancelling;
+    if (!order) return;
+    if (voidSale && cancelNeedsPin && !cancelPin.trim()) {
+      setMessage("Poné el PIN de anulación para anular la venta.");
+      return;
+    }
+    setBusyId(order.id);
+    setMessage("");
+    try {
+      if (voidSale && order.posSaleId) {
+        const r = await voidPosSale(order.posSaleId, `Se canceló el pedido de ${order.customerName}`, cancelNeedsPin ? cancelPin.trim() : null);
+        if (!r.ok) {
+          const why = r.error ?? "No se pudo anular la venta.";
+          setMessage(
+            /turno/i.test(why)
+              ? `${why} La venta es de un turno que ya se cerró: hacé una devolución desde Mostrador y después cancelá el pedido.`
+              : why
+          );
+          return;
+        }
+      }
+      await setOrderStatus(order.id, "cancelado");
+      setCancelling(null);
+      await reload();
+      notifyOrdersChanged();
+      setBoardVersion((v) => v + 1);
+      setMessage(voidSale ? `Pedido de ${order.customerName} cancelado y la venta anulada (la plata y el stock vuelven).` : `Pedido de ${order.customerName} cancelado. La venta quedó hecha.`);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : "No se pudo cancelar.";
+      setMessage(/turno/i.test(why) ? `${why} Si la venta es de un turno cerrado, hacé una devolución desde Mostrador.` : why);
     } finally {
       setBusyId(null);
     }
@@ -216,6 +280,11 @@ export function Orders() {
           {canEdit && order.status === "pendiente" && !(withDelivery && order.delivery === "envio") && (
             <button disabled={busyId === order.id} onClick={() => void changeStatus(order, "listo")}>Marcar listo</button>
           )}
+          {canEdit && canNotify && order.status === "listo" && order.delivery !== "envio" && (
+            <button className="secondary" disabled={busyId === order.id} onClick={() => void sendReady(order)}>
+              {order.readyNotifiedAt ? "Reenviar aviso" : "Avisar por WhatsApp"}
+            </button>
+          )}
           {canCharge && isOpen(order) && order.items.length > 0 && (
             <button onClick={() => chargeInSale(order)}>Cobrar en Mostrador</button>
           )}
@@ -232,6 +301,22 @@ export function Orders() {
             </>
           )}
         </div>
+        {cancelling?.id === order.id && (
+          <div className="order-cancel-ask" role="dialog" aria-label="Cancelar pedido cobrado">
+            <p>
+              <strong>Este pedido ya se cobró en Mostrador{order.chargedTotal ? ` (${formatMoney(order.chargedTotal)})` : ""}.</strong> Si lo cancelás,
+              ¿anulamos también la venta? Así la plata sale de la caja y el stock vuelve.
+            </p>
+            {cancelNeedsPin && (
+              <input type="password" inputMode="numeric" placeholder="PIN de anulación" value={cancelPin} onChange={(e) => setCancelPin(e.target.value)} />
+            )}
+            <div className="order-cancel-actions">
+              <button disabled={busyId === order.id} onClick={() => void confirmCancel(true)}>Cancelar y anular la venta</button>
+              <button className="secondary" disabled={busyId === order.id} onClick={() => void confirmCancel(false)}>Cancelar solo el pedido</button>
+              <button className="secondary" disabled={busyId === order.id} onClick={() => setCancelling(null)}>Volver</button>
+            </div>
+          </div>
+        )}
       </li>
     );
   }
