@@ -26,7 +26,7 @@ import { downloadScaleExportCsv } from "./scale-export";
 import { ScaleSyncPanel } from "./ScaleSyncPanel";
 import { SystelPanel } from "./systel/SystelPanel";
 import { ScaleLinksPanel } from "../scales/sale/ScaleLinksPanel";
-import { SYSTEL_PILOT_COMPANIES } from "./systel/systel-pilot";
+import { hasScaleFlag, SCALE_FLAG } from "../scales/scale-flags";
 import { MyScale } from "../scales/MyScale";
 import { ScaleSupportTools } from "../scales/ScaleSupportTools";
 import { ScaleButton } from "../scales/ScaleButton";
@@ -1012,7 +1012,7 @@ export function Inventory() {
           </div>
           {planAllows(profile, "estandar") && (
             <ScaleSupportTools>
-              {SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? "") ? (
+              {hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features) ? (
                 <SystelPanel products={scaleProducts} pilot extra={<ScaleLinksPanel branchId={branchId} products={scaleProducts} />} />
               ) : (
                 <ScaleSyncPanel products={scaleProducts} onDownloadCsv={() => downloadScaleExportCsv(scaleProducts, categories)} />

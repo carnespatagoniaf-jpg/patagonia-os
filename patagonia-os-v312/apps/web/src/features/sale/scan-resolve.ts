@@ -197,7 +197,7 @@ export function resolveScan(rawInput: string, products: Product[], config: Scale
   const exact = active.find((p) => p.code === raw);
   if (exact) return { type: "product", product: exact };
 
-  // Aura con inicio "22" en un local que tiene además otra balanza (AURA_PREFIX_22_BRANCHES, El Abastero 25/11/2026).
+  // Aura con inicio "22" en un local que tiene además otra balanza (companies.features balanza_aura_22@<sucursal>, El Abastero 25/11/2026).
   if (config.auraPrefix22 && /^22\d{11}$/.test(raw) && validEan13(raw)) return resolveAura22(raw, products);
   // Sin lectura doble de los "20": la Aura de El Abastero ya imprime con "22" (REAL 25/11/2026, "22 001 2126600 4" =
   // NALGA $21.266). Probar un "20" también como Aura podía cruzarse con la Report (su Nalga es el 1). Un "20" es de la Report.

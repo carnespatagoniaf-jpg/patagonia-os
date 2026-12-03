@@ -10,8 +10,8 @@ import { buildKretzFrame, toHex } from "../inventory/kretz/kretz-frame";
  * pedido de peso y un Enter). Ningún comando de alta, baja, borrado ni configuración.
  */
 
-/** Por ahora solo para Darío (Don Raúl carnes vacunas), pedido del dueño 02/12/2026. */
-export const RPX_LISTEN_COMPANIES = new Set(["e24262f6-927a-4647-a7aa-c6e92e0d2d57"]);
+// Se habilita por empresa con companies.features "balanza_rpx_escuchar" (scale-flags.ts). Primero: Darío (Don Raúl
+// carnes vacunas), pedido del dueño 02/12/2026.
 
 export interface ListenFraming {
   baudRate: number;
