@@ -3,9 +3,9 @@ import { useAuth } from "../auth/AuthProvider";
 import { unreadTotal } from "./whatsapp-service";
 import { useWhatsAppLive } from "./useWhatsAppLive";
 
-// Sin tiempo real, cada 5 s; con tiempo real (migración 273) se lee al cambiar un chat y cada 60 s de respaldo.
+// Sin tiempo real, cada 5 s; con tiempo real (migración 273) se lee al cambiar un chat y cada 30 s de respaldo.
 const POLL_FAST_MS = 5000;
-const POLL_LIVE_MS = 60000;
+const POLL_LIVE_MS = 30000;
 
 /** Mensajes de WhatsApp sin leer (migración 217), para el número del menú, con la pestaña a la vista. */
 export function useWhatsAppUnread(enabled: boolean): number {

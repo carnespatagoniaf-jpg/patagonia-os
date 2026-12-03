@@ -16,12 +16,12 @@ import { useWhatsAppLive } from "./useWhatsAppLive";
 
 // WhatsApp en la caja (migración 217, pantalla a pedido 'whatsapp'): los mensajes que le mandan al WhatsApp del local,
 // contestarlos y mandar la lista de precios. Desde la 273 la base avisa en tiempo real cuando llega o cambia algo y
-// la pantalla vuelve a leer en ese momento; la consulta periódica queda de respaldo (cada 30 s), y si el aviso en
+// la pantalla vuelve a leer en ese momento; la consulta periódica queda de respaldo (cada 10 s), y si el aviso en
 // tiempo real no conecta se sigue consultando cada 2 s como antes.
 
 // Cada 2 s sin tiempo real (antes 6 y 4): el dueño pidió que los mensajes aparezcan más rápido (30/11/2026).
 const POLL_FAST_MS = 2000;
-const POLL_LIVE_MS = 30000;
+const POLL_LIVE_MS = 10000;
 const NAME_KEY = "patagonia-whatsapp-lista-nombre";
 const errorText = (err: unknown, fallback: string) => (err instanceof Error ? err.message : (err as { message?: string })?.message ?? fallback);
 const chatTitle = (c: WaChat) => c.contactName || formatPhone(c.waId);
