@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, KeyRound, LayoutDashboard, LifeBuoy, LogOut, MapPin, MessageCircle, Plus, Trash2, TrendingUp, Users, Wallet } from "lucide-react";
+import { Building2, CalendarClock, KeyRound, LayoutDashboard, LifeBuoy, LogOut, MapPin, MessageCircle, Plus, Trash2, TrendingUp, Users, Wallet } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 import {
   COMPANY_FEATURES, PROVINCES, createClient, deleteClient, deleteCompanyPayment, listCompanies, listCompanyFeatures, listCompanyPayments, listCompanyPlans, registerCompanyPayment,
@@ -21,6 +21,7 @@ import { todayIso } from "../shifts/format";
 import { grantScaleSupportAccess, listScaleSupportAccess, revokeScaleSupportAccess } from "../scales/support-access";
 import { parseAmount } from "../../lib/money";
 import { AdminSalesPipeline } from "./AdminSalesPipeline";
+import { AdminMeetings } from "./AdminMeetings";
 import { whatsappLink, type Lead } from "./sales-pipeline";
 import { AdminScaleReports } from "./AdminScaleReports";
 import { AdminMercadoPago } from "./AdminMercadoPago";
@@ -49,7 +50,7 @@ const BILLING_TONE: Record<BillingStatus, Tone> = {
   none: "neutral"
 };
 
-type AdminTab = "resumen" | "clientes" | "ventas" | "contactos" | "finanzas" | "soporte";
+type AdminTab = "resumen" | "clientes" | "ventas" | "reuniones" | "contactos" | "finanzas" | "soporte";
 
 function formatMoney(value: number) {
   return new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(value);
@@ -1001,7 +1002,7 @@ export function AdminCreateClient() {
   }
 
   const detailCompany = detailId ? companies.find((c) => c.id === detailId) ?? null : null;
-  const tabTitles: Record<AdminTab, string> = { resumen: "Resumen", clientes: "Clientes", ventas: "Ventas", contactos: "Contactos", finanzas: "Finanzas", soporte: "Soporte" };
+  const tabTitles: Record<AdminTab, string> = { resumen: "Resumen", clientes: "Clientes", ventas: "Ventas", reuniones: "Reuniones", contactos: "Contactos", finanzas: "Finanzas", soporte: "Soporte" };
   return (
     <AdminThemeRoot className="pa-shell">
       <div className="pa-container">
@@ -1027,6 +1028,7 @@ export function AdminCreateClient() {
             { key: "resumen", label: "Resumen", icon: LayoutDashboard },
             { key: "clientes", label: "Clientes", icon: Building2 },
             { key: "ventas", label: "Ventas", icon: TrendingUp },
+            { key: "reuniones", label: "Reuniones", icon: CalendarClock },
             { key: "contactos", label: "Contactos", icon: Users },
             { key: "finanzas", label: "Finanzas", icon: Wallet },
             { key: "soporte", label: "Soporte", icon: LifeBuoy, count: pendingReports }
@@ -1072,6 +1074,8 @@ export function AdminCreateClient() {
           )}
 
           {tab === "contactos" && <AdminContacts onScheduled={() => setPipelineReloadKey((k) => k + 1)} />}
+
+          {tab === "reuniones" && <AdminMeetings onChanged={() => setPipelineReloadKey((k) => k + 1)} />}
 
           {tab === "ventas" && <AdminSalesPipeline companies={companies} onCreateFromLead={createFromLead} reloadKey={pipelineReloadKey} />}
         </div>

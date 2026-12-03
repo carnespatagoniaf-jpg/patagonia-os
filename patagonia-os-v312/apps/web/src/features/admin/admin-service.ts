@@ -2,6 +2,7 @@ import { supabase } from "../../lib/supabase";
 import type { Plan } from "../auth/permissions";
 import type { CompanyUsage, Lead, LeadStage } from "./sales-pipeline";
 import type { KommoSyncStatus } from "./contacts";
+import type { DemoMeeting } from "./meetings";
 import type { MpSubscription } from "./mercadopago";
 import type { Currency, FinKind, FinOverview, FinPartner } from "./finance";
 import { toError } from "../../lib/supabase-error";
@@ -402,6 +403,45 @@ export async function listLeads(): Promise<Lead[]> {
     repliedAt: row.replied_at ?? null,
     kommoContactId: row.kommo_contact_id ?? null
   }));
+}
+
+/** Reuniones (demos) agendadas por la página de Google (migración 283). */
+export async function listDemoMeetings(): Promise<DemoMeeting[]> {
+  if (!supabase) return [];
+
+  const { data, error } = await supabase.rpc("list_demo_meetings");
+  if (error) throw toError(error);
+
+  interface Row {
+    lead_id: string; business_name: string; contact_name: string | null; phone: string | null; city: string | null; stage: LeadStage;
+    company_id: string | null; demo_at: string; meet_link: string | null; email: string | null; branches: string | null; scale: string | null;
+    current_system: string | null; cancelled_at: string | null; note: string | null;
+  }
+  return ((data ?? []) as Row[]).map((row) => ({
+    leadId: row.lead_id,
+    businessName: row.business_name,
+    contactName: row.contact_name,
+    phone: row.phone,
+    city: row.city,
+    stage: row.stage,
+    companyId: row.company_id,
+    demoAt: row.demo_at,
+    meetLink: row.meet_link,
+    email: row.email,
+    branches: row.branches,
+    scale: row.scale,
+    currentSystem: row.current_system,
+    cancelledAt: row.cancelled_at,
+    note: row.note
+  }));
+}
+
+/** "Ya vio la demo": el interesado pasa a la etapa Demo (si estaba en Contacto o Perdido). */
+export async function markDemoSeen(leadId: string): Promise<void> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+
+  const { error } = await supabase.rpc("mark_demo_seen", { p_lead_id: leadId });
+  if (error) throw toError(error);
 }
 
 /** Estado de la sincronización con Kommo (migración 208). Null si falta la migración o no hay datos. */

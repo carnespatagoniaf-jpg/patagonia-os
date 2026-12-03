@@ -119,6 +119,18 @@ function rpc(name: string, args: Record<string, unknown> = {}): unknown {
         usage_30d: [{ page: "sale", companies: 9 }, { page: "inventory", companies: 8 }, { page: "customers", companies: 7 }, { page: "purchases", companies: 5 }, { page: "invoicing", companies: 3 }],
         unanswered_7d: [{ question: "¿Cómo cargo una oferta 2x1?", count: 3, companies: ["Súper Los Andes"] }]
       };
+    case "list_demo_meetings": {
+      const at = (days: number, hour: number) => { const d = new Date(Date.now() + days * DAY); d.setUTCHours(hour + 3, 0, 0, 0); return d.toISOString(); };
+      const base = { phone: null, city: null, stage: "contacto", company_id: null, meet_link: "https://meet.google.com/abc-defg-hij", email: null, branches: null, scale: null, current_system: null, cancelled_at: null, note: null };
+      return [
+        { ...base, lead_id: "m1", business_name: "Carnicería Los Hermanos", contact_name: "Diego Paz", phone: "2974 555-111", city: "Comodoro Rivadavia", demo_at: at(0, 18), email: "diego@ejemplo.com", branches: "2", scale: "Systel Cuora", current_system: "Excel" },
+        { ...base, lead_id: "m2", business_name: "Granja El Ceibo", contact_name: "Raúl", phone: "3456 555-333", city: "Concordia", demo_at: at(1, 10), branches: "1", scale: "Kretz Report" },
+        { ...base, lead_id: "m3", business_name: "Pollería La Gallina", contact_name: null, phone: "11 5555-4444", demo_at: at(4, 16), current_system: "Ninguno" },
+        { ...base, lead_id: "m4", business_name: "Fiambrería Don Luis", contact_name: "Luis", phone: "351 555-777", demo_at: at(-2, 11), branches: "1" },
+        { ...base, lead_id: "m5", business_name: "Carnes Mario", contact_name: "Mario", phone: "221 555-888", demo_at: at(2, 12), cancelled_at: iso(-0.5) }
+      ];
+    }
+    case "mark_demo_seen": return null;
     case "list_platform_leads":
       return [
         { id: "l1", business_name: "Carnicería Los Hermanos", contact_name: "Diego", phone: "2974 555-111", province: "Chubut", city: "Comodoro Rivadavia", stage: "contacto", source: "Kommo", note: "Preguntó si anda con balanza Systel", next_contact_on: date(0), lost_reason: null, company_id: null, created_at: iso(-2), attempts: 1, last_contacted_at: iso(-2), replied_at: null, kommo_contact_id: 1001 },
