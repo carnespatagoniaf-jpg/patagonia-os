@@ -7,6 +7,7 @@ import {
   deliveryColumns,
   inFavor,
   mapsLink,
+  notifySummary,
   phoneDigits,
   settleDifference,
   tripSummary,
@@ -123,4 +124,14 @@ test("aviso de pesaje: más de 10 % distinto, solo productos por kilo", () => {
   assert.deepEqual(weightWarnings([{ productId: "vacio", productName: "Vacío", quantity: 1 }], [{ productId: "vacio", quantity: 0.85, unit: "kg" }]), [
     { productName: "Vacío", ordered: 1, real: 0.85, change: -0.15 }
   ]);
+});
+
+test("aviso al cliente: lo que se le muestra al local", () => {
+  assert.equal(notifySummary({ sent: 2, reason: null, skipped: [] }), "Le avisamos por WhatsApp a 2 clientes que su pedido salió.");
+  assert.equal(
+    notifySummary({ sent: 1, reason: null, skipped: [{ name: "Ana", reason: "sin_telefono" }, { name: "Leo", reason: "telefono_raro" }] }),
+    "Le avisamos por WhatsApp a 1 cliente que su pedido salió. Sin celular: Ana. Celular que no se entiende (poné código de área): Leo."
+  );
+  assert.match(notifySummary({ sent: 0, reason: "whatsapp_desconectado", skipped: [] }), /desconectado/);
+  assert.equal(notifySummary({ sent: 0, reason: null, skipped: [] }), "No había clientes para avisar.");
 });
