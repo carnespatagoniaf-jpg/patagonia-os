@@ -11,7 +11,8 @@ import { changePosSalePaymentAccount, checkPosShiftCount, type PosCashier, type 
 // Recién después de "Controlar" el sistema muestra la diferencia por medio de
 // pago, propone ventas cobradas con el medio equivocado y pregunta si guardó
 // plata en la caja fuerte sin anotarla. Cada control queda guardado.
-// Lo contado la primera vez NO se cambia (migración 280, dueño 2026-12-03: "la cajera no puede ir para atrás"):
+// Con companies.features 'caja_primer_conteo' (281, por ahora solo Carnes Patagonia) lo contado la primera vez NO se
+// cambia (migración 280, dueño 2026-12-03: "la cajera no puede ir para atrás"):
 // después de ver la diferencia no hay "Volver a contar" ni "Cancelar", y si igual mandan otros números el servidor se
 // queda con los del primer conteo y cierra con ese efectivo.
 
@@ -29,6 +30,8 @@ export interface BlindCloseFormProps {
   /** Cajera (sin "Control de caja"): cuenta UNA vez y se cierra; no ve cuánto tendría que dar (2026-10-28, como en
    * un supermercado). El detalle y las correcciones las ve el dueño en "Control de caja". */
   oneShot?: boolean;
+  /** Sin "Volver a contar" ni "Cancelar" después de controlar (companies.features 'caja_primer_conteo', 281). */
+  firstCountLocked?: boolean;
 }
 
 function diffClass(diff: number | null) {
@@ -133,7 +136,7 @@ export function BlindCloseForm(p: BlindCloseFormProps) {
     if (!result) return;
     if (!countIsOk(result)) {
       const lines = [`Efectivo: ${diffLabel(result.cashDifference)}`, ...result.accounts.map((r) => `${r.name}: ${diffLabel(r.difference)}`)];
-      if (!window.confirm(`La caja NO da bien:\n\n${lines.join("\n")}\n\nSe cierra con esta diferencia y el dueño la va a ver. ¿Cerrar el turno?`)) return;
+      if (!window.confirm(`La caja NO da bien:\n\n${lines.join("\n")}\n\n¿Cerrar el turno igual? El dueño va a ver esta diferencia.`)) return;
     }
     p.onConfirmClose(result.cashDeclared, Object.fromEntries(result.accounts.filter((r) => r.declared !== null).map((r) => [r.accountId, String(r.declared)])));
   }
@@ -143,7 +146,7 @@ export function BlindCloseForm(p: BlindCloseFormProps) {
       <div style={{ display: "grid", gap: 10 }}>
         <p style={{ margin: 0, fontWeight: 700 }}>Cerrar la caja</p>
         <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-          Contá los billetes del cajón y copiá el total de cada posnet y de las transferencias. El sistema no te dice cuánto tendría que dar hasta que pongas lo que contaste, y después no se puede cambiar.
+          Contá los billetes del cajón y copiá el total de cada posnet y de las transferencias. El sistema no te dice cuánto tendría que dar hasta que pongas lo que contaste{p.firstCountLocked ? ", y después no se puede cambiar" : ""}.
         </p>
         {needsCashier && (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -249,11 +252,13 @@ export function BlindCloseForm(p: BlindCloseFormProps) {
       ))}
 
       {error && <p className="num-negative" style={{ margin: 0 }}>{error}</p>}
-      <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+      {p.firstCountLocked && <p className="muted" style={{ margin: 0, fontSize: 12 }}>
         Lo contado ya quedó guardado y no se puede cambiar. Si hay diferencia, el dueño la ve en Control de caja.
-      </p>
+      </p>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button disabled={p.busy} onClick={confirmClose}>{p.busy ? "Cerrando…" : ok ? "Cerrar caja" : "Cerrar con la diferencia"}</button>
+        <button disabled={p.busy} onClick={confirmClose}>{p.busy ? "Cerrando…" : ok ? "Cerrar caja" : p.firstCountLocked ? "Cerrar con la diferencia" : "Cerrar igual con diferencia"}</button>
+        {!p.firstCountLocked && <button className="secondary" onClick={() => setResult(null)}>Volver a contar</button>}
+        {!p.firstCountLocked && <button className="secondary" onClick={p.onCancel}>Cancelar</button>}
       </div>
     </div>
   );

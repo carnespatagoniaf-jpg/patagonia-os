@@ -206,6 +206,8 @@ export function Sale() {
   // "Controlar la balanza al cerrar" (migración 164): de la empresa; el dueño lo cambia en "Control de caja".
   const [scaleCloseOverride, setScaleCloseOverride] = useState<boolean | null>(null);
   const scaleCloseControl = scaleCloseOverride ?? (profile?.features?.includes("control_balanza") ?? false);
+  /** Cierre sin volver atrás (companies.features 'caja_primer_conteo', migración 281; por ahora solo Carnes Patagonia). */
+  const firstCountLocked = profile?.features?.includes("caja_primer_conteo") ?? false;
   const [closeDetail, setCloseDetail] = useState<PosShiftSale[]>([]);
   /** Foto de los "Movimiento de caja" (egresos a la caja fuerte, ingresos,
    * traspasos) del turno que se acaba de cerrar -- para que el dueño pueda
@@ -1784,6 +1786,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             }}
             onSafeDeposit={publishSafeDeposit}
             scaleCloseControl={scaleCloseControl}
+            firstCountLocked={firstCountLocked}
             onCreateSupplier={async (name) => (await createSupplier({ name, category: "" })).id}
             onMessage={setMessage}
             publishReceipt={publishMovementReceipt}

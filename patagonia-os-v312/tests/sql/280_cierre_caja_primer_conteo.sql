@@ -1,9 +1,10 @@
--- Pruebas de la migración 280: el primer conteo del cierre de caja no se puede cambiar. Se deshace al final.
+-- Pruebas de las migraciones 280 y 281: con 'caja_primer_conteo' el primer conteo del cierre de caja no se puede
+-- cambiar; sin esa opción sigue como antes. Se deshace al final.
 \set ON_ERROR_STOP 1
 begin;
 
 insert into companies (id, name, client_number, plan, features) values
-  ('00000000-0000-0000-0000-00000000c281', 'Caja 280', 9280, 'full', '{}');
+  ('00000000-0000-0000-0000-00000000c281', 'Caja 280', 9280, 'full', '{caja_primer_conteo}');
 insert into branches (id, company_id, name) values
   ('00000000-0000-0000-0000-00000000c282', '00000000-0000-0000-0000-00000000c281', 'Centro');
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000c283', 'duenio@caja280');
@@ -84,6 +85,20 @@ begin
   v_close := public.close_pos_shift(v_shift, 5000);
   if (v_close ->> 'difference')::numeric <> 0 or (v_close ->> 'counted_cash')::numeric <> 5000 then
     raise exception 'cierre sin conteo: %', v_close;
+  end if;
+
+  -- Una empresa sin la opción: puede volver a contar y cierra con lo último que manda (como antes de la 280).
+  update companies set features = '{}' where id = '00000000-0000-0000-0000-00000000c281';
+  r := public.open_pos_shift(v_br, 5000);
+  v_shift := (r ->> 'id')::uuid;
+  r := public.check_pos_shift_count(v_shift, jsonb_build_object('cash', 4000, 'accounts', '[]'::jsonb));
+  r := public.check_pos_shift_count(v_shift, jsonb_build_object('cash', 5000, 'accounts', '[]'::jsonb));
+  if (r ->> 'locked')::boolean or (r ->> 'cash_declared')::numeric <> 5000 then
+    raise exception 'sin la opción se trabó: %', r;
+  end if;
+  v_close := public.close_pos_shift(v_shift, 5000);
+  if (v_close ->> 'counted_cash')::numeric <> 5000 then
+    raise exception 'sin la opción no cerró con lo último: %', v_close;
   end if;
 end $$;
 
