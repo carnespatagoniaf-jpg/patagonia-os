@@ -351,6 +351,7 @@ SUCURSALES
 IMPRESIÓN DE TICKETS
 - Funciona con cualquier impresora térmica de tickets, de cualquier marca. Se configura en el engranaje de Mostrador → renglón "Impresora de tickets" → "Configurar".
 - La primera vez, en cada PC: 1) Tocar "Descargar el programa". 2) Abrirlo con doble clic y esperar que diga LISTO. 3) Tocar "Ya lo instalé". 4) Si Chrome pregunta si permitís el acceso a dispositivos de la red local, tocar "Permitir" (es el programa de impresión de esa misma PC). 5) Elegir la impresora de tickets en la lista y tocar "Imprimir prueba". 6) Si salió bien, tildar "Imprimir automáticamente al cobrar". Al lado del título se ve el estado: "Imprime solo al cobrar", "Conectada · no imprime sola", "Abre el diálogo de Windows" o "Sin configurar".
+- Si al abrir el instalador dice "No se pudo descargar el programa" (pasa en PCs viejas, por ejemplo con Windows 7, aunque tengan internet): en el mismo lugar tocar "Bajar el programa a mano", esperar que Chrome termine de bajarlo y volver a abrir el instalador; lo encuentra solo en Descargas.
 - Si se tocó "Bloquear" sin querer: clic en el candado de la barra de direcciones → Configuración del sitio → "Acceso a la red local" → Permitir, y volver a buscar.
 - Si la impresora saca letras raras o metros de papel con símbolos, es porque se está imprimiendo con la impresión común de Windows: hay que usar el programa de impresión de arriba.
 `;
