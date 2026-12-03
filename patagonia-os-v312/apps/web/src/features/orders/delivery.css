@@ -1,0 +1,49 @@
+/* Delivery (migración 277): tablero del local y página del cadete. */
+.dlv-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .dlv-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .dlv-board { grid-template-columns: minmax(0, 1fr); } }
+.dlv-col { background: var(--surface-2, #f7f8fa); border: 1px solid var(--line, #e5e7eb); border-radius: 12px; padding: 10px; min-width: 0; }
+.dlv-col h3 { margin: 2px 4px 10px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+.dlv-count { background: var(--surface, #fff); border: 1px solid var(--line, #e5e7eb); border-radius: 999px; padding: 0 8px; font-size: 12px; color: var(--ink-2, #47505c); }
+.dlv-empty { font-size: 13px; margin: 4px; }
+.dlv-card { display: block; background: var(--surface, #fff); border: 1px solid var(--line, #e5e7eb); border-radius: 10px; padding: 10px; margin-bottom: 8px; font-size: 13px; line-height: 1.45; }
+.dlv-card.small { padding: 8px 10px; }
+.dlv-card.done { opacity: 0.75; }
+.dlv-pick { cursor: pointer; }
+.dlv-pick.picked { border-color: var(--brand, #8b1e1e); box-shadow: 0 0 0 1px var(--brand, #8b1e1e); }
+.dlv-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.dlv-head strong { font-size: 14px; }
+.dlv-address { margin-top: 2px; }
+.dlv-items { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; color: var(--ink-2, #47505c); }
+.dlv-money { margin-top: 6px; }
+.dlv-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.dlv-actions button, .dlv-methods button { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+.dlv-dispatch { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.dlv-dispatch input { width: 100%; min-width: 0; }
+.dlv-trip { background: var(--surface, #fff); border: 1px solid var(--line, #e5e7eb); border-radius: 10px; padding: 8px; margin-bottom: 10px; }
+.dlv-trip .dlv-card { border-color: var(--line-soft, #edf0f4); }
+.dlv-trip-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 2px 2px 8px; }
+.dlv-link { font-size: 12px; color: var(--brand, #8b1e1e); margin-left: auto; }
+.dlv-mark { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.dlv-methods { display: flex; flex-wrap: wrap; gap: 6px; }
+.dlv-amount { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.dlv-amount input { width: 130px; }
+.dlv-settle-ask { display: flex; flex-direction: column; gap: 6px; background: var(--warn-soft, #fff7e6); border-radius: 8px; padding: 8px; font-size: 13px; }
+.dlv-settled { display: flex; flex-direction: column; gap: 4px; font-size: 13px; margin: 0 4px 10px; }
+.dlv-settled .badge { margin-left: 6px; }
+.dlv-sent pre.dlv-text { white-space: pre-wrap; background: var(--surface-2, #f7f8fa); border-radius: 8px; padding: 10px; font-size: 13px; font-family: inherit; }
+a.button-link.secondary { background: var(--surface, #fff); color: var(--ink-2, #47505c); border: 1px solid var(--field-line, #d6dce5); }
+.dlv-contact { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+
+/* Página del cadete (celular) */
+.courier { max-width: 520px; margin: 0 auto; padding: 16px 14px 40px; font-family: inherit; color: var(--ink, #18202b); }
+.courier h1 { font-size: 20px; margin: 0; }
+.courier-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.courier-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0 16px; }
+.courier-totals div { background: var(--surface-2, #f2f4f7); border-radius: 10px; padding: 10px; font-size: 12px; color: var(--muted, #697386); }
+.courier-totals strong { display: block; font-size: 18px; color: var(--ink, #18202b); }
+.courier .dlv-card { padding: 12px; font-size: 14px; }
+.courier .dlv-head strong { font-size: 16px; }
+.courier-collect { font-size: 16px; margin-top: 8px; }
+.courier .dlv-actions button, .courier .dlv-methods button { min-height: 44px; font-size: 15px; flex: 1; }
+.courier .dlv-contact a { flex: 1; justify-content: center; min-height: 44px; }

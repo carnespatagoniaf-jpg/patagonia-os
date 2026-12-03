@@ -41,6 +41,8 @@ import { formatMoney } from "../shifts/format";
 import { amountInputText, parseAmount } from "../../lib/money";
 import { matchOrderItems, onlineDepositAccount, takeOrderToCharge, type OrderToCharge } from "../orders/order-to-charge";
 import { deliverOrder } from "../orders/orders-service";
+import { deliveryOrderCharged } from "../orders/delivery-service";
+import { weightWarnings } from "../orders/delivery-logic";
 import { notifyOrdersChanged } from "../orders/useOrdersToday";
 import { buildTestTicket, getThermalPrintSettings, isThermalPrinterPaired, printBytes } from "./thermal-printer";
 import { pingPrintAgent } from "./printer-agent";
@@ -335,6 +337,17 @@ export function Sale() {
     ticket.setFocusRowIndex(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando llega el pedido o la cuenta
   }, [chargingOrder, onlineAccount]);
+  // Delivery (277): el peso real se pasa o le falta más de un 10 % contra lo pedido.
+  const orderWeightWarnings = useMemo(
+    () =>
+      chargingOrder
+        ? weightWarnings(
+            chargingOrder.items,
+            ticket.cart.filter((l) => l.productId).map((l) => ({ productId: l.productId as string, quantity: l.quantity, unit: l.unit }))
+          )
+        : [],
+    [chargingOrder, ticket.cart]
+  );
   const {
     cart,
     itemDiscounts,
@@ -789,6 +802,30 @@ export function Sale() {
     }
   }
 
+  // Pedido cobrado: si es para retirar queda entregado (196); si es un envío (Delivery, 277) queda listo para salir y
+  // se guarda cuánto cobra el cadete en la puerta (total pesado − lo que ya pagó).
+  async function afterOrderCharged(order: OrderToCharge, saleId: string | null, saleTotal: number) {
+    try {
+      if (order.delivery) {
+        const r = await deliveryOrderCharged(order.orderId, saleId, saleTotal);
+        setMessage(
+          r.inFavor > 0
+            ? `El pedido de ${order.customerName} quedó listo para salir. Pesó menos de lo que pagó: le quedan ${formatMoney(r.inFavor)} a favor.`
+            : `El pedido de ${order.customerName} quedó listo para salir.${r.collect > 0 ? ` El cadete cobra ${formatMoney(r.collect)} en la puerta.` : " No hay que cobrarle nada en la puerta."}`
+        );
+      } else {
+        await deliverOrder(order.orderId, saleId);
+      }
+      notifyOrdersChanged();
+    } catch {
+      setMessage(
+        order.delivery
+          ? `La venta se cobró, pero el pedido de ${order.customerName} no pasó a "Listos para salir": hacelo desde Pedidos → Delivery.`
+          : `La venta se cobró, pero el pedido de ${order.customerName} no se pudo marcar entregado: marcalo en Pedidos.`
+      );
+    }
+  }
+
   async function checkout() {
     if (cart.length === 0 || !shift) return;
     const orderBeingCharged = chargingOrder;
@@ -946,7 +983,7 @@ export function Sale() {
         }
         if (orderBeingCharged) {
           setChargingOrder(null);
-          await deliverOrder(orderBeingCharged.orderId, null).then(() => notifyOrdersChanged()).catch(() => undefined);
+          await afterOrderCharged(orderBeingCharged, null, total);
         }
         await autoPrintReceipt(demoReceipt);
         return;
@@ -1117,9 +1154,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       // Pedido cobrado (196): queda entregado con su venta. Sin conexión no hay número de venta todavía.
       if (orderBeingCharged) {
         setChargingOrder(null);
-        void deliverOrder(orderBeingCharged.orderId, queuedOffline ? null : saleId)
-          .then(() => notifyOrdersChanged())
-          .catch(() => setMessage(`La venta se cobró, pero el pedido de ${orderBeingCharged.customerName} no se pudo marcar entregado: marcalo en Pedidos.`));
+        void afterOrderCharged(orderBeingCharged, queuedOffline ? null : saleId, total);
       }
       // El ticket sale de fondo: la venta ya está guardada (o en la cola), así
       // que la cajera no espera a la impresora. El programa de impresión
@@ -1535,7 +1570,20 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       {chargingOrder && (
         <div className="message" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <span>
-            Cobrando el pedido de <strong>{chargingOrder.customerName}</strong>. Al cobrar queda entregado.
+            Cobrando el pedido de <strong>{chargingOrder.customerName}</strong>.
+            {chargingOrder.delivery ? (
+              <>
+                {" "}Es un <strong>envío</strong>: pesalo y cobralo como lo va a pagar el cliente en la puerta. Al cobrar queda listo para salir con el cadete.
+                {chargingOrder.delivery.fee > 0 && <> Sumá el envío ({formatMoney(chargingOrder.delivery.fee)}).</>}
+              </>
+            ) : (
+              " Al cobrar queda entregado."
+            )}
+            {orderWeightWarnings.length > 0 && (
+              <strong style={{ display: "block", marginTop: 4 }}>
+                Ojo con el peso: {orderWeightWarnings.map((w) => `${w.productName} pidió ${String(w.ordered).replace(".", ",")} kg y pesa ${String(w.real).replace(".", ",")} kg (${w.change > 0 ? "+" : ""}${Math.round(w.change * 100)}%)`).join(" · ")}. ¿Cortás o le avisás al cliente?
+              </strong>
+            )}
             {chargingOrder.deposit > 0 && chargingOrder.paidOnline && onlineAccount && (
               <> Ya pagó <strong>{formatMoney(chargingOrder.deposit)} online</strong>: está cargado en {onlineAccount.name}. Cobrá solo el resto (si al pesar dio menos, devolvele la diferencia).</>
             )}
