@@ -7,7 +7,7 @@ import { demoProducts } from "../../lib/demo-data";
 import { isSupabaseConfigured, supabase } from "../../lib/supabase";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
-import { SYSTEL_PILOT_COMPANIES } from "../inventory/systel/systel-pilot";
+import { hasScaleFlag, SCALE_FLAG } from "../scales/scale-flags";
 import { can, isSupermercado, planAllows } from "../auth/permissions";
 import { barcodeMap, type ProductBarcode } from "../products/barcode-scan";
 import { listBarcodes } from "../products/barcodes-service";
@@ -291,7 +291,7 @@ export function Sale() {
       cancelled = true;
     };
   }, [branchId]);
-  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval, coupon: supermercado ? coupon : null });
+  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval, coupon: supermercado ? coupon : null });
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.

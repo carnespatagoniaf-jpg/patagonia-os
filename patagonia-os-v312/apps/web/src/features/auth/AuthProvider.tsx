@@ -5,6 +5,7 @@ import { isSupabaseConfigured, supabase } from "../../lib/supabase";
 import { clearStoredPosReceipt } from "../../lib/pos-receipt-storage";
 import { toError } from "../../lib/supabase-error";
 import { setCompanyProvince } from "../../lib/consumer-legend";
+import { setScaleFeatures } from "../scales/scale-flags";
 
 // Salir cierra la sesión SOLO en este navegador. El signOut() de Supabase por defecto es "global": revoca la
 // sesión de esa cuenta en todos los equipos. Como en los locales varias cajas/PC/celulares comparten el mismo
@@ -70,7 +71,12 @@ class DefinitiveProfileError extends Error {}
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<UserProfile | null>(isSupabaseConfigured ? null : DEMO_PROFILE);
+  const [profile, setProfileState] = useState<UserProfile | null>(isSupabaseConfigured ? null : DEMO_PROFILE);
+  // Los ajustes de balanza de la empresa (scale-flags.ts) quedan cargados en el mismo momento que el perfil.
+  const setProfile = (next: UserProfile | null) => {
+    setScaleFeatures(next?.features);
+    setProfileState(next);
+  };
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   // signIn() ya llama a loadProfile() directamente; sin esto, el evento
