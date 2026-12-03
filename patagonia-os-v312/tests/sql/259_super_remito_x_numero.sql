@@ -30,6 +30,7 @@ do $$
 declare
   v_s1 uuid;
   v_s2 uuid;
+  v_norte uuid;
   v_sales uuid[] := '{}';
   v_id uuid;
   v_r jsonb;
@@ -40,8 +41,9 @@ begin
     perform public.create_pos_sale('00000000-0000-0000-0000-0000000d2592', '[{"product_id":"00000000-0000-0000-0000-0000000d2596","quantity":1}]',
       '[{"account_id":"00000000-0000-0000-0000-0000000d2595","amount":1500}]', v_s1, 0, 0, gen_random_uuid());
   end loop;
-  perform public.create_pos_sale('00000000-0000-0000-0000-0000000d2593', '[{"product_id":"00000000-0000-0000-0000-0000000d2596","quantity":1}]',
-    '[{"account_id":"00000000-0000-0000-0000-0000000d2595","amount":1500}]', v_s2, 0, 0, gen_random_uuid());
+  -- La venta de Norte se toma de la respuesta: desde la 274 la cajera de Centro no ve las ventas de Norte.
+  v_norte := (public.create_pos_sale('00000000-0000-0000-0000-0000000d2593', '[{"product_id":"00000000-0000-0000-0000-0000000d2596","quantity":1}]',
+    '[{"account_id":"00000000-0000-0000-0000-0000000d2595","amount":1500}]', v_s2, 0, 0, gen_random_uuid())->>'sale_id')::uuid;
 
   -- Centro: 1, 2, 3 en orden; con cliente y CUIT con guiones.
   for v_id in select id from pos_sales where pos_shift_id = v_s1 order by created_at, id loop
@@ -56,7 +58,7 @@ begin
   if (select customer_doc from pos_remitos where sale_id = v_sales[1]) <> '30712345678' then raise exception 'no guardó el CUIT'; end if;
 
   -- Norte arranca en 1 (numeración por sucursal).
-  if (public.issue_remito_x((select id from pos_sales where pos_shift_id = v_s2))->>'number')::int <> 1 then raise exception 'Norte no arrancó en 1'; end if;
+  if (public.issue_remito_x(v_norte)->>'number')::int <> 1 then raise exception 'Norte no arrancó en 1'; end if;
 
   -- Documento inválido: no.
   begin
