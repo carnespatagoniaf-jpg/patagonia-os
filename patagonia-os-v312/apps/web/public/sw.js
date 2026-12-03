@@ -4,7 +4,9 @@
 //   * /assets/* (con hash en el nombre, no cambian nunca): primero lo guardado.
 //   * el resto de los archivos propios (íconos, manifest): lo guardado y se actualiza por detrás.
 // Nunca guarda pedidos a otros dominios (Supabase, ARCA, Sentry): esos van siempre a la red.
-const VERSION = "patagonia-shell-v1";
+// Cambia en cada publicación (vite.config.ts reemplaza __SW_BUILD__ por la fecha del build): así el navegador
+// instala el sw nuevo y "activate" borra las copias viejas (/assets/* de versiones anteriores). Auditoría 02/12, A-01.
+const VERSION = "patagonia-shell-__SW_BUILD__";
 const SHELL = "/";
 
 self.addEventListener("install", (event) => {
@@ -26,6 +28,9 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // version.json se consulta cada 5 min con ?t=... y sw.js lo maneja el navegador: nunca se guardan
+  // (antes cada consulta dejaba una copia nueva que no se borraba nunca).
+  if (url.pathname === "/version.json" || url.pathname === "/sw.js") return;
 
   if (req.mode === "navigate") {
     event.respondWith(
@@ -58,6 +63,9 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
+
+  // Con parámetros (?algo=...) no se guarda: cada combinación sería una copia distinta para siempre.
+  if (url.search) return;
 
   event.respondWith(
     caches.match(req).then((hit) => {
