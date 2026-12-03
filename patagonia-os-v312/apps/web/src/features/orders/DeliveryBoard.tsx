@@ -17,7 +17,7 @@ import {
   type CollectMethod,
   type DeliveryTrip
 } from "./delivery-logic";
-import { dispatchTrip, loadDeliveryBoard, notifyTrip, settleTrip, staffMark } from "./delivery-service";
+import { dispatchTrip, loadDeliveryBoard, notifyOrder, notifyTrip, settleTrip, staffMark } from "./delivery-service";
 import { itemLabel, type CustomerOrder } from "./orders-logic";
 import { notifyOrdersChanged } from "./useOrdersToday";
 import "./delivery.css";
@@ -71,6 +71,9 @@ export function DeliveryBoard({
   const [justSent, setJustSent] = useState<{ tripId: string; link: string; text: string; notice: string | null } | null>(null);
   const [notifyCustomers, setNotifyCustomers] = useState(() => localStorage.getItem(NOTIFY_KEY) !== "0");
   const [marking, setMarking] = useState<string | null>(null);
+  /** Pedido en camino al que se le está cargando el celular para avisarle (284). */
+  const [phoneFor, setPhoneFor] = useState<string | null>(null);
+  const [phoneText, setPhoneText] = useState("");
   const [settling, setSettling] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
@@ -143,6 +146,63 @@ export function DeliveryBoard({
       setJustSent({ tripId, link, text: courierWhatsAppText(name, link, pickedOrders, formatMoney, pickedCollect), notice });
       setPicked([]);
     });
+  }
+
+  function notifyOne(order: CustomerOrder, phone: string | null) {
+    void run(async () => {
+      const r = await notifyOrder(order.id, phone);
+      if (r.sent > 0) {
+        setPhoneFor(null);
+        setPhoneText("");
+        setMessage(`Listo: le avisamos a ${order.customerName} por WhatsApp que su pedido salió.`);
+      } else if (r.skipped.some((s) => s.reason === "sin_telefono")) {
+        setPhoneFor(order.id);
+        setMessage(`${order.customerName} no tiene celular: ponelo y tocá "Mandar aviso".`);
+      } else {
+        setMessage(notifySummary(r));
+      }
+    });
+  }
+
+  function renderNotify(order: CustomerOrder, tripId: string) {
+    if (!canNotify || !canEdit) return null;
+    const notified = order.deliveryNotifiedTripId === tripId;
+    if (phoneFor === order.id) {
+      return (
+        <div className="dlv-phone">
+          <input
+            type="tel"
+            inputMode="tel"
+            placeholder="Celular con código de área (ej. 11 5555-0000)"
+            value={phoneText}
+            maxLength={40}
+            autoFocus
+            onChange={(e) => setPhoneText(e.target.value)}
+          />
+          <div className="dlv-actions">
+            <button disabled={busy || phoneText.replace(/\D/g, "").length < 10} onClick={() => notifyOne(order, phoneText)}>Mandar aviso</button>
+            <button className="secondary" onClick={() => setPhoneFor(null)}>Cancelar</button>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <>
+        {notified && <span className="badge ok">Avisado por WhatsApp</span>}
+        <button
+          className="secondary"
+          disabled={busy}
+          onClick={() => {
+            if (!order.customerPhone) {
+              setPhoneText("");
+              setPhoneFor(order.id);
+            } else notifyOne(order, null);
+          }}
+        >
+          {notified ? "Reenviar aviso" : "Avisar por WhatsApp"}
+        </button>
+      </>
+    );
   }
 
   function renderItems(order: CustomerOrder) {
@@ -313,6 +373,7 @@ export function DeliveryBoard({
                           {canEdit && marking !== o.id && (
                             <div className="dlv-actions">
                               <button className="secondary" onClick={() => setMarking(o.id)}>Marcar</button>
+                              {renderNotify(o, trip.id)}
                             </div>
                           )}
                           {canEdit && marking === o.id && (

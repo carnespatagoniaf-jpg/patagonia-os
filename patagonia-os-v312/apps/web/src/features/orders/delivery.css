@@ -49,3 +49,6 @@ a.button-link.secondary { background: var(--surface, #fff); color: var(--ink-2, 
 .courier .dlv-contact a { flex: 1; justify-content: center; min-height: 44px; }
 .dlv-notify { display: flex; gap: 8px; align-items: center; justify-content: flex-start; font-size: 13px; color: var(--ink-2, #47505c); cursor: pointer; }
 .dlv-dispatch .dlv-notify input { width: auto; min-width: 0; margin: 0; flex: none; }
+.dlv-phone { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.dlv-phone input { width: 100%; min-width: 0; }
+.dlv-actions .badge { align-self: center; }
