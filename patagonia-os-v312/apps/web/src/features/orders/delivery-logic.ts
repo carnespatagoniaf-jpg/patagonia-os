@@ -181,3 +181,20 @@ export function notifySummary(r: NotifyResult): string {
   if (odd.length) parts.push(`Celular que no se entiende (poné código de área): ${odd.join(", ")}.`);
   return parts.join(" ") || "No había clientes para avisar.";
 }
+
+/** Un envío necesita celular con código de área: si no, no le llega el aviso por WhatsApp. null si está bien. */
+export function deliveryPhoneProblem(isEnvio: boolean, phone: string | null | undefined): string | null {
+  if (!isEnvio) return null;
+  const digits = (phone ?? "").replace(/\D/g, "");
+  if (!digits) return "Para los envíos poné el celular del cliente: así le llega el aviso por WhatsApp cuando sale.";
+  if (digits.length < 10) return "El celular tiene que llevar el código de área (por ejemplo 11 5555-0000).";
+  return null;
+}
+
+/** El cliente de Clientes con ese celular (últimos 10 números), si hay uno solo. */
+export function customerByPhone<C extends { phone: string | null }>(customers: C[], phone: string): C | null {
+  const last10 = phone.replace(/\D/g, "").slice(-10);
+  if (last10.length < 10) return null;
+  const hits = customers.filter((c) => (c.phone ?? "").replace(/\D/g, "").slice(-10) === last10);
+  return hits.length === 1 ? hits[0] : null;
+}

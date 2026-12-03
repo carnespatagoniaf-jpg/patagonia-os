@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Product } from "@patagonia/domain";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { demoProducts } from "../../lib/demo-data";
 import { useAuth } from "../auth/AuthProvider";
 import { can, canAccessPage, deliveryEnabled, ordersForOwner, whatsappEnabled } from "../auth/permissions";
+import { takeOrderFromChat, type OrderFromChat } from "./order-from-chat";
 import { goToPage } from "../../lib/navigate";
 import { orderToCharge, saveOrderToCharge } from "./order-to-charge";
 import { useActiveBranch } from "../branches/BranchProvider";
@@ -71,6 +72,21 @@ export function Orders() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [editing, setEditing] = useState<CustomerOrder | "new" | null>(null);
+  /** "Crear pedido" desde un chat de WhatsApp: nombre y celular para el pedido nuevo. */
+  const [prefill, setPrefill] = useState<OrderFromChat | null>(null);
+  useEffect(() => {
+    const fromChat = takeOrderFromChat();
+    if (!fromChat) return;
+    setPrefill(fromChat);
+    setEditing("new");
+  }, []);
+  // Al cerrar ese formulario se olvida (el próximo "+ Nuevo pedido" arranca vacío). No en la primera vuelta: ahí
+  // todavía no se abrió y borraría lo que acaba de llegar del chat.
+  const prefillShownRef = useRef(false);
+  useEffect(() => {
+    if (editing === "new") prefillShownRef.current = true;
+    else if (editing === null && prefillShownRef.current) setPrefill(null);
+  }, [editing]);
   const [products, setProducts] = useState<Product[]>(isSupabaseConfigured ? [] : DEMO_ORDER_PRODUCTS);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [printing, setPrinting] = useState<CustomerOrder | null>(null);
@@ -261,6 +277,7 @@ export function Orders() {
               products={products}
               customers={customers}
               initial={editing === "new" ? null : editing}
+              prefill={editing === "new" ? prefill : null}
               defaultDate={today}
               withDelivery
               defaultDelivery
@@ -279,6 +296,7 @@ export function Orders() {
               products={products}
               customers={customers}
               initial={editing === "new" ? null : editing}
+              prefill={editing === "new" ? prefill : null}
               defaultDate={day < today ? today : day}
               withDelivery={withDelivery}
               defaultDelivery={tab === "delivery"}

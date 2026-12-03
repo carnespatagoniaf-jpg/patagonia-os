@@ -33,6 +33,14 @@ export function orderToCharge(order: CustomerOrder): OrderToCharge {
   };
 }
 
+/** El costo del envío entra al ticket como un renglón "Envío" (así sale en el ticket y en la factura, y el cadete lo
+ * cobra con el resto). null si no es envío o no tiene costo. */
+export function deliveryFeeLine(order: Pick<OrderToCharge, "orderId" | "delivery">): { key: string; kind: "manual"; name: string; unit: "unit"; quantity: number; unitPrice: number } | null {
+  const fee = order.delivery?.fee ?? 0;
+  if (!(fee > 0)) return null;
+  return { key: `envio-${order.orderId}`, kind: "manual", name: "Envío", unit: "unit", quantity: 1, unitPrice: Math.round(fee * 100) / 100 };
+}
+
 export function saveOrderToCharge(order: OrderToCharge, storage: Pick<Storage, "setItem"> = sessionStorage): void {
   storage.setItem(ORDER_TO_CHARGE_KEY, JSON.stringify(order));
 }

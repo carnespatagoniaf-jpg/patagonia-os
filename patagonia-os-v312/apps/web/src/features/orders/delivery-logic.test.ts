@@ -4,6 +4,8 @@ import {
   amountToCollect,
   courierLink,
   courierWhatsAppText,
+  customerByPhone,
+  deliveryPhoneProblem,
   deliveryColumns,
   inFavor,
   mapsLink,
@@ -134,4 +136,19 @@ test("aviso al cliente: lo que se le muestra al local", () => {
   );
   assert.match(notifySummary({ sent: 0, reason: "whatsapp_desconectado", skipped: [] }), /desconectado/);
   assert.equal(notifySummary({ sent: 0, reason: null, skipped: [] }), "No había clientes para avisar.");
+});
+
+test("envío: el celular es obligatorio y con código de área", () => {
+  assert.equal(deliveryPhoneProblem(false, ""), null);
+  assert.match(deliveryPhoneProblem(true, "") ?? "", /poné el celular/);
+  assert.match(deliveryPhoneProblem(true, "4444-3333") ?? "", /código de área/);
+  assert.equal(deliveryPhoneProblem(true, "11 4444-3333"), null);
+  assert.equal(deliveryPhoneProblem(true, "011 15 4444-3333"), null);
+});
+
+test("el celular encuentra al cliente de Clientes", () => {
+  const customers = [{ id: "a", name: "Ana", phone: "+54 9 11 4444-3333" }, { id: "b", name: "Leo", phone: "221 555 1234" }, { id: "c", name: "Leo 2", phone: "2215551234" }];
+  assert.equal(customerByPhone(customers, "11 4444-3333")?.id, "a");
+  assert.equal(customerByPhone(customers, "221 5551234"), null); // dos con el mismo: no adivina
+  assert.equal(customerByPhone(customers, "4444"), null);
 });

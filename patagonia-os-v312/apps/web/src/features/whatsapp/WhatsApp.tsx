@@ -13,6 +13,9 @@ import { listChats, listMessages, markRead, mediaUrl, sendDocument, sendMessage,
 import { WhatsAppConnection } from "./WhatsAppConnection";
 import { WhatsAppContacts } from "./WhatsAppContacts";
 import { useWhatsAppLive } from "./useWhatsAppLive";
+import { can, canAccessPage } from "../auth/permissions";
+import { goToPage } from "../../lib/navigate";
+import { saveOrderFromChat } from "../orders/order-from-chat";
 
 // WhatsApp en la caja (migración 217, pantalla a pedido 'whatsapp'): los mensajes que le mandan al WhatsApp del local,
 // contestarlos y mandar la lista de precios. Desde la 273 la base avisa en tiempo real cuando llega o cambia algo y
@@ -84,6 +87,8 @@ function useFitToWindow(ref: RefObject<HTMLElement | null>, active: boolean) {
 
 export function WhatsApp() {
   const { profile } = useAuth();
+  // Pedido nuevo con el nombre y el celular del chat (Pedidos: cajero y encargado).
+  const canCreateOrder = canAccessPage(profile, "orders") && can(profile, "orders.manage");
   const { branchId, activeBranch } = useActiveBranch();
   const [chats, setChats] = useState<WaChat[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -297,6 +302,22 @@ export function WhatsApp() {
                   <span className="cell-sub">{formatPhone(selected.waId)}</span>
                 </div>
                 {selected.provider !== "web" && <span className={`badge ${windowOpen ? "ok" : "warn"}`}>{windowLabel(selected.lastInboundAt)}</span>}
+                {canCreateOrder && (
+                  <button
+                    className="secondary"
+                    style={{ marginLeft: "auto" }}
+                    onClick={() => {
+                      try {
+                        saveOrderFromChat({ name: selected.contactName ?? "", phone: formatPhone(selected.waId) });
+                      } catch {
+                        return;
+                      }
+                      goToPage("orders");
+                    }}
+                  >
+                    Crear pedido
+                  </button>
+                )}
               </div>
 
               <div

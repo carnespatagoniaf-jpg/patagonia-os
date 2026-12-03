@@ -39,7 +39,7 @@ import { closePosShift, deletePosShiftAdjustment, getOpenPosShift, listPosCashie
 import { CashControlPanel } from "./CashControlPanel";
 import { formatMoney } from "../shifts/format";
 import { amountInputText, parseAmount } from "../../lib/money";
-import { matchOrderItems, onlineDepositAccount, takeOrderToCharge, type OrderToCharge } from "../orders/order-to-charge";
+import { deliveryFeeLine, matchOrderItems, onlineDepositAccount, takeOrderToCharge, type OrderToCharge } from "../orders/order-to-charge";
 import { deliverOrder } from "../orders/orders-service";
 import { deliveryOrderCharged } from "../orders/delivery-service";
 import { weightWarnings } from "../orders/delivery-logic";
@@ -307,6 +307,9 @@ export function Sale() {
     const { found, missing } = matchOrderItems(order, products);
     ticket.clearTicket();
     for (const { product, quantity } of found) ticket.quickAdd(product, quantity);
+    // Delivery: el costo del envío entra solo como renglón "Envío" (antes había que acordarse de sumarlo a mano).
+    const feeLine = deliveryFeeLine(order);
+    if (feeLine) ticket.setCart((current) => [...current, feeLine]);
     // La seña es solo un dato del pedido (187): esa plata todavía no entró al sistema, así que se cobra el total y el
     // aviso de arriba pide dividir el pago (seña por donde llegó + el resto). Descontarla la perdería de Tesorería.
     setChargingOrder(order);
@@ -1576,7 +1579,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             {chargingOrder.delivery ? (
               <>
                 {" "}Es un <strong>envío</strong>: pesalo y cobralo como lo va a pagar el cliente en la puerta. Al cobrar queda listo para salir con el cadete.
-                {chargingOrder.delivery.fee > 0 && <> Sumá el envío ({formatMoney(chargingOrder.delivery.fee)}).</>}
+                {chargingOrder.delivery.fee > 0 && <> El envío ({formatMoney(chargingOrder.delivery.fee)}) ya está en el ticket.</>}
               </>
             ) : (
               " Al cobrar queda entregado."
