@@ -12,14 +12,16 @@ import { blobToBase64, buildPriceListPdf } from "./price-list-pdf";
 import { listChats, listMessages, markRead, mediaUrl, sendDocument, sendMessage, type WaChat, type WaMessage } from "./whatsapp-service";
 import { WhatsAppConnection } from "./WhatsAppConnection";
 import { WhatsAppContacts } from "./WhatsAppContacts";
+import { useWhatsAppLive } from "./useWhatsAppLive";
 
 // WhatsApp en la caja (migración 217, pantalla a pedido 'whatsapp'): los mensajes que le mandan al WhatsApp del local,
-// contestarlos y mandar la lista de precios. Sin Realtime (la app no lo usa): se consulta cada 2 segundos mientras la
-// pantalla está abierta y a la vista.
+// contestarlos y mandar la lista de precios. Desde la 273 la base avisa en tiempo real cuando llega o cambia algo y
+// la pantalla vuelve a leer en ese momento; la consulta periódica queda de respaldo (cada 10 s), y si el aviso en
+// tiempo real no conecta se sigue consultando cada 2 s como antes.
 
-// Cada 2 s (antes 6 y 4): el dueño pidió que los mensajes aparezcan más rápido (30/11/2026).
-const CHATS_EVERY_MS = 2000;
-const MESSAGES_EVERY_MS = 2000;
+// Cada 2 s sin tiempo real (antes 6 y 4): el dueño pidió que los mensajes aparezcan más rápido (30/11/2026).
+const POLL_FAST_MS = 2000;
+const POLL_LIVE_MS = 10000;
 const NAME_KEY = "patagonia-whatsapp-lista-nombre";
 const errorText = (err: unknown, fallback: string) => (err instanceof Error ? err.message : (err as { message?: string })?.message ?? fallback);
 const chatTitle = (c: WaChat) => c.contactName || formatPhone(c.waId);
@@ -119,8 +121,29 @@ export function WhatsApp() {
   useEffect(() => {
     void reloadChats();
   }, [reloadChats]);
-  useVisiblePolling(() => reloadChats(), CHATS_EVERY_MS);
-  useVisiblePolling(() => (selectedId ? reloadMessages(selectedId) : undefined), MESSAGES_EVERY_MS, Boolean(selectedId));
+  // Los avisos llegan de a varios (el mensaje y su chat): se juntan en una sola lectura.
+  const selectedRef = useRef(selectedId);
+  selectedRef.current = selectedId;
+  const pending = useRef<{ timer: number | null; chats: boolean; messages: boolean }>({ timer: null, chats: false, messages: false });
+  const live = useWhatsAppLive(profile?.company_id, (change) => {
+    const open = selectedRef.current;
+    const p = pending.current;
+    if (!change || change.table === "whatsapp_chats") p.chats = true;
+    if (open && (!change || change.chatId === open)) p.messages = true;
+    if (p.timer !== null) return;
+    p.timer = window.setTimeout(() => {
+      p.timer = null;
+      if (p.chats) void reloadChats();
+      if (p.messages && selectedRef.current) void reloadMessages(selectedRef.current);
+      p.chats = p.messages = false;
+    }, 250);
+  });
+  useEffect(() => () => {
+    if (pending.current.timer !== null) window.clearTimeout(pending.current.timer);
+  }, []);
+  const pollMs = live ? POLL_LIVE_MS : POLL_FAST_MS;
+  useVisiblePolling(() => reloadChats(), pollMs);
+  useVisiblePolling(() => (selectedId ? reloadMessages(selectedId) : undefined), pollMs, Boolean(selectedId));
 
   const selected = chats.find((c) => c.id === selectedId) ?? null;
 
