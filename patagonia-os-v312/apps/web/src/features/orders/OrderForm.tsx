@@ -4,6 +4,7 @@ import { amountInputText, parseAmount } from "../../lib/money";
 import { formatMoney } from "../shifts/format";
 import { itemLabel, stepQuantity, validateDraft, type CustomerOrder, type OrderDraftItem } from "./orders-logic";
 import { saveOrder } from "./orders-service";
+import { setOrderDelivery } from "./delivery-service";
 
 export interface CustomerOption {
   id: string;
@@ -22,6 +23,8 @@ export function OrderForm({
   customers,
   initial,
   defaultDate,
+  withDelivery = false,
+  defaultDelivery = false,
   onSaved,
   onCancel
 }: {
@@ -30,6 +33,10 @@ export function OrderForm({
   customers: CustomerOption[];
   initial: CustomerOrder | null;
   defaultDate: string;
+  /** Delivery (277): se puede marcar "Envío a domicilio" con dirección y costo del envío. */
+  withDelivery?: boolean;
+  /** Pedido nuevo cargado desde el tablero de Delivery: arranca con envío. */
+  defaultDelivery?: boolean;
   onSaved: (id: string, print: boolean, pickupDate: string) => void;
   onCancel: () => void;
 }) {
@@ -44,6 +51,9 @@ export function OrderForm({
   const [items, setItems] = useState<OrderDraftItem[]>(
     initial?.items.map((i) => ({ productId: i.productId, productName: i.productName, unit: i.unit, quantity: i.quantity, notes: i.notes ?? "" })) ?? []
   );
+  const [isEnvio, setIsEnvio] = useState(initial ? initial.delivery === "envio" : defaultDelivery);
+  const [address, setAddress] = useState(initial?.deliveryAddress ?? "");
+  const [feeInput, setFeeInput] = useState(initial?.deliveryFee ? amountInputText(initial.deliveryFee) : "");
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -92,6 +102,15 @@ export function OrderForm({
       setError(problem);
       return;
     }
+    if (withDelivery && isEnvio && address.trim().length < 5) {
+      setError("Poné la dirección de entrega.");
+      return;
+    }
+    const fee = feeInput.trim() ? parseAmount(feeInput) : 0;
+    if (withDelivery && isEnvio && (!Number.isFinite(fee) || fee < 0)) {
+      setError("El costo del envío no es válido.");
+      return;
+    }
     setBusy(true);
     try {
       const id = await saveOrder({
@@ -107,6 +126,18 @@ export function OrderForm({
         deposit,
         items
       });
+      const deliveryChanged =
+        isEnvio !== (initial?.delivery === "envio") ||
+        (isEnvio && (address.trim() !== (initial?.deliveryAddress ?? "") || fee !== (initial?.deliveryFee ?? 0)));
+      if (withDelivery && deliveryChanged) {
+        try {
+          await setOrderDelivery(id, isEnvio ? "envio" : "retiro", address, isEnvio ? fee : null);
+        } catch (err) {
+          // El pedido ya quedó guardado: se avisa y se puede corregir con Editar.
+          setError(`El pedido se guardó, pero no el envío: ${err instanceof Error ? err.message : "error"}. Tocá Editar y probá de nuevo.`);
+          return;
+        }
+      }
       onSaved(id, print, pickupDate);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar el pedido.");
@@ -138,8 +169,29 @@ export function OrderForm({
           Teléfono
           <input type="tel" inputMode="tel" placeholder="Opcional" value={customerPhone} maxLength={40} onChange={(e) => setCustomerPhone(e.target.value)} />
         </label>
+        {withDelivery && (
+          <div className="form-field span-2">
+            Entrega
+            <div style={{ display: "flex", gap: 6 }}>
+              <button type="button" className={isEnvio ? "secondary" : ""} onClick={() => setIsEnvio(false)}>Retira en el local</button>
+              <button type="button" className={isEnvio ? "" : "secondary"} onClick={() => setIsEnvio(true)}>Envío a domicilio</button>
+            </div>
+          </div>
+        )}
+        {withDelivery && isEnvio && (
+          <>
+            <label className="span-2">
+              Dirección
+              <input placeholder="Calle, número, localidad (y piso/depto)" value={address} maxLength={200} onChange={(e) => setAddress(e.target.value)} />
+            </label>
+            <label>
+              Envío $
+              <input type="text" inputMode="decimal" placeholder="0" value={feeInput} onChange={(e) => setFeeInput(e.target.value)} />
+            </label>
+          </>
+        )}
         <label>
-          Día de retiro
+          {withDelivery && isEnvio ? "Día de entrega" : "Día de retiro"}
           <input type="date" value={pickupDate} onChange={(e) => setPickupDate(e.target.value)} />
         </label>
         <label>
