@@ -956,6 +956,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
 .data-table tr.group-row > td { background: var(--surface-2); font-weight: 700; padding: 8px 12px; font-size: 13px; color: var(--ink-2); }
 .data-table tr.group-row:hover { background: transparent; }
 .products-table td:nth-child(2) { min-width: 160px; }
+/* Stock: el número va en una línea, pero lo de abajo ("usa stock de…", paquetes con
+   Envasé · Contar · Borrar) sí corta. Antes no cortaba y estiraba la columna: quedaba un
+   hueco grande y Editar/Ajustar se salían por la derecha (Carnes Patagonia Haedo, 03/12). */
+@media (min-width: 601px) {
+  .products-table td.stock-cell { white-space: normal; }
+  .products-table td.stock-cell > div, .products-table td.stock-cell > .cell-sub { max-width: 150px; margin-left: auto; }
+}
+.products-table td.stock-cell > b { white-space: nowrap; }
+.products-table td.stock-cell .cell-sub { white-space: normal; }
 /* Casillas dentro de una fila de filtros: tamaño normal (antes heredaban el ancho de 160px de los campos). */
 .cash-banner-form input[type="checkbox"], .cash-banner-form input[type="radio"] { width: 16px; min-height: 0; padding: 0; flex: none; }
 .cash-banner-form label:has(> input[type="checkbox"]) { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
