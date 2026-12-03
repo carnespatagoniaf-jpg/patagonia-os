@@ -42,6 +42,9 @@ registerOfflineCajaIfEnabled();
 // Tienda online pública (migración 266): /tienda/<link>, sin login ni el resto del sistema (se carga aparte).
 const storeSlug = /^\/tienda\/([a-z0-9-]{3,40})\/?$/i.exec(window.location.pathname)?.[1]?.toLowerCase() ?? null;
 const PublicStore = React.lazy(() => import("./features/storefront/PublicStore").then((m) => ({ default: m.PublicStore })));
+// Link del cadete (Delivery, migración 278): /cadete/<link secreto del viaje>, sin login.
+const courierToken = /^\/cadete\/([a-z0-9]{40,80})\/?$/i.exec(window.location.pathname)?.[1] ?? null;
+const CourierTrip = React.lazy(() => import("./features/orders/CourierTrip").then((m) => ({ default: m.CourierTrip })));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
@@ -49,6 +52,10 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       {storeSlug ? (
         <React.Suspense fallback={null}>
           <PublicStore slug={storeSlug} />
+        </React.Suspense>
+      ) : courierToken ? (
+        <React.Suspense fallback={null}>
+          <CourierTrip token={courierToken} />
         </React.Suspense>
       ) : (
         <AuthProvider>

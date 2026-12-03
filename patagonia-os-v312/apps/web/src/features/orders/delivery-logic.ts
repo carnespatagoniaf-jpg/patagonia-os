@@ -1,0 +1,162 @@
+// Delivery (migración 278): lógica pura del tablero, del link del cadete y del control de peso. Sin Supabase
+// (testeada en delivery-logic.test.ts).
+
+import type { CustomerOrder } from "./orders-logic";
+
+export interface DeliveryTrip {
+  id: string;
+  branchId: string;
+  courierName: string;
+  token: string;
+  status: "en_camino" | "rendido";
+  createdAt: string;
+  cashExpected: number | null;
+  cashReceived: number | null;
+  settleNote: string | null;
+  settledAt: string | null;
+}
+
+export type CollectMethod = "efectivo" | "qr" | "transferencia" | "ya_pago";
+
+export const COLLECT_LABELS: Record<CollectMethod, string> = {
+  efectivo: "Efectivo",
+  qr: "QR / Mercado Pago",
+  transferencia: "Transferencia",
+  ya_pago: "Ya estaba pago"
+};
+
+export function isDelivery(order: Pick<CustomerOrder, "delivery">): boolean {
+  return order.delivery === "envio";
+}
+
+/** Columnas del tablero: para preparar, listos para salir, en camino y entregados (del día). */
+export function deliveryColumns(orders: CustomerOrder[]) {
+  const envio = orders.filter(isDelivery);
+  const byTime = (a: CustomerOrder, b: CustomerOrder) =>
+    `${a.pickupDate} ${a.pickupTime ?? "99"}`.localeCompare(`${b.pickupDate} ${b.pickupTime ?? "99"}`) || a.createdAt.localeCompare(b.createdAt);
+  return {
+    preparar: envio.filter((o) => o.status === "pendiente").sort(byTime),
+    listos: envio.filter((o) => o.status === "listo").sort(byTime),
+    enCamino: envio.filter((o) => o.status === "en_camino").sort(byTime),
+    entregados: envio
+      .filter((o) => o.status === "entregado")
+      .sort((a, b) => (b.deliveredAt ?? b.createdAt).localeCompare(a.deliveredAt ?? a.createdAt))
+  };
+}
+
+/** ¿Ya pasó por Mostrador (pesado y cobrado)? Un "listo" sin cobrar se marcó a mano. */
+export function isCharged(order: Pick<CustomerOrder, "chargedTotal">): boolean {
+  return order.chargedTotal !== null && order.chargedTotal !== undefined;
+}
+
+/** Lo que tiene que cobrar el cadete en la puerta. Sin pasar por Mostrador: el saldo estimado del pedido (o null). */
+export function amountToCollect(order: Pick<CustomerOrder, "chargedTotal" | "collectAmount" | "total" | "deposit">): number | null {
+  if (order.collectAmount !== null && order.collectAmount !== undefined) return order.collectAmount;
+  if (order.total === null) return null;
+  return Math.max(0, order.total - order.deposit);
+}
+
+/** Si al pesar dio menos de lo que ya pagó, le queda a favor. */
+export function inFavor(order: Pick<CustomerOrder, "chargedTotal" | "deposit">): number {
+  if (order.chargedTotal === null || order.chargedTotal === undefined) return 0;
+  return Math.max(0, Math.round((order.deposit - order.chargedTotal) * 100) / 100);
+}
+
+export interface TripSummary {
+  total: number;
+  pending: number;
+  delivered: number;
+  notHome: number;
+  cash: number;
+  qr: number;
+  transfer: number;
+  /** Ya estaba pago (online o seña completa). */
+  prepaid: number;
+  /** Todas las entregas marcadas: se puede rendir. */
+  readyToSettle: boolean;
+}
+
+export function tripSummary(trip: Pick<DeliveryTrip, "id">, orders: CustomerOrder[]): TripSummary {
+  const mine = orders.filter((o) => o.deliveryTripId === trip.id);
+  const delivered = mine.filter((o) => o.deliveryResult === "entregado");
+  const sum = (method: string) =>
+    Math.round(delivered.filter((o) => o.collectedMethod === method).reduce((s, o) => s + (o.collectedAmount ?? 0), 0) * 100) / 100;
+  const pending = mine.filter((o) => o.status === "en_camino").length;
+  return {
+    total: mine.length,
+    pending,
+    delivered: delivered.length,
+    notHome: mine.filter((o) => o.deliveryResult === "no_estaba").length,
+    cash: sum("efectivo"),
+    qr: sum("qr"),
+    transfer: sum("transferencia"),
+    prepaid: delivered.filter((o) => o.collectedMethod === "ya_pago").length,
+    readyToSettle: mine.length > 0 && pending === 0
+  };
+}
+
+/** Diferencia de la rendición: lo que entregó − lo que dijo que cobró en efectivo. Negativo = falta plata. */
+export function settleDifference(expectedCash: number, received: number): number {
+  return Math.round((received - expectedCash) * 100) / 100;
+}
+
+/** Link del viaje para el cadete (sin usuario). */
+export function courierLink(origin: string, token: string): string {
+  return `${origin.replace(/\/$/, "")}/cadete/${token}`;
+}
+
+/** Abre Google Maps (o la app de mapas del celular) con la dirección. */
+export function mapsLink(address: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+}
+
+/** Solo dígitos, con 54 adelante si es un número argentino sin código de país (para wa.me y tel:). */
+export function phoneDigits(phone: string | null | undefined): string | null {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  if (digits.length < 8) return null;
+  if (digits.startsWith("54")) return digits;
+  return `54${digits.replace(/^0/, "")}`;
+}
+
+/** El mensaje para mandarle el viaje al cadete por WhatsApp. */
+export function courierWhatsAppText(courierName: string, link: string, orders: Pick<CustomerOrder, "customerName" | "deliveryAddress">[], money: (n: number) => string, toCollect: number): string {
+  const lines = orders.map((o, i) => `${i + 1}. ${o.customerName} — ${o.deliveryAddress ?? "sin dirección"}`);
+  const out = [`Hola ${courierName}! Tus entregas (${orders.length}):`, ...lines];
+  if (toCollect > 0) out.push(`A cobrar en total: ${money(toCollect)}`);
+  out.push("", `Abrí este link y marcá cada entrega: ${link}`);
+  return out.join("\n");
+}
+
+export interface WeightWarning {
+  productName: string;
+  ordered: number;
+  real: number;
+  /** +0.3 = 30 % más de lo pedido. */
+  change: number;
+}
+
+/** Tope del aviso de pesaje: se pasa (o le falta) más de esto contra lo pedido. */
+export const WEIGHT_WARNING = 0.1;
+
+/** Productos por kilo del pedido que al pesar dieron más de un 10 % distinto de lo pedido (en el ticket de Mostrador). */
+export function weightWarnings(
+  ordered: Array<{ productId: string; productName: string; quantity: number }>,
+  cart: Array<{ productId: string; quantity: number; unit?: string }>,
+  limit: number = WEIGHT_WARNING
+): WeightWarning[] {
+  const real = new Map<string, { quantity: number; unit?: string }>();
+  for (const line of cart) {
+    const current = real.get(line.productId);
+    real.set(line.productId, { quantity: (current?.quantity ?? 0) + line.quantity, unit: line.unit });
+  }
+  const out: WeightWarning[] = [];
+  for (const item of ordered) {
+    const line = real.get(item.productId);
+    if (!line || item.quantity <= 0 || line.unit !== "kg") continue;
+    const change = (line.quantity - item.quantity) / item.quantity;
+    if (Math.abs(change) > limit + 1e-9) {
+      out.push({ productName: item.productName, ordered: item.quantity, real: Math.round(line.quantity * 1000) / 1000, change: Math.round(change * 1000) / 1000 });
+    }
+  }
+  return out;
+}

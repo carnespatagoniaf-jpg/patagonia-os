@@ -3,7 +3,7 @@ import type { Product } from "@patagonia/domain";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { demoProducts } from "../../lib/demo-data";
 import { useAuth } from "../auth/AuthProvider";
-import { can, canAccessPage, ordersForOwner } from "../auth/permissions";
+import { can, canAccessPage, deliveryEnabled, ordersForOwner } from "../auth/permissions";
 import { goToPage } from "../../lib/navigate";
 import { orderToCharge, saveOrderToCharge } from "./order-to-charge";
 import { useActiveBranch } from "../branches/BranchProvider";
@@ -13,6 +13,7 @@ import { addDaysIso, formatMoney, localDateIso } from "../shifts/format";
 import { OrderForm, type CustomerOption } from "./OrderForm";
 import { OrderPaperPrint, printOrderOnThermal } from "./OrderPaper";
 import { OrdersPlanning } from "./OrdersPlanning";
+import { DeliveryBoard } from "./DeliveryBoard";
 import {
   STATUS_LABELS,
   balanceDue,
@@ -35,7 +36,7 @@ import { notifyOrdersChanged } from "./useOrdersToday";
 // anota el pedido, el día del retiro el sistema avisa y Planificación suma lo que hay que preparar. Solo informativo:
 // no toca stock, caja, turnos ni Tesorería, y no muestra sumas de plata (solo lo que cobra cada pedido).
 
-type Tab = "dia" | "planificacion";
+type Tab = "dia" | "delivery" | "planificacion";
 
 /** Modo demostración (sin base): el catálogo de ejemplo más lo típico de un pedido. */
 const DEMO_ORDER_PRODUCTS: Product[] = [
@@ -52,15 +53,17 @@ const DEMO_ORDER_PRODUCTS: Product[] = [
   ] as const).map(([id, code, name, unit, price]) => ({ id, code, name, unit, cost: 0, priceRetail: price, stock: 0, minStock: 0 }))
 ];
 
-const STATUS_BADGE: Record<OrderStatus, string> = { pendiente: "badge warn", listo: "badge brand", entregado: "badge ok", cancelado: "badge" };
+const STATUS_BADGE: Record<OrderStatus, string> = { pendiente: "badge warn", listo: "badge brand", en_camino: "badge brand", entregado: "badge ok", cancelado: "badge" };
 
 export function Orders() {
   const { profile } = useAuth();
   const { branchId, branches } = useActiveBranch();
   const canEdit = can(profile, "orders.manage");
   // Pedidos para tienda (196): el pedido se cobra en Mostrador (baja stock y entra la plata) y queda entregado.
-  const canCharge = canEdit && ordersForOwner(profile) && canAccessPage(profile, "sale");
-  const [tab, setTab] = useState<Tab>("dia");
+  // Delivery (278): los envíos se pesan y cobran en Mostrador antes de salir (también el cajero).
+  const withDelivery = deliveryEnabled(profile);
+  const canCharge = canEdit && (ordersForOwner(profile) || withDelivery) && canAccessPage(profile, "sale");
+  const [tab, setTab] = useState<Tab>(() => (withDelivery ? "delivery" : "dia"));
   const [day, setDay] = useState(() => localDateIso());
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [leftovers, setLeftovers] = useState<CustomerOrder[]>([]);
@@ -73,6 +76,7 @@ export function Orders() {
   const [printing, setPrinting] = useState<CustomerOrder | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const [boardVersion, setBoardVersion] = useState(0);
 
   const today = localDateIso(now);
   const branchName = branches.find((b) => b.id === branchId)?.name;
@@ -148,6 +152,7 @@ export function Orders() {
   async function handleSaved(id: string, wantPrint: boolean, pickupDate: string) {
     const wasNew = editing === "new";
     setEditing(null);
+    setBoardVersion((v) => v + 1);
     await reload();
     notifyOrdersChanged();
     setMessage(wasNew ? "Pedido guardado." : "Pedido actualizado.");
@@ -182,6 +187,7 @@ export function Orders() {
               </span>
             ))}
           </div>
+          {order.delivery === "envio" && order.deliveryAddress && <p className="order-card-note">Envío a {order.deliveryAddress}</p>}
           {order.notes && <p className="order-card-note">{order.notes}</p>}
           {isOpen(order) && (
             <p className="order-card-money">
@@ -191,7 +197,7 @@ export function Orders() {
           )}
         </div>
         <div className="order-card-actions">
-          {canEdit && order.status === "pendiente" && (
+          {canEdit && order.status === "pendiente" && !(withDelivery && order.delivery === "envio") && (
             <button disabled={busyId === order.id} onClick={() => void changeStatus(order, "listo")}>Marcar listo</button>
           )}
           {canCharge && isOpen(order) && order.items.length > 0 && (
@@ -221,12 +227,14 @@ export function Orders() {
           <p className="eyebrow">PEDIDOS</p>
           <h1>Pedidos</h1>
           <p className="muted">
-            {canCharge
+            {tab === "delivery"
+              ? "Los pedidos con envío: se pesan y cobran en Mostrador, salen con el cadete (le mandás un link por WhatsApp) y al volver rinde la plata."
+              : canCharge
               ? "Lo que te encargan para retirar. Cuando lo retiran, tocá \"Cobrar en Mostrador\": baja el stock, entra la plata y el pedido queda entregado."
               : "Lo que encargan los clientes para retirar otro día. Es solo informativo: no mueve la caja ni descuenta stock."}
           </p>
         </div>
-        {canEdit && branchId && tab === "dia" && !editing && (
+        {canEdit && branchId && tab !== "planificacion" && !editing && (
           <div>
             <button onClick={() => setEditing("new")}>+ Nuevo pedido</button>
           </div>
@@ -234,6 +242,7 @@ export function Orders() {
       </header>
 
       <div className="no-print" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 16px" }}>
+        {withDelivery && <button className={tab === "delivery" ? "" : "secondary"} onClick={() => setTab("delivery")}>Delivery</button>}
         <button className={tab === "dia" ? "" : "secondary"} onClick={() => setTab("dia")}>Pedidos del día</button>
         <button className={tab === "planificacion" ? "" : "secondary"} onClick={() => setTab("planificacion")}>Planificación</button>
       </div>
@@ -243,6 +252,24 @@ export function Orders() {
 
       {tab === "planificacion" ? (
         <OrdersPlanning branchId={branchId} branchName={branchName} />
+      ) : tab === "delivery" && branchId ? (
+        <>
+          {editing && (
+            <OrderForm
+              key={editing === "new" ? "new" : editing.id}
+              branchId={branchId}
+              products={products}
+              customers={customers}
+              initial={editing === "new" ? null : editing}
+              defaultDate={today}
+              withDelivery
+              defaultDelivery
+              onSaved={(id, wantPrint, date) => void handleSaved(id, wantPrint, date)}
+              onCancel={() => setEditing(null)}
+            />
+          )}
+          <DeliveryBoard key={`${branchId}-${boardVersion}`} branchId={branchId} canEdit={canEdit} canCharge={canCharge} onCharge={chargeInSale} onEdit={(o) => setEditing(o)} />
+        </>
       ) : (
         <>
           {editing && branchId && (
@@ -253,6 +280,8 @@ export function Orders() {
               customers={customers}
               initial={editing === "new" ? null : editing}
               defaultDate={day < today ? today : day}
+              withDelivery={withDelivery}
+              defaultDelivery={tab === "delivery"}
               onSaved={(id, wantPrint, date) => void handleSaved(id, wantPrint, date)}
               onCancel={() => setEditing(null)}
             />

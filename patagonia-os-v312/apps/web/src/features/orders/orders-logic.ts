@@ -1,7 +1,8 @@
 // Pedidos de clientes (migración 187): lógica pura, sin Supabase (testeada en orders-logic.test.ts).
 // Es solo informativo: nada de acá toca stock, caja ni Tesorería.
 
-export type OrderStatus = "pendiente" | "listo" | "entregado" | "cancelado";
+/** en_camino (278, Delivery): salió con el cadete. Solo lo ponen las funciones de Delivery. */
+export type OrderStatus = "pendiente" | "listo" | "en_camino" | "entregado" | "cancelado";
 export type OrderUnit = "kg" | "unit" | "box";
 
 export interface OrderItem {
@@ -32,11 +33,27 @@ export interface CustomerOrder {
   paidOnline?: boolean;
   /** Código del pedido de la tienda online (lo ve el cliente). */
   publicCode?: string | null;
+  /** Retiro o envío (tienda online 266, o cargado en el local con Delivery 278). */
+  delivery?: "retiro" | "envio" | null;
+  deliveryAddress?: string | null;
+  deliveryFee?: number | null;
+  /** Cómo dijo que va a pagar en la tienda (efectivo, transferencia, online…) y con cuánto paga si es efectivo. */
+  paymentMethod?: string | null;
+  cashWith?: number | null;
+  /** Delivery (278): cobrado en Mostrador con el peso real, y lo que cobra el cadete en la puerta. */
+  chargedTotal?: number | null;
+  collectAmount?: number | null;
+  deliveryTripId?: string | null;
+  deliveryResult?: "entregado" | "no_estaba" | null;
+  collectedMethod?: string | null;
+  collectedAmount?: number | null;
+  deliveredAt?: string | null;
 }
 
 export const STATUS_LABELS: Record<OrderStatus, string> = {
   pendiente: "Pendiente",
   listo: "Listo",
+  en_camino: "En camino",
   entregado: "Entregado",
   cancelado: "Cancelado"
 };
