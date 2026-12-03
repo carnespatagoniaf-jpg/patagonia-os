@@ -119,6 +119,7 @@ export async function notifyTrip(tripId: string): Promise<NotifyResult> {
     // Demo: "sale" para los que tienen celular.
     const mine = demoList().filter((o) => o.deliveryTripId === tripId);
     const withPhone = mine.filter((o) => (o.customerPhone ?? "").replace(/\D/g, "").length >= 8);
+    demoWrite(demoList().map((o) => (withPhone.some((w) => w.id === o.id) ? { ...o, deliveryNotifiedTripId: tripId } : o)));
     return {
       sent: withPhone.length,
       reason: null,
@@ -126,6 +127,25 @@ export async function notifyTrip(tripId: string): Promise<NotifyResult> {
     };
   }
   const { data, error } = await supabase.rpc("delivery_notify_trip", { p_trip_id: tripId });
+  if (error) throw toError(error);
+  const r = (data ?? {}) as { sent?: number; reason?: NotifyResult["reason"]; skipped?: Array<{ name?: string; reason: "sin_telefono" | "telefono_raro" }> };
+  return { sent: Number(r.sent ?? 0), reason: r.reason ?? null, skipped: (r.skipped ?? []).map((x) => ({ name: x.name ?? "", reason: x.reason })) };
+}
+
+/** Avisar (o reenviar el aviso) a UN pedido en camino; si salió sin celular, la cajera lo pone acá (migración 284). */
+export async function notifyOrder(orderId: string, phone: string | null): Promise<NotifyResult> {
+  if (!supabase) {
+    const order = demoList().find((o) => o.id === orderId);
+    if (!order || order.status !== "en_camino") throw new Error("Solo se avisa a los pedidos que están en camino");
+    const cel = phone?.trim() || order.customerPhone || "";
+    if (cel.replace(/\D/g, "").length < 10) {
+      if (phone?.trim()) throw new Error("Ese celular no se entiende: poné el código de área (por ejemplo 11 5555-0000)");
+      return { sent: 0, reason: null, skipped: [{ name: order.customerName, reason: "sin_telefono" }] };
+    }
+    demoWrite(demoList().map((o) => (o.id === orderId ? { ...o, customerPhone: cel, deliveryNotifiedTripId: o.deliveryTripId ?? null } : o)));
+    return { sent: 1, reason: null, skipped: [] };
+  }
+  const { data, error } = await supabase.rpc("delivery_notify_order", { p_order_id: orderId, p_phone: phone?.trim() || null });
   if (error) throw toError(error);
   const r = (data ?? {}) as { sent?: number; reason?: NotifyResult["reason"]; skipped?: Array<{ name?: string; reason: "sin_telefono" | "telefono_raro" }> };
   return { sent: Number(r.sent ?? 0), reason: r.reason ?? null, skipped: (r.skipped ?? []).map((x) => ({ name: x.name ?? "", reason: x.reason })) };

@@ -48,6 +48,8 @@ export interface CustomerOrder {
   collectedMethod?: string | null;
   collectedAmount?: number | null;
   deliveredAt?: string | null;
+  /** Delivery (282/284): viaje en el que ya se le avisó por WhatsApp que salió. */
+  deliveryNotifiedTripId?: string | null;
 }
 
 export const STATUS_LABELS: Record<OrderStatus, string> = {
