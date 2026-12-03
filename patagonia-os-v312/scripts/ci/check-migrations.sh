@@ -32,7 +32,9 @@ sed -i 's/^as \$$/as $$/; s/^\$;$/$$;/' "$WORK/103_bank_reconciliation.sql"
 # Números repetidos = dos migraciones distintas con el mismo número: no se aplican en orden seguro.
 # 145 es histórico (145_customer_charge_adjustment y 145_period_result_report, las dos ya
 # aplicadas en producción en orden alfabético): no se renombra, solo se acepta esa.
-KNOWN_DUPS="145"
+# 276 igual (03/12/2026): 276_agenda_demos y 276_balanzas_ajustes_por_empresa salieron el mismo día desde dos ramas,
+# las dos ya aplicadas en producción y sin relación entre sí.
+KNOWN_DUPS="145 276"
 dups="$(ls "$WORK" | cut -d_ -f1 | sort | uniq -d | grep -vxF -f <(tr ' ' '\n' <<<"$KNOWN_DUPS") || true)"
 if [ -n "$dups" ]; then
   echo "Hay números de migración repetidos: $dups" >&2

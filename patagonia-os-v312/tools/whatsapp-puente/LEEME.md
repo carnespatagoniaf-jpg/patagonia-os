@@ -19,8 +19,15 @@ volver a escanear el QR. Un solo puente atiende a todos los locales y todas las 
 3. **Variables:** `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`. Sin dominio público: el puente no recibe conexiones.
 4. Railway instala y corre `npm start`. Los registros se ven en "Deployments → View logs".
 
-**Uno solo a la vez:** si quedan prendidos dos puentes (por ejemplo el de la PC y el del servidor), WhatsApp corta uno;
-el puente espera 1 minuto antes de reintentar, pero hay que apagar el que sobra.
+**Uno solo a la vez, y se puede dejar otro de reserva** (migración 277): cada puente pide "el turno" en la base cada
+pocos segundos y solo el que lo tiene abre los WhatsApp. Si hay otro prendido (por ejemplo el de la PC y el del
+servidor), el segundo queda de reserva ("este queda de reserva") y entra solo si el principal se apaga o se cuelga
+(en menos de 1 minuto). Opcional: `BRIDGE_NAME` (por ejemplo `railway` o `pc-local`) para reconocerlo en
+`whatsapp_bridge_lease`.
+
+**Ritmo** (para bajar el riesgo de bloqueo): manda de a un mensaje por número, con 2,5 a 4,5 segundos entre uno y otro y
+como mucho 15 por minuto; lo que pase queda en cola y sale en las vueltas siguientes. Si la conexión se corta, espera
+cada vez más antes de reconectar (5 s, 10 s, 20 s... hasta 5 minutos).
 
 ## En una PC
 
@@ -40,4 +47,4 @@ sabiendo el riesgo). Para bajar el riesgo: no mandar mensajes masivos ni a gente
 
 ## Pruebas
 
-`npm test` (lógica pura de los mensajes, `src/parse.ts`) y `npm run typecheck`.
+`npm test` (lógica pura de los mensajes, `src/parse.ts`, y del ritmo, `src/pacing.ts`) y `npm run typecheck`.
