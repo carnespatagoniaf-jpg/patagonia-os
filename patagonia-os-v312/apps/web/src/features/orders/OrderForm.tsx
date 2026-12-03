@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Product } from "@patagonia/domain";
 import { amountInputText, parseAmount } from "../../lib/money";
 import { formatMoney } from "../shifts/format";
 import { itemLabel, stepQuantity, validateDraft, type CustomerOrder, type OrderDraftItem } from "./orders-logic";
 import { saveOrder } from "./orders-service";
 import { setOrderDelivery } from "./delivery-service";
+import { customerByPhone, deliveryPhoneProblem } from "./delivery-logic";
 
 export interface CustomerOption {
   id: string;
@@ -22,6 +23,7 @@ export function OrderForm({
   products,
   customers,
   initial,
+  prefill = null,
   defaultDate,
   withDelivery = false,
   defaultDelivery = false,
@@ -32,6 +34,8 @@ export function OrderForm({
   products: Product[];
   customers: CustomerOption[];
   initial: CustomerOrder | null;
+  /** Pedido nuevo desde un chat de WhatsApp: nombre y celular ya cargados. */
+  prefill?: { name: string; phone: string } | null;
   defaultDate: string;
   /** Delivery (278): se puede marcar "Envío a domicilio" con dirección y costo del envío. */
   withDelivery?: boolean;
@@ -40,9 +44,9 @@ export function OrderForm({
   onSaved: (id: string, print: boolean, pickupDate: string) => void;
   onCancel: () => void;
 }) {
-  const [customerName, setCustomerName] = useState(initial?.customerName ?? "");
+  const [customerName, setCustomerName] = useState(initial?.customerName ?? prefill?.name ?? "");
   const [customerId, setCustomerId] = useState<string | null>(initial?.customerId ?? null);
-  const [customerPhone, setCustomerPhone] = useState(initial?.customerPhone ?? "");
+  const [customerPhone, setCustomerPhone] = useState(initial?.customerPhone ?? prefill?.phone ?? "");
   const [pickupDate, setPickupDate] = useState(initial?.pickupDate ?? defaultDate);
   const [pickupTime, setPickupTime] = useState(initial?.pickupTime ?? "");
   const [notes, setNotes] = useState(initial?.notes ?? "");
@@ -76,6 +80,26 @@ export function OrderForm({
     if (match?.phone && !customerPhone.trim()) setCustomerPhone(match.phone);
   }
 
+  /** Si el celular es de un cliente de Clientes y todavía no se eligió ninguno, se vincula (y trae el nombre si falta). */
+  function pickPhone(phone: string) {
+    setCustomerPhone(phone);
+    if (customerId) return;
+    const match = customerByPhone(customers, phone);
+    if (!match) return;
+    setCustomerId(match.id);
+    if (!customerName.trim()) setCustomerName(match.name);
+  }
+
+  // Los clientes llegan después de abrir el formulario: si el celular (del chat) es de uno, se vincula solo.
+  useEffect(() => {
+    if (customerId || !customerPhone.trim() || customers.length === 0) return;
+    const match = customerByPhone(customers, customerPhone);
+    if (!match) return;
+    setCustomerId(match.id);
+    if (!customerName.trim()) setCustomerName(match.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando llegan los clientes
+  }, [customers]);
+
   function addProduct(p: Product) {
     setItems((current) => {
       const existing = current.find((i) => i.productId === p.id);
@@ -100,6 +124,11 @@ export function OrderForm({
     const problem = validateDraft({ customerName, pickupDate, items, total, deposit });
     if (problem) {
       setError(problem);
+      return;
+    }
+    const phoneProblem = withDelivery ? deliveryPhoneProblem(isEnvio, customerPhone) : null;
+    if (phoneProblem) {
+      setError(phoneProblem);
       return;
     }
     if (withDelivery && isEnvio && address.trim().length < 5) {
@@ -167,8 +196,16 @@ export function OrderForm({
         </label>
         <label>
           Teléfono
-          <input type="tel" inputMode="tel" placeholder="Opcional" value={customerPhone} maxLength={40} onChange={(e) => setCustomerPhone(e.target.value)} />
+          <input
+            type="tel"
+            inputMode="tel"
+            placeholder={withDelivery && isEnvio ? "Celular con código de área (obligatorio)" : "Opcional"}
+            value={customerPhone}
+            maxLength={40}
+            onChange={(e) => pickPhone(e.target.value)}
+          />
         </label>
+        {customerId && <p className="muted span-2" style={{ margin: "-6px 0 0" }}>Cliente de Clientes: {customers.find((c) => c.id === customerId)?.name ?? customerName}.</p>}
         {withDelivery && (
           <div className="form-field span-2">
             Entrega

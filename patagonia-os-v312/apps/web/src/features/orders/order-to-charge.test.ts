@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { onlineDepositAccount, ORDER_TO_CHARGE_KEY, matchOrderItems, orderToCharge, saveOrderToCharge, takeOrderToCharge } from "./order-to-charge";
+import { deliveryFeeLine, onlineDepositAccount, ORDER_TO_CHARGE_KEY, matchOrderItems, orderToCharge, saveOrderToCharge, takeOrderToCharge } from "./order-to-charge";
 import type { CustomerOrder } from "./orders-logic";
 
 function memoryStorage() {
@@ -65,4 +65,12 @@ test("orderToCharge: lleva si la seña se pagó online y el código", () => {
   assert.equal(paid.code, "ABC123");
   assert.equal(orderToCharge({ ...base, deposit: 0, paidOnline: true }).paidOnline, false);
   assert.equal(orderToCharge({ ...base, deposit: 1000 }).paidOnline, false);
+});
+
+test("el envío entra al ticket como un renglón", () => {
+  assert.deepEqual(deliveryFeeLine({ orderId: "o1", delivery: { address: "Rivadavia 1", fee: 2500 } }), {
+    key: "envio-o1", kind: "manual", name: "Envío", unit: "unit", quantity: 1, unitPrice: 2500
+  });
+  assert.equal(deliveryFeeLine({ orderId: "o1", delivery: { address: "Rivadavia 1", fee: 0 } }), null);
+  assert.equal(deliveryFeeLine({ orderId: "o1", delivery: null }), null);
 });
