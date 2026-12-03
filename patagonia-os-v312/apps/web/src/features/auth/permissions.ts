@@ -310,7 +310,7 @@ export function ordersForOwner(profile: UserProfile | null): boolean {
   return Boolean(profile?.features?.includes("pedidos_tienda"));
 }
 
-/** companies.features 'delivery' (migración 277, junto con 'pedidos'): tablero de envíos, cadetes y rendición. */
+/** companies.features 'delivery' (migración 278, junto con 'pedidos'): tablero de envíos, cadetes y rendición. */
 export function deliveryEnabled(profile: UserProfile | null): boolean {
   return Boolean(profile?.features?.includes("delivery") && profile.features.includes("pedidos"));
 }

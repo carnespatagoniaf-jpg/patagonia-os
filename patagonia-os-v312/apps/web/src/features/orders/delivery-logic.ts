@@ -1,4 +1,4 @@
-// Delivery (migración 277): lógica pura del tablero, del link del cadete y del control de peso. Sin Supabase
+// Delivery (migración 278): lógica pura del tablero, del link del cadete y del control de peso. Sin Supabase
 // (testeada en delivery-logic.test.ts).
 
 import type { CustomerOrder } from "./orders-logic";

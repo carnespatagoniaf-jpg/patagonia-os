@@ -5,7 +5,7 @@ import { COLLECT_LABELS, type CollectMethod } from "./delivery-logic";
 import { courierMark, courierView, type CourierTripView } from "./delivery-service";
 import "./delivery.css";
 
-// Delivery (migración 277): la página del cadete, /cadete/<link>. Sin usuario ni el resto del sistema: ve solo las
+// Delivery (migración 278): la página del cadete, /cadete/<link>. Sin usuario ni el resto del sistema: ve solo las
 // entregas de su viaje, abre el mapa, llama al cliente y marca cada una (entregado y cómo pagó, o no estaba).
 
 function unitLabel(quantity: number, unit: string): string {

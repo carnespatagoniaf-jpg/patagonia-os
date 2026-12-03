@@ -1,4 +1,4 @@
--- 277: Delivery, etapa 1 (pedido del dueño 03/12/2026: "hoy se usa mucho el delivery, hasta en la carnicería").
+-- 278: Delivery, etapa 1 (pedido del dueño 03/12/2026: "hoy se usa mucho el delivery, hasta en la carnicería").
 --
 -- Pantalla a pedido 'delivery' (companies.features, junto con 'pedidos'). Arma el camino de un pedido con envío, desde
 -- que entra hasta que el cadete rinde la plata:
@@ -466,4 +466,4 @@ grant execute on function public.delivery_settle_trip(uuid, numeric, text) to au
 
 notify pgrst, 'reload schema';
 
-insert into public.schema_migrations (version) values ('277_delivery') on conflict do nothing;
+insert into public.schema_migrations (version) values ('278_delivery') on conflict do nothing;

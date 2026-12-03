@@ -337,7 +337,7 @@ export function Sale() {
     ticket.setFocusRowIndex(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando llega el pedido o la cuenta
   }, [chargingOrder, onlineAccount]);
-  // Delivery (277): el peso real se pasa o le falta más de un 10 % contra lo pedido.
+  // Delivery (278): el peso real se pasa o le falta más de un 10 % contra lo pedido.
   const orderWeightWarnings = useMemo(
     () =>
       chargingOrder
@@ -802,7 +802,7 @@ export function Sale() {
     }
   }
 
-  // Pedido cobrado: si es para retirar queda entregado (196); si es un envío (Delivery, 277) queda listo para salir y
+  // Pedido cobrado: si es para retirar queda entregado (196); si es un envío (Delivery, 278) queda listo para salir y
   // se guarda cuánto cobra el cadete en la puerta (total pesado − lo que ya pagó).
   async function afterOrderCharged(order: OrderToCharge, saleId: string | null, saleTotal: number) {
     try {

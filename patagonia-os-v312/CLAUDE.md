@@ -306,7 +306,7 @@ Owner request: cashiers note customer orders ("2 kg asado + 1 morcilla for Satur
 - Printing: `printOrderOnThermal` uses the same path as Mostrador tickets (`printBytes`, agent or USB) when this PC has a thermal printer; otherwise `OrderPaperPrint` (portal `.print-area`, 72 mm column, fine on A4).
 - Phase 2 (not built): "Cobrar en Mostrador" from a delivered order with the deposit as a non-cash payment method.
 
-## Delivery (migration 277, 2026-12-03, feature `delivery` together with `pedidos`; NOT published)
+## Delivery (migration 278, 2026-12-03, feature `delivery` together with `pedidos`; NOT published)
 
 Owner request ("hoy se usa mucho el delivery, hasta en la carnicería"). Pedidos gets a "Delivery" tab (`DeliveryBoard.tsx`, default tab when the flag is on): Para preparar → Listos para salir → En camino (per trip) → Entregados. Statuses: `customer_orders.status` gained `en_camino`, set ONLY by the delivery RPCs.
 - Money: the order is weighed and charged in Mostrador BEFORE it leaves ("Pesar y cobrar" = the 196 "Cobrar en Mostrador" path, now also for cashiers when `delivery` is on). `create_pos_sale` is NOT touched: the sale goes in with the method the customer will pay at the door, so stock/treasury/invoice are right from the start. After the sale the web calls `delivery_order_charged(order, sale, total)` instead of `deliver_customer_order`: status `listo`, `charged_total` (from `pos_sales.total`, the client total only when queued offline) and `collect_amount` = total − deposit (online MP payment or seña). Weighed more → the courier collects the difference; less → `in_favor`. Mostrador warns when a kg item differs >10% from the order (`weightWarnings`). Owner decision 2026-12-03: always charge what the scale says; for MP-prepaid orders the courier collects the difference at the door.
@@ -314,7 +314,7 @@ Owner request ("hoy se usa mucho el delivery, hasta en la carnicería"). Pedidos
 - Rendición: `delivery_settle_trip(trip, cash_received, note)` compares against the cash the courier said he collected; it does NOT move Tesorería (the sale already did). Known gap: until the courier returns, the cash drawer is short by what he carries; closing the shift before the rendición shows a difference.
 - Local orders: OrderForm "Envío a domicilio" + address + fee → `set_order_delivery` after `save_customer_order` (signature unchanged). The fee is NOT added to the Mostrador ticket automatically (banner reminds it).
 - `set_company_feature` was redefined whole (prod ∪ staging list + `delivery`, incl. staging's `balanzas_v2`). Web reads the new columns with a 42703 fallback (`withDeliveryFallback`).
-- Tests: `tests/sql/277_delivery.sql` (passed on staging inside a rolled-back transaction, 2026-12-03), `delivery-logic.test.ts`; UI checked end to end in demo mode (`apps/web/.env.delivery.local`: `VITE_DEMO_ROLE=cashier`, `VITE_DEMO_FEATURES=pedidos,delivery`). Not built yet (etapa 2/3): WhatsApp notices to the customer, zones with price, per-delivery courier pay, live map.
+- Tests: `tests/sql/278_delivery.sql` (passed on staging inside a rolled-back transaction, 2026-12-03), `delivery-logic.test.ts`; UI checked end to end in demo mode (`apps/web/.env.delivery.local`: `VITE_DEMO_ROLE=cashier`, `VITE_DEMO_FEATURES=pedidos,delivery`). Not built yet (etapa 2/3): WhatsApp notices to the customer, zones with price, per-delivery courier pay, live map.
 
 ## Negocios que no son carnicería + Pedidos para tienda (migration 196, 2026-11-09, NOT published)
 

@@ -60,7 +60,7 @@ export function Orders() {
   const { branchId, branches } = useActiveBranch();
   const canEdit = can(profile, "orders.manage");
   // Pedidos para tienda (196): el pedido se cobra en Mostrador (baja stock y entra la plata) y queda entregado.
-  // Delivery (277): los envíos se pesan y cobran en Mostrador antes de salir (también el cajero).
+  // Delivery (278): los envíos se pesan y cobran en Mostrador antes de salir (también el cajero).
   const withDelivery = deliveryEnabled(profile);
   const canCharge = canEdit && (ordersForOwner(profile) || withDelivery) && canAccessPage(profile, "sale");
   const [tab, setTab] = useState<Tab>(() => (withDelivery ? "delivery" : "dia"));

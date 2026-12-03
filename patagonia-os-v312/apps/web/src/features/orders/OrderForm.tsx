@@ -33,7 +33,7 @@ export function OrderForm({
   customers: CustomerOption[];
   initial: CustomerOrder | null;
   defaultDate: string;
-  /** Delivery (277): se puede marcar "Envío a domicilio" con dirección y costo del envío. */
+  /** Delivery (278): se puede marcar "Envío a domicilio" con dirección y costo del envío. */
   withDelivery?: boolean;
   /** Pedido nuevo cargado desde el tablero de Delivery: arranca con envío. */
   defaultDelivery?: boolean;

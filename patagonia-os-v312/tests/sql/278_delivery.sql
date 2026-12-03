@@ -1,4 +1,4 @@
--- Pruebas de la migración 277 (Delivery: cobrado pesado, sale con el cadete, link del cadete y rendición). Se deshace al final.
+-- Pruebas de la migración 278 (Delivery: cobrado pesado, sale con el cadete, link del cadete y rendición). Se deshace al final.
 \set ON_ERROR_STOP 1
 begin;
 

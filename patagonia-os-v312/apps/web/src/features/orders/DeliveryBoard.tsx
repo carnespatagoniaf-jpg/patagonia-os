@@ -21,7 +21,7 @@ import { itemLabel, type CustomerOrder } from "./orders-logic";
 import { notifyOrdersChanged } from "./useOrdersToday";
 import "./delivery.css";
 
-// Delivery (migración 277): el tablero de los pedidos con envío del local. Para preparar → se pesa y cobra en
+// Delivery (migración 278): el tablero de los pedidos con envío del local. Para preparar → se pesa y cobra en
 // Mostrador → Listos para salir → sale con un cadete (link por WhatsApp) → Entregado / No estaba → rendición del viaje.
 
 const COURIER_KEY = "patagonia-delivery-couriers";

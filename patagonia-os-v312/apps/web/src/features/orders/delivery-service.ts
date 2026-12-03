@@ -5,7 +5,7 @@ import type { CollectMethod, DeliveryTrip } from "./delivery-logic";
 import type { CustomerOrder } from "./orders-logic";
 import { demoList, demoWrite, withDeliveryFallback, withNames, type OrderRow } from "./orders-service";
 
-// Delivery (migración 277). Se lee directo (RLS: empresa + local + pantallas 'pedidos' y 'delivery') y se escribe solo
+// Delivery (migración 278). Se lee directo (RLS: empresa + local + pantallas 'pedidos' y 'delivery') y se escribe solo
 // por RPC. Sin Supabase (modo demostración) usa los pedidos de ejemplo de este navegador.
 
 interface TripRow {

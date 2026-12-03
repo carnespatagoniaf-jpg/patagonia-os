@@ -93,7 +93,7 @@ function fromRow(r: OrderRow, names: Map<string, ProductNameUnit>): CustomerOrde
 const ITEMS = "customer_order_items(product_id,quantity,unit,notes,position)";
 const BASE_COLUMNS =
   "id,branch_id,customer_id,customer_name,customer_phone,pickup_date,pickup_time,notes,total,deposit,status,created_at,online_pay_status,public_code,";
-/** Delivery (277). Si la base todavía no tiene la 277 (42703), se lee sin estas columnas. */
+/** Delivery (278). Si la base todavía no tiene la 278 (42703), se lee sin estas columnas. */
 const DELIVERY_COLUMNS =
   "delivery,delivery_address,delivery_fee,payment_method,cash_with,charged_total,collect_amount,delivery_trip_id,delivery_result," +
   "collected_method,collected_amount,delivered_at,";

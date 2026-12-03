@@ -13,7 +13,7 @@ export interface OrderToCharge {
   /** La seña la pagó online con Mercado Pago (tienda online, 269): la caja la carga sola en esa cuenta. */
   paidOnline?: boolean;
   code?: string | null;
-  /** Delivery (277): es un envío. Al cobrarlo queda "listo para salir" (no entregado) y se avisa el costo del envío. */
+  /** Delivery (278): es un envío. Al cobrarlo queda "listo para salir" (no entregado) y se avisa el costo del envío. */
   delivery?: { address: string | null; fee: number } | null;
   items: Array<{ productId: string; productName: string; quantity: number }>;
 }
