@@ -31,6 +31,8 @@ export interface CountResult {
   /** Retiros, vales, pagos e ingresos en efectivo del turno (con signo). */
   cashMovements: number;
   accounts: CountRow[];
+  /** El turno ya se había contado y mandaron otros números: el servidor se quedó con los del primer conteo (280). */
+  locked: boolean;
 }
 
 export interface SalePaymentRef {
@@ -147,6 +149,7 @@ export function parseCountResult(data: Record<string, unknown>): CountResult {
     openingCash: num(data.opening_cash),
     cashSales: num(data.cash_sales),
     cashMovements: num(data.cash_movements),
+    locked: data.locked === true,
     accounts: accounts.map((row) => ({
       accountId: String(row.account_id),
       name: String(row.name ?? ""),

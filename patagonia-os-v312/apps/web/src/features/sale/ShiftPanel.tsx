@@ -741,6 +741,8 @@ export interface ShiftPanelProps {
   onSafeDeposit: (deposit: SafeDepositResult) => Promise<void>;
   /** "Controlar la balanza al cerrar" (companies.features 'control_balanza', migración 164): si no, ni el control ni "Anular ticket de balanza". */
   scaleCloseControl: boolean;
+  /** Lo contado la primera vez no se cambia (companies.features 'caja_primer_conteo', migración 281). */
+  firstCountLocked: boolean;
   /** "+ Nuevo" proveedor desde "Pagarle a un proveedor": devuelve el id. */
   onCreateSupplier: (name: string) => Promise<string>;
 
@@ -1084,6 +1086,7 @@ export function ShiftPanel(p: ShiftPanelProps) {
           {p.scaleCloseControl && <ScaleCloseControl shift={shift} onStatusChange={setScaleControlStatus} />}
           <BlindCloseForm
             oneShot={!canSeeShiftTotals || Boolean(p.strictBlindClose)}
+            firstCountLocked={p.firstCountLocked}
             shift={shift}
             accounts={p.accounts}
             cashiers={p.cashiers}

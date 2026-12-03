@@ -103,5 +103,12 @@ describe("respuesta del servidor", () => {
     assert.equal(r.firstCashDifference, 5000);
     assert.equal(r.accounts[0].declared, null);
     assert.equal(r.accounts[0].expected, 0);
+    assert.equal(r.locked, false);
+  });
+
+  it("avisa cuando el servidor se quedó con el primer conteo", () => {
+    const r = parseCountResult({ attempt: 2, cash_declared: 24000, cash_expected: 25000, cash_difference: -1000, locked: true, accounts: [] });
+    assert.equal(r.locked, true);
+    assert.equal(r.cashDeclared, 24000);
   });
 });

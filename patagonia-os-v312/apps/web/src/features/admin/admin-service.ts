@@ -221,7 +221,8 @@ export const COMPANY_FEATURES: { key: string; label: string; short: string }[] =
   { key: "precios_excel", label: "Precios por local desde Excel (Sucursales → Precios por zona: bajar y subir la planilla)", short: "Precios por local en Excel" },
   { key: "freezer", label: "Freezer: qué hay guardado en el freezer de cada local (con la etiqueta de la balanza; sale solo al venderlo)", short: "Freezer" },
   { key: "productos_por_local", label: "Productos propios de cada local: lo que se carga o importa en un local queda solo para ese local (sus códigos no chocan con los del otro)", short: "Productos por local" },
-  { key: "whatsapp", label: "WhatsApp en la caja para un plan menor a Full (en Full, Empresa y Planta ya viene)", short: "WhatsApp" }
+  { key: "whatsapp", label: "WhatsApp en la caja para un plan menor a Full (en Full, Empresa y Planta ya viene)", short: "WhatsApp" },
+  { key: "caja_primer_conteo", label: "Cierre de caja sin volver atrás: lo que se contó la primera vez no se cambia (sin \"Volver a contar\")", short: "Cierre sin volver" }
 ];
 
 export async function listCompanyFeatures(): Promise<Record<string, string[]>> {
