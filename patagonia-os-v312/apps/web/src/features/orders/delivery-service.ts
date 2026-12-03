@@ -1,7 +1,7 @@
 import { supabase } from "../../lib/supabase";
 import { toError } from "../../lib/supabase-error";
 import { addDaysIso, localDateIso } from "../shifts/format";
-import type { CollectMethod, DeliveryTrip } from "./delivery-logic";
+import type { CollectMethod, DeliveryTrip, NotifyResult } from "./delivery-logic";
 import type { CustomerOrder } from "./orders-logic";
 import { demoList, demoWrite, withDeliveryFallback, withNames, type OrderRow } from "./orders-service";
 
@@ -111,6 +111,24 @@ export async function dispatchTrip(orderIds: string[], courierName: string): Pro
   if (error) throw toError(error);
   const r = data as { trip_id: string; token: string };
   return { tripId: r.trip_id, token: r.token };
+}
+
+/** Le avisa a cada cliente del viaje, por el WhatsApp del sistema, que su pedido salió (migración 282). */
+export async function notifyTrip(tripId: string): Promise<NotifyResult> {
+  if (!supabase) {
+    // Demo: "sale" para los que tienen celular.
+    const mine = demoList().filter((o) => o.deliveryTripId === tripId);
+    const withPhone = mine.filter((o) => (o.customerPhone ?? "").replace(/\D/g, "").length >= 8);
+    return {
+      sent: withPhone.length,
+      reason: null,
+      skipped: mine.filter((o) => !withPhone.includes(o)).map((o) => ({ name: o.customerName, reason: "sin_telefono" as const }))
+    };
+  }
+  const { data, error } = await supabase.rpc("delivery_notify_trip", { p_trip_id: tripId });
+  if (error) throw toError(error);
+  const r = (data ?? {}) as { sent?: number; reason?: NotifyResult["reason"]; skipped?: Array<{ name?: string; reason: "sin_telefono" | "telefono_raro" }> };
+  return { sent: Number(r.sent ?? 0), reason: r.reason ?? null, skipped: (r.skipped ?? []).map((x) => ({ name: x.name ?? "", reason: x.reason })) };
 }
 
 /** Marcar una entrega desde el local. */

@@ -160,3 +160,24 @@ export function weightWarnings(
   }
   return out;
 }
+
+/** Resultado del aviso al cliente por el WhatsApp del sistema (migración 282). */
+export interface NotifyResult {
+  sent: number;
+  /** El aviso no salió para nadie: sin WhatsApp en el plan o el WhatsApp del local desconectado. */
+  reason: "sin_whatsapp" | "whatsapp_desconectado" | null;
+  skipped: Array<{ name: string; reason: "sin_telefono" | "telefono_raro" }>;
+}
+
+/** La línea que ve el local después de mandar el viaje. */
+export function notifySummary(r: NotifyResult): string {
+  if (r.reason === "sin_whatsapp") return "Los avisos al cliente salen con el WhatsApp del sistema, que tu plan no tiene.";
+  if (r.reason === "whatsapp_desconectado") return "No se avisó a los clientes: el WhatsApp del sistema está desconectado. Conectalo desde WhatsApp.";
+  const parts: string[] = [];
+  if (r.sent > 0) parts.push(`Le avisamos por WhatsApp a ${r.sent === 1 ? "1 cliente" : `${r.sent} clientes`} que su pedido salió.`);
+  const noPhone = r.skipped.filter((s) => s.reason === "sin_telefono").map((s) => s.name);
+  const odd = r.skipped.filter((s) => s.reason === "telefono_raro").map((s) => s.name);
+  if (noPhone.length) parts.push(`Sin celular: ${noPhone.join(", ")}.`);
+  if (odd.length) parts.push(`Celular que no se entiende (poné código de área): ${odd.join(", ")}.`);
+  return parts.join(" ") || "No había clientes para avisar.";
+}

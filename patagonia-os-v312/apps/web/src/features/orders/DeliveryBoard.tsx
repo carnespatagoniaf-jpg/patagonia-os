@@ -10,13 +10,14 @@ import {
   inFavor,
   isCharged,
   mapsLink,
+  notifySummary,
   phoneDigits,
   settleDifference,
   tripSummary,
   type CollectMethod,
   type DeliveryTrip
 } from "./delivery-logic";
-import { dispatchTrip, loadDeliveryBoard, settleTrip, staffMark } from "./delivery-service";
+import { dispatchTrip, loadDeliveryBoard, notifyTrip, settleTrip, staffMark } from "./delivery-service";
 import { itemLabel, type CustomerOrder } from "./orders-logic";
 import { notifyOrdersChanged } from "./useOrdersToday";
 import "./delivery.css";
@@ -25,6 +26,7 @@ import "./delivery.css";
 // Mostrador → Listos para salir → sale con un cadete (link por WhatsApp) → Entregado / No estaba → rendición del viaje.
 
 const COURIER_KEY = "patagonia-delivery-couriers";
+const NOTIFY_KEY = "patagonia-delivery-notify";
 
 function savedCouriers(): string[] {
   try {
@@ -47,12 +49,15 @@ export function DeliveryBoard({
   branchId,
   canEdit,
   canCharge,
+  canNotify,
   onCharge,
   onEdit
 }: {
   branchId: string;
   canEdit: boolean;
   canCharge: boolean;
+  /** WhatsApp del sistema en el plan: se puede avisar al cliente cuando sale (282). */
+  canNotify: boolean;
   onCharge: (order: CustomerOrder) => void;
   onEdit: (order: CustomerOrder) => void;
 }) {
@@ -63,7 +68,8 @@ export function DeliveryBoard({
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [courier, setCourier] = useState(() => savedCouriers()[0] ?? "");
-  const [justSent, setJustSent] = useState<{ tripId: string; link: string; text: string } | null>(null);
+  const [justSent, setJustSent] = useState<{ tripId: string; link: string; text: string; notice: string | null } | null>(null);
+  const [notifyCustomers, setNotifyCustomers] = useState(() => localStorage.getItem(NOTIFY_KEY) !== "0");
   const [marking, setMarking] = useState<string | null>(null);
   const [settling, setSettling] = useState<string | null>(null);
 
@@ -126,7 +132,15 @@ export function DeliveryBoard({
       const { tripId, token } = await dispatchTrip(pickedOrders.map((o) => o.id), name);
       rememberCourier(name);
       const link = courierLink(window.location.origin, token);
-      setJustSent({ tripId, link, text: courierWhatsAppText(name, link, pickedOrders, formatMoney, pickedCollect) });
+      let notice: string | null = null;
+      if (canNotify && notifyCustomers) {
+        try {
+          notice = notifySummary(await notifyTrip(tripId));
+        } catch (e) {
+          notice = `El viaje salió, pero no se pudo avisar a los clientes: ${e instanceof Error ? e.message : e}`;
+        }
+      }
+      setJustSent({ tripId, link, text: courierWhatsAppText(name, link, pickedOrders, formatMoney, pickedCollect), notice });
       setPicked([]);
     });
   }
@@ -177,6 +191,7 @@ export function DeliveryBoard({
             <h2>Mandale el viaje al cadete</h2>
             <button className="secondary" onClick={() => setJustSent(null)}>Listo</button>
           </div>
+          {justSent.notice && <div className="message" style={{ marginBottom: 10 }}>{justSent.notice}</div>}
           <p className="muted" style={{ marginTop: 0 }}>Con este link ve sus entregas, abre el mapa y marca cada una. No necesita usuario.</p>
           <pre className="dlv-text">{justSent.text}</pre>
           <div className="form-actions">
@@ -241,6 +256,23 @@ export function DeliveryBoard({
                   Sale con {courier.trim() || "el cadete"}{picked.length > 0 ? ` (${picked.length})` : ""}
                 </button>
                 {picked.length > 0 && pickedCollect > 0 && <span className="muted">Va a cobrar {formatMoney(pickedCollect)}</span>}
+                {canNotify && (
+                  <label className="dlv-notify">
+                    <input
+                      type="checkbox"
+                      checked={notifyCustomers}
+                      onChange={(e) => {
+                        setNotifyCustomers(e.target.checked);
+                        try {
+                          localStorage.setItem(NOTIFY_KEY, e.target.checked ? "1" : "0");
+                        } catch {
+                          // sin localStorage no se recuerda
+                        }
+                      }}
+                    />
+                    Avisarle al cliente por WhatsApp
+                  </label>
+                )}
               </div>
             )}
           </section>

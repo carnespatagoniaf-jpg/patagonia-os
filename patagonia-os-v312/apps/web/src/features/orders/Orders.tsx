@@ -3,7 +3,7 @@ import type { Product } from "@patagonia/domain";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { demoProducts } from "../../lib/demo-data";
 import { useAuth } from "../auth/AuthProvider";
-import { can, canAccessPage, deliveryEnabled, ordersForOwner } from "../auth/permissions";
+import { can, canAccessPage, deliveryEnabled, ordersForOwner, whatsappEnabled } from "../auth/permissions";
 import { goToPage } from "../../lib/navigate";
 import { orderToCharge, saveOrderToCharge } from "./order-to-charge";
 import { useActiveBranch } from "../branches/BranchProvider";
@@ -268,7 +268,7 @@ export function Orders() {
               onCancel={() => setEditing(null)}
             />
           )}
-          <DeliveryBoard key={`${branchId}-${boardVersion}`} branchId={branchId} canEdit={canEdit} canCharge={canCharge} onCharge={chargeInSale} onEdit={(o) => setEditing(o)} />
+          <DeliveryBoard key={`${branchId}-${boardVersion}`} branchId={branchId} canEdit={canEdit} canCharge={canCharge} canNotify={whatsappEnabled(profile)} onCharge={chargeInSale} onEdit={(o) => setEditing(o)} />
         </>
       ) : (
         <>
