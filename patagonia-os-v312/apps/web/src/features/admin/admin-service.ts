@@ -223,7 +223,8 @@ export const COMPANY_FEATURES: { key: string; label: string; short: string }[] =
   { key: "freezer", label: "Freezer: qué hay guardado en el freezer de cada local (con la etiqueta de la balanza; sale solo al venderlo)", short: "Freezer" },
   { key: "productos_por_local", label: "Productos propios de cada local: lo que se carga o importa en un local queda solo para ese local (sus códigos no chocan con los del otro)", short: "Productos por local" },
   { key: "whatsapp", label: "WhatsApp en la caja para un plan menor a Full (en Full, Empresa y Planta ya viene)", short: "WhatsApp" },
-  { key: "caja_primer_conteo", label: "Cierre de caja a ciegas para todos (también el dueño): se cuenta y se cierra en un paso, sin ver antes cuánto tendría que haber ni volver a contar", short: "Cierre sin volver" }
+  { key: "caja_primer_conteo", label: "Cierre de caja a ciegas para todos (también el dueño): se cuenta y se cierra en un paso, sin ver antes cuánto tendría que haber ni volver a contar", short: "Cierre sin volver" },
+  { key: "qr_mercado_pago", label: "QR de Mercado Pago en la caja: la pantalla muestra un QR con el importe y la venta se guarda sola al acreditarse el pago", short: "QR Mercado Pago" }
 ];
 
 export async function listCompanyFeatures(): Promise<Record<string, string[]>> {
