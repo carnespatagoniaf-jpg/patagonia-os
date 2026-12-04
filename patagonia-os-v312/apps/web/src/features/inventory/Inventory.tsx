@@ -1397,7 +1397,7 @@ export function Inventory() {
                     </td>
                   );
                 })}
-                <td className="num">
+                <td className="num stock-cell">
                   <b className={isLow(product) ? "num-negative" : undefined} title={isLow(product) ? "Está en el mínimo o debajo" : undefined}>
                     {formatQty(product.stock)} {UNIT_LABELS[product.unit]}
                   </b>
