@@ -14,7 +14,7 @@ import { pricePer100g } from "../products/fiambreria";
 // medios de pago y barra de cobro. Es solo vista: el estado vive en
 // useSaleTicket y el cobro (checkout) en Sale.tsx.
 
-export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, couponSlot, loyaltyDiscount = 0, priceLists = [], stockById = null, pointAccountId = null }: {
+export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, couponSlot, loyaltyDiscount = 0, priceLists = [], stockById = null, pointAccountId = null, qrAccountId = null }: {
   ticket: SaleTicket;
   accounts: TreasuryAccount[];
   busy: boolean;
@@ -34,6 +34,8 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
   stockById?: ReadonlyMap<string, number> | null;
   /** Posnet integrado (261): la cuenta del posnet de esta caja. Con esa cuenta no se tipea el cupón: lo trae el posnet. */
   pointAccountId?: string | null;
+  /** La cuenta del QR de Mercado Pago de esta caja (286): al cobrar con ella, el QR con el importe aparece en pantalla. */
+  qrAccountId?: string | null;
 }) {
   // Lo que se está tipeando en la cantidad de cada renglón. Sin esto, al borrar
   // la cantidad para escribir los kilos el campo volvía a mostrar "0" y se
@@ -387,7 +389,10 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
           {!isSplit && singleAccount && pointAccountId && singleAccount.id === pointAccountId && (
             <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Se cobra en el posnet de esta caja: al tocar Cobrar, el importe aparece en el posnet.</p>
           )}
-          {!isSplit && singleAccount && singleAccount.paymentMethod !== "cash" && singleAccount.id !== pointAccountId && (
+          {!isSplit && singleAccount && qrAccountId && singleAccount.id === qrAccountId && singleAccount.id !== pointAccountId && (
+            <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Se cobra con el QR de Mercado Pago: al tocar Cobrar, el QR con el importe aparece en la pantalla.</p>
+          )}
+          {!isSplit && singleAccount && singleAccount.paymentMethod !== "cash" && singleAccount.id !== pointAccountId && singleAccount.id !== qrAccountId && (
             <div className="pos-payment-row">
               <input
                 type="text"

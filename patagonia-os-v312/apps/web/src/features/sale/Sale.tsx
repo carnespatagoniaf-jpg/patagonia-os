@@ -50,7 +50,7 @@ import { DEFAULT_SCALE_CONFIG, getBranchScaleConfig, type ScaleConfig } from "./
 import { CloseSummaryView, MovementReceiptView, ReceiptView } from "./SaleReceipts";
 import { useSupervisor } from "./useSupervisor";
 import { usePointCharge } from "./usePointCharge";
-import { pointReference } from "./point";
+import { chargeTerminalFor, pointReference } from "./point";
 import { linkTerminalOrderSale, listPaymentTerminals, type PaymentTerminal, type PointOrder } from "./point-service";
 import { discountNeedsPin, manualDiscountPct, NO_SUPERVISOR_RULES } from "./supervisor";
 import { ShiftPanel } from "./ShiftPanel";
@@ -128,15 +128,22 @@ export function Sale() {
     if (branchId) setRegisterNoState(readRegisterNo(branchId));
   }, [branchId]);
   const shiftRegister = supermercado ? registerNo : null;
-  // Posnet integrado (Supermercado, fase 2, migración 261): el posnet de ESTA caja (sucursal + número de caja).
+  /** Número de caja para el cobro integrado: sin Supermercado hay una sola caja por sucursal (la 1). */
+  const chargeRegister = supermercado ? registerNo : 1;
+  // Cobro integrado con Mercado Pago de ESTA caja (sucursal + número de caja): el posnet Point (Supermercado, 261) y
+  // el QR con el importe en pantalla (286, todas las empresas).
   const [terminals, setTerminals] = useState<PaymentTerminal[]>([]);
   useEffect(() => {
-    if (!supermercado || !isSupabaseConfigured) return;
+    if (!isSupabaseConfigured) return;
     listPaymentTerminals().then(setTerminals).catch(() => setTerminals([]));
-  }, [supermercado, branchId]);
+  }, [branchId]);
   const myTerminal = useMemo(
-    () => terminals.find((t) => t.active && t.branchId === branchId && t.registerNo === registerNo) ?? null,
-    [terminals, branchId, registerNo]
+    () => (supermercado ? terminals.find((t) => t.active && t.provider === "mp_point" && t.branchId === branchId && t.registerNo === registerNo) ?? null : null),
+    [terminals, branchId, registerNo, supermercado]
+  );
+  const myQr = useMemo(
+    () => terminals.find((t) => t.active && t.provider === "mp_qr" && t.branchId === branchId && t.registerNo === chargeRegister) ?? null,
+    [terminals, branchId, chargeRegister]
   );
   const point = usePointCharge();
   /** Cobro aprobado en el posnet cuya venta todavía no se guardó (si falla el guardado, reintentar no cobra de nuevo). */
@@ -898,7 +905,7 @@ export function Sale() {
         setMessage("Ingresá cuánto te dio el cliente (tiene que alcanzar para el total).");
         return;
       }
-      if (!isSingleCash && !payments[0].reference.trim() && !(myTerminal && payments[0].accountId === myTerminal.accountId)) {
+      if (!isSingleCash && !payments[0].reference.trim() && !chargeTerminalFor(terminals, branchId, chargeRegister, payments[0].accountId, supermercado)) {
         setMessage("Cargá el cupón o número de operación de este pago.");
         return;
       }
@@ -941,24 +948,32 @@ export function Sale() {
     }
     setConfirmCharge(false);
 
-    // Posnet integrado: con la cuenta del posnet de esta caja, primero se cobra en el posnet y recién aprobado se
-    // guarda la venta. Si el guardado falla, el cobro aprobado queda para el reintento con el mismo ticket.
+    // Cobro integrado (posnet o QR): con la cuenta del posnet o del QR de esta caja, primero se cobra en Mercado Pago y
+    // recién aprobado se guarda la venta. Si el guardado falla, el cobro aprobado queda para el reintento con el mismo
+    // ticket. Si el QR no anda y el cliente pagó con el QR del mostrador, la cajera lo confirma ("manual").
     let pointOrder: PointOrder | null = null;
-    if (isSupabaseConfigured && myTerminal && !isSplit && payments[0]?.accountId === myTerminal.accountId) {
+    let manualQrReference: string | null = null;
+    const chargeTerminal = isSupabaseConfigured && !isSplit ? chargeTerminalFor(terminals, branchId, chargeRegister, payments[0]?.accountId, supermercado) : null;
+    if (chargeTerminal) {
+      const isQr = chargeTerminal.provider === "mp_qr";
       const fingerprint = JSON.stringify([shift.id, total, cart.map((l) => [l.key, l.quantity])]);
       if (pointPaidRef.current?.fingerprint === fingerprint) {
         pointOrder = pointPaidRef.current.order;
       } else {
-        if (pointPaidRef.current && !window.confirm(`Ya se cobró ${formatMoney(pointPaidRef.current.amount)} con el posnet para un ticket que no se guardó y el ticket cambió. ¿Mandar un cobro NUEVO al posnet? (El anterior se devuelve desde Mercado Pago.)`)) return;
+        if (pointPaidRef.current && !window.confirm(`Ya se cobró ${formatMoney(pointPaidRef.current.amount)} con Mercado Pago para un ticket que no se guardó y el ticket cambió. ¿Cobrar de NUEVO? (El anterior se devuelve desde Mercado Pago.)`)) return;
         setBusy(true);
         setMessage("");
-        pointOrder = await point.run(myTerminal, total, crypto.randomUUID(), `Venta caja ${registerNo}`);
+        const result = await point.run(chargeTerminal, total, crypto.randomUUID(), `Venta caja ${registerNo}`);
         setBusy(false);
-        if (!pointOrder) {
-          setMessage("No se cobró con el posnet: el ticket sigue abierto.");
+        if (result === "manual") {
+          manualQrReference = "QR del mostrador (confirmado por la cajera)";
+        } else if (!result) {
+          setMessage(isQr ? "No se cobró con el QR: el ticket sigue abierto." : "No se cobró con el posnet: el ticket sigue abierto.");
           return;
+        } else {
+          pointOrder = result;
+          pointPaidRef.current = { fingerprint, order: pointOrder, amount: total };
         }
-        pointPaidRef.current = { fingerprint, order: pointOrder, amount: total };
       }
     }
 
@@ -1029,7 +1044,7 @@ export function Sale() {
       }));
       const paymentsPayload = isSplit
         ? payments.map((p) => ({ accountId: p.accountId, amount: parseAmount(p.amount || "0") || 0, reference: p.reference.trim() || undefined }))
-        : [{ accountId: payments[0].accountId, amount: total, reference: pointOrder ? pointReference(pointOrder) : payments[0].reference.trim() || undefined }];
+        : [{ accountId: payments[0].accountId, amount: total, reference: pointOrder ? pointReference(pointOrder) : manualQrReference ?? (payments[0].reference.trim() || undefined) }];
 
       const salePayload: CreatePosSaleInput = {
         branchId,
@@ -1224,7 +1239,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           ? (err as { message: string }).message
           : "";
       const pointNote = pointOrder
-        ? ` OJO: el posnet ya cobró ${formatMoney(total)} (${pointReference(pointOrder)}). Corregí y tocá Cobrar de nuevo con el mismo ticket: no se vuelve a cobrar. Si no se puede, devolvé el pago desde Mercado Pago.`
+        ? ` OJO: Mercado Pago ya cobró ${formatMoney(total)} (${pointReference(pointOrder)}). Corregí y tocá Cobrar de nuevo con el mismo ticket: no se vuelve a cobrar. Si no se puede, devolvé el pago desde Mercado Pago.`
         : "";
       setMessage((raw || "No se pudo registrar la venta.") + pointNote);
     } finally {
@@ -1723,6 +1738,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             busy={busy}
             onCheckout={checkout}
             pointAccountId={myTerminal?.accountId ?? null}
+            qrAccountId={myQr?.accountId ?? null}
             priceLists={priceLists}
             priceSlot={
               priceLists.length > 0 ? (
@@ -1829,6 +1845,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           supervisor={supermercado ? { rules: supervisor.rules, hasPin: voidPinKnown ? voidPinRequired : null, onSaved: supervisor.setRules } : undefined}
           requireUnlock={strictBlindClose ? () => authorize("control_caja", "El control de caja muestra cómo cerró cada cajera.") : undefined}
           point={supermercado ? { accounts, onChanged: () => void listPaymentTerminals().then(setTerminals).catch(() => undefined) } : undefined}
+          qr={{ accounts, multiRegister: supermercado, onChanged: () => void listPaymentTerminals().then(setTerminals).catch(() => undefined) }}
         />
       )}
 
