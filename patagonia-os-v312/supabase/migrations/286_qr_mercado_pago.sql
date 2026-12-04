@@ -52,20 +52,41 @@ $$;
 revoke all on function public.save_payment_terminal(uuid, integer, text, text, uuid, boolean) from public, anon;
 grant execute on function public.save_payment_terminal(uuid, integer, text, text, uuid, boolean) to authenticated;
 
--- 5) La clave 'qr_mercado_pago' en el panel de plataforma ("Pantallas a pedido"): se agrega a la lista de
---    set_company_feature sobre la definición que tenga cada base (prod y staging pueden diferir).
-do $mig$
+-- 5) La clave 'qr_mercado_pago' en el panel de plataforma ("Pantallas a pedido"): set_company_feature entera
+--    (copiada de producción, con la clave nueva al final de la lista).
+CREATE OR REPLACE FUNCTION public.set_company_feature(p_company_id uuid, p_feature text, p_enabled boolean)
+ RETURNS text[]
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
 declare
-  v_def text;
+  v_features text[];
 begin
-  select pg_get_functiondef('public.set_company_feature(uuid, text, boolean)'::regprocedure) into v_def;
-  if position('''qr_mercado_pago''' in v_def) = 0 then
-    if position('''caja_primer_conteo''' in v_def) = 0 then raise exception '286: set_company_feature no tiene caja_primer_conteo (falta la 281)'; end if;
-    v_def := replace(v_def, '''caja_primer_conteo''', '''caja_primer_conteo'', ''qr_mercado_pago''');
-    execute v_def;
+  if not public.am_i_platform_admin() then
+    raise exception 'No autorizado';
   end if;
+  if p_feature is null or p_feature not in ('frigorifico', 'cuentas', 'gastos', 'reporte_ventas', 'ventas_detalle', 'paquetes',
+                                             'venta_ruta', 'costo_parejo', 'traer_balanza', 'pedidos',
+                                             'sin_carniceria', 'pedidos_tienda', 'productos_por_local', 'etiquetas_caja',
+                                             'precios_excel', 'freezer', 'reparto', 'sistema_frigorifico', 'sistema_envasado',
+                                             'sistema_fiambreria', 'sistema_supermercado', 'whatsapp', 'balanzas_v2',
+                                             'delivery', 'caja_primer_conteo', 'qr_mercado_pago') then
+    raise exception 'Pantalla inválida';
+  end if;
+  update public.companies
+  set features = case
+    when coalesce(p_enabled, false) then (select array(select distinct unnest(features || array[p_feature])))
+    else array_remove(features, p_feature)
+  end
+  where id = p_company_id
+  returning features into v_features;
+  if not found then
+    raise exception 'Cliente inválido';
+  end if;
+  return v_features;
 end;
-$mig$;
+$function$;
 
 -- 6) Se prende en Carnes Patagonia.
 update public.companies set features = (select array(select distinct unnest(coalesce(features, '{}') || array['qr_mercado_pago'])))
