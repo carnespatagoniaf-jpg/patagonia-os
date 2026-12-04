@@ -1,4 +1,5 @@
--- 286: QR de Mercado Pago integrado en la caja (todas las empresas).
+-- 286: QR de Mercado Pago integrado en la caja (a pedido: companies.features 'qr_mercado_pago'; dueño 04/12: primero
+--      Carnes Patagonia).
 --
 -- Al cobrar con la cuenta del QR, la caja pide a Mercado Pago un QR con el importe de la venta (API de Orders, tipo
 -- "qr", modo dinámico) y lo muestra en pantalla; el cliente lo escanea con su celular y recién con el pago acreditado
@@ -50,6 +51,25 @@ end;
 $$;
 revoke all on function public.save_payment_terminal(uuid, integer, text, text, uuid, boolean) from public, anon;
 grant execute on function public.save_payment_terminal(uuid, integer, text, text, uuid, boolean) to authenticated;
+
+-- 5) La clave 'qr_mercado_pago' en el panel de plataforma ("Pantallas a pedido"): se agrega a la lista de
+--    set_company_feature sobre la definición que tenga cada base (prod y staging pueden diferir).
+do $mig$
+declare
+  v_def text;
+begin
+  select pg_get_functiondef('public.set_company_feature(uuid, text, boolean)'::regprocedure) into v_def;
+  if position('''qr_mercado_pago''' in v_def) = 0 then
+    if position('''caja_primer_conteo''' in v_def) = 0 then raise exception '286: set_company_feature no tiene caja_primer_conteo (falta la 281)'; end if;
+    v_def := replace(v_def, '''caja_primer_conteo''', '''caja_primer_conteo'', ''qr_mercado_pago''');
+    execute v_def;
+  end if;
+end;
+$mig$;
+
+-- 6) Se prende en Carnes Patagonia.
+update public.companies set features = (select array(select distinct unnest(coalesce(features, '{}') || array['qr_mercado_pago'])))
+where id = '11111111-1111-1111-1111-111111111111';
 
 notify pgrst, 'reload schema';
 

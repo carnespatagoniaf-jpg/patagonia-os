@@ -22,7 +22,7 @@
 //   { action: "order_status", reference }           el estado del cobro (y lo guarda).
 //   { action: "cancel", reference }                 cancela un cobro que todavía está en el posnet (o el QR).
 //
-// QR de Mercado Pago (286, TODAS las empresas, no solo Supermercado): la caja muestra un QR con el importe de la venta
+// QR de Mercado Pago (286, a pedido: companies.features 'qr_mercado_pago', cualquier plan): la caja muestra un QR con el importe de la venta
 // (Orders tipo "qr", modo dinámico) y el cliente lo escanea. Usa la misma clave de acceso de la cuenta del negocio.
 //   { action: "qr_stores" }                         dueño/admin: los locales (stores) de la cuenta de Mercado Pago.
 //   { action: "qr_setup", branchId, registerNo, accountId, storeId?, address? }
@@ -152,7 +152,13 @@ async function caller(req: Request, admin: SupabaseClient) {
   const { data: company } = await admin.from("companies").select("active,features").eq("id", profile.company_id).maybeSingle();
   if (!company?.active) throw new UserError("La empresa está desactivada.");
   const supermercado = (company.features ?? []).includes("sistema_supermercado");
-  return { userId: user.id as string, companyId: profile.company_id as string, role: profile.role as string, supermercado };
+  const qr = (company.features ?? []).includes("qr_mercado_pago");
+  return { userId: user.id as string, companyId: profile.company_id as string, role: profile.role as string, supermercado, qr };
+}
+
+/** El QR en la caja se prende a pedido por empresa (companies.features 'qr_mercado_pago'). */
+function requireQr(who: { qr: boolean }) {
+  if (!who.qr) throw new UserError("El QR de Mercado Pago en la caja no está activado para esta empresa.");
 }
 
 /** El posnet Point es del Sistema Supermercado; el QR y la clave de la cuenta, de todas las empresas. */
@@ -478,14 +484,17 @@ Deno.serve(async (req) => {
         return jsonResponse(await charge(admin, who, body));
       case "qr_stores":
         requireAdmin(who.role);
+        requireQr(who);
         return jsonResponse(await qrStores(admin, who.companyId));
       case "qr_setup":
         requireAdmin(who.role);
+        requireQr(who);
         return jsonResponse(await qrSetup(admin, who, body));
       case "qr_remove":
         requireAdmin(who.role);
         return jsonResponse(await qrRemove(admin, who, body.terminalId));
       case "qr_charge":
+        requireQr(who);
         return jsonResponse(await qrCharge(admin, who, body));
       case "order_status":
         return jsonResponse(await orderStatus(admin, who.companyId, body.reference));

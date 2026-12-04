@@ -141,9 +141,12 @@ export function Sale() {
     () => (supermercado ? terminals.find((t) => t.active && t.provider === "mp_point" && t.branchId === branchId && t.registerNo === registerNo) ?? null : null),
     [terminals, branchId, registerNo, supermercado]
   );
+  /** QR de Mercado Pago (286): a pedido, con companies.features 'qr_mercado_pago' (primero Carnes Patagonia). */
+  const qrEnabled = profile?.features?.includes("qr_mercado_pago") ?? false;
+  const qrTerminals = useMemo(() => (qrEnabled ? terminals : terminals.filter((t) => t.provider !== "mp_qr")), [terminals, qrEnabled]);
   const myQr = useMemo(
-    () => terminals.find((t) => t.active && t.provider === "mp_qr" && t.branchId === branchId && t.registerNo === chargeRegister) ?? null,
-    [terminals, branchId, chargeRegister]
+    () => qrTerminals.find((t) => t.active && t.provider === "mp_qr" && t.branchId === branchId && t.registerNo === chargeRegister) ?? null,
+    [qrTerminals, branchId, chargeRegister]
   );
   const point = usePointCharge();
   /** Cobro aprobado en el posnet cuya venta todavía no se guardó (si falla el guardado, reintentar no cobra de nuevo). */
@@ -905,7 +908,7 @@ export function Sale() {
         setMessage("Ingresá cuánto te dio el cliente (tiene que alcanzar para el total).");
         return;
       }
-      if (!isSingleCash && !payments[0].reference.trim() && !chargeTerminalFor(terminals, branchId, chargeRegister, payments[0].accountId, supermercado)) {
+      if (!isSingleCash && !payments[0].reference.trim() && !chargeTerminalFor(qrTerminals, branchId, chargeRegister, payments[0].accountId, supermercado)) {
         setMessage("Cargá el cupón o número de operación de este pago.");
         return;
       }
@@ -953,7 +956,7 @@ export function Sale() {
     // ticket. Si el QR no anda y el cliente pagó con el QR del mostrador, la cajera lo confirma ("manual").
     let pointOrder: PointOrder | null = null;
     let manualQrReference: string | null = null;
-    const chargeTerminal = isSupabaseConfigured && !isSplit ? chargeTerminalFor(terminals, branchId, chargeRegister, payments[0]?.accountId, supermercado) : null;
+    const chargeTerminal = isSupabaseConfigured && !isSplit ? chargeTerminalFor(qrTerminals, branchId, chargeRegister, payments[0]?.accountId, supermercado) : null;
     if (chargeTerminal) {
       const isQr = chargeTerminal.provider === "mp_qr";
       const fingerprint = JSON.stringify([shift.id, total, cart.map((l) => [l.key, l.quantity])]);
@@ -1845,7 +1848,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           supervisor={supermercado ? { rules: supervisor.rules, hasPin: voidPinKnown ? voidPinRequired : null, onSaved: supervisor.setRules } : undefined}
           requireUnlock={strictBlindClose ? () => authorize("control_caja", "El control de caja muestra cómo cerró cada cajera.") : undefined}
           point={supermercado ? { accounts, onChanged: () => void listPaymentTerminals().then(setTerminals).catch(() => undefined) } : undefined}
-          qr={{ accounts, multiRegister: supermercado, onChanged: () => void listPaymentTerminals().then(setTerminals).catch(() => undefined) }}
+          qr={qrEnabled ? { accounts, multiRegister: supermercado, onChanged: () => void listPaymentTerminals().then(setTerminals).catch(() => undefined) } : undefined}
         />
       )}
 
