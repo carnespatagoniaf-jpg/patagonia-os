@@ -78,7 +78,7 @@ export const navGroups: Array<{ heading: string | null; items: NavItem[] }> = [
   {
     heading: "Reportes",
     items: [
-      { page: "reports", label: "Reportes", icon: FileText, tabs: [{ page: "reports", label: "Reportes" }, { page: "profitability", label: "Rentabilidad" }] },
+      { page: "reports", label: "Reportes", icon: FileText, tabs: [{ page: "overview", label: "¿Cómo voy?" }, { page: "reports", label: "Reportes" }, { page: "profitability", label: "Rentabilidad" }] },
       { page: "import", label: "Importar y exportar", icon: Upload, tabs: [{ page: "import", label: "Importar" }, { page: "export", label: "Exportar" }] },
       { page: "audit", label: "Auditoría", icon: History }
     ]
