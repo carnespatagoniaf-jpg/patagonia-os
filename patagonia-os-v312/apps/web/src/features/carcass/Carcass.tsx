@@ -4,9 +4,10 @@ import { allocateCarcassCost, marginPercent } from "@patagonia/domain";
 import { carcassYield } from "./carcass-yield";
 import { useCarcass } from "./useCarcass";
 import { useCarcassTemplates } from "./useCarcassTemplates";
-import { applyCarcassCosts, fillCarcassBatch, listCarcassBatchTotals, markCarcassBatchWeighed, type CarcassBatchTotals, type CarcassFillResult } from "./carcass-service";
+import { applyCarcassCosts, applySuggestedPrices, fillCarcassBatch, listCarcassBatchTotals, markCarcassBatchWeighed, type CarcassBatchTotals, type CarcassFillResult } from "./carcass-service";
 import { checkTemplates, overMessage } from "./carcass-template-check";
 import { autoLinks, miDespieceRows, miDespieceSummary } from "./mi-despiece";
+import { suggestPrices, supplierYields, yieldGap } from "./carcass-pricing";
 import { useAuth } from "../auth/AuthProvider";
 import { applyDefaultCarcassCuts, listDefaultCarcassCuts, type DefaultCarcassCut } from "./carcass-templates-service";
 import { animalTypeLabel, buildTypeChips, carcassNorm, carcassTypeKey, findSameType, initialType } from "./carcass-types";
@@ -71,7 +72,11 @@ export function Carcass() {
   const [newTypeName, setNewTypeName] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const [showTemplates, setShowTemplates] = useState(false);
+  // Panel de la derecha en lugar de la res elegida: Mi despiece, precios sugeridos o rinde por proveedor.
+  const [panel, setPanel] = useState<"mi" | "precios" | "prov" | null>(null);
+  const showTemplates = panel === "mi";
+  const [targetMargin, setTargetMargin] = useState(() => Number(localStorage.getItem("despiece-margen-costo")) || 40);
+  const [paidKg, setPaidKg] = useState("");
   const [showMoreOptions, setShowMoreOptions] = useState(false);
 
   // Res cargada a mano (sin factura): escondida en "Más opciones".
@@ -174,7 +179,8 @@ export function Carcass() {
         weight: cuts.reduce((s, c) => s + c.weight, 0),
         cuts: cuts.length,
         unpriced: cuts.filter((c) => c.unitPrice <= 0 && c.weight > 0).length,
-        estimated: cuts.filter((c) => c.fromTemplate).length
+        estimated: cuts.filter((c) => c.fromTemplate).length,
+        sellableWeight: cuts.reduce((s, c) => (c.unitPrice > 0 ? s + c.weight : s), 0)
       };
     }
     return totals.get(batch.id);
@@ -457,6 +463,40 @@ export function Carcass() {
   });
   const lastWeighed = weighedBatches[0];
 
+  // ---------- Etapa 3: ¿A cuánto lo vendo? y Rinde por proveedor ----------
+  const lastBatch = typeBatches.find((b) => b.totalWeight > 0 && b.totalCost > 0);
+  const lastPaidKg = lastBatch ? Math.round(lastBatch.totalCost / lastBatch.totalWeight) : 0;
+  const paidKgValue = quantityNumber(paidKg) > 0 ? quantityNumber(paidKg) : lastPaidKg;
+  const prices = useMemo(
+    () => suggestPrices(mdRows, refKg, paidKgValue, targetMargin, evenCost ? "average" : "value"),
+    [mdRows, refKg, paidKgValue, targetMargin, evenCost]
+  );
+  const canEditPrices = canApplyCosts || profile?.role === "manager";
+  const suppliersYield = supplierYields(typeBatches, (b) => totalsFor(b as CarcassBatch), todayIso());
+
+  function chooseMargin(m: number) {
+    setTargetMargin(m);
+    localStorage.setItem("despiece-margen-costo", String(m));
+  }
+
+  async function handleApplyPrices() {
+    if (!prices) return;
+    const byProduct = new Map<string, number>();
+    for (const r of prices.rows) if (r.productId && !byProduct.has(r.productId) && r.suggested !== r.price) byProduct.set(r.productId, r.suggested);
+    if (byProduct.size === 0) { setMessage("Los precios de Stock ya son los sugeridos."); return; }
+    if (!window.confirm(`¿Cambiar el precio de venta de ${byProduct.size} productos en Stock por los sugeridos? Se ven enseguida en el Mostrador.`)) return;
+    setBusy(true);
+    try {
+      const n = await applySuggestedPrices([...byProduct].map(([productId, price]) => ({ productId, price })));
+      if (branchId) setProducts(await listProductsForBranch(branchId));
+      setMessage(`Listo: ${n} precios actualizados en Stock.`);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "No se pudieron cambiar los precios.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleAutoLink() {
     setBusy(true);
     try {
@@ -544,7 +584,7 @@ export function Carcass() {
     try {
       const n = await applyDefaultCarcassCuts(selectedType);
       await reloadTemplates();
-      setShowTemplates(true);
+      setPanel("mi");
       setMessage(n > 0 ? `Listo: ${n} cortes típicos de ${label}. Corregí los kilos o el producto si en tu negocio es distinto.` : "Ya tenías Mi despiece.");
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudieron cargar los cortes típicos.");
@@ -660,7 +700,7 @@ export function Carcass() {
               const gain = t ? t.value - b.totalCost : 0;
               const supplier = supplierName(b.supplierId);
               return (
-                <button key={b.id} type="button" className={`carcass-batch${b.id === selectedId ? " selected" : ""}`} onClick={() => setSelectedId(b.id)}>
+                <button key={b.id} type="button" className={`carcass-batch${b.id === selectedId ? " selected" : ""}`} onClick={() => { setSelectedId(b.id); setPanel(null); }}>
                   <span>
                     <strong>{shortDate(b.batchDate)} · {formatKg(b.totalWeight)} kg</strong>
                     <span className="carcass-batch-tags">
@@ -692,7 +732,29 @@ export function Carcass() {
                   : "Se arma solo con la primera que despostás y pesás."}
               </small>
             </div>
-            <button type="button" className="secondary" onClick={() => setShowTemplates((v) => !v)}>{showTemplates ? "Cerrar" : "Ver"}</button>
+            <button type="button" className="secondary" onClick={() => setPanel((p) => (p === "mi" ? null : "mi"))}>{showTemplates ? "Cerrar" : "Ver"}</button>
+          </div>
+          <div className="carcass-box">
+            <div>
+              <strong>¿A cuánto lo vendo?</strong>
+              <small className="muted">
+                {prices
+                  ? `Hoy ganás ${String(prices.currentMargin).replace(".", ",")} %${prices.losses > 0 ? ` · ${prices.losses} ${prices.losses === 1 ? "corte" : "cortes"} en rojo` : ""}`
+                  : "Precios sugeridos para el margen que querés."}
+              </small>
+            </div>
+            <button type="button" className="secondary" onClick={() => setPanel((p) => (p === "precios" ? null : "precios"))}>{panel === "precios" ? "Cerrar" : "Ver"}</button>
+          </div>
+          <div className="carcass-box">
+            <div>
+              <strong>Rinde por proveedor</strong>
+              <small className="muted">
+                {suppliersYield.length > 0
+                  ? `${suppliersYield.length === 1 ? "1 proveedor" : `${suppliersYield.length} proveedores`} con medias pesadas`
+                  : "¿Te rindió o te cagaron? Sale de las que pesás."}
+              </small>
+            </div>
+            <button type="button" className="secondary" onClick={() => setPanel((p) => (p === "prov" ? null : "prov"))}>{panel === "prov" ? "Cerrar" : "Ver"}</button>
           </div>
 
           <button type="button" className="link-button carcass-more" onClick={() => setShowMoreOptions((v) => !v)}>
@@ -732,7 +794,7 @@ export function Carcass() {
             <section className="panel">
               <div className="panel-title">
                 <h2>Mi despiece · {label}</h2>
-                <button type="button" className="secondary" onClick={() => setShowTemplates(false)}>Cerrar</button>
+                <button type="button" className="secondary" onClick={() => setPanel(null)}>Cerrar</button>
               </div>
               {lastWeighed ? (
                 <p className="carcass-note ok carcass-intro">
@@ -855,13 +917,124 @@ export function Carcass() {
               </div>
             </section>
           )}
-          {!showTemplates && !selectedBatch && (
+          {panel === "precios" && (
+            <section className="panel">
+              <div className="panel-title">
+                <h2>¿A cuánto lo vendo? · {label}</h2>
+                <button type="button" className="secondary" onClick={() => setPanel(null)}>Cerrar</button>
+              </div>
+              <div className="carcass-price-controls">
+                <span>Quiero ganar</span>
+                {[30, 40, 50, 60].map((m) => (
+                  <button key={m} type="button" className={`type-chip${targetMargin === m ? " active" : ""}`} onClick={() => chooseMargin(m)}>{m} %</button>
+                ))}
+                <span>sobre lo que me cuesta.</span>
+                <label className="carcass-ref">
+                  La media me sale $
+                  <input type="text" inputMode="decimal" placeholder={lastPaidKg > 0 ? String(lastPaidKg) : ""} value={paidKg} onChange={(e) => setPaidKg(e.target.value)} />
+                  el kg
+                </label>
+              </div>
+              {!prices ? (
+                <p className="muted">
+                  {lastPaidKg <= 0
+                    ? `Falta una compra de ${label.toLowerCase()} con precio: cargala en Compras.`
+                    : "Falta Mi despiece con productos que tengan precio: abrilo y elegí el producto de cada corte."}
+                </p>
+              ) : (
+                <>
+                  <p className={`carcass-note carcass-intro${prices.losses > 0 ? " warn" : prices.currentMargin >= targetMargin ? " ok" : ""}`}>
+                    Con los precios de hoy ganás <strong>{String(prices.currentMargin).replace(".", ",")}{" "}%</strong>: una de {formatKg(refKg)} kg te sale {formatMoney(prices.cost)} y vendida entera vale {formatMoney(prices.value)}.{" "}
+                    {prices.change > 0
+                      ? <>Para ganar {targetMargin}{" "}%, los precios tienen que subir en promedio <strong>{String(prices.change).replace(".", ",")}{" "}%</strong>.</>
+                      : prices.change < 0
+                        ? <>Ya ganás más del {targetMargin}{" "}%: los podrías bajar hasta {String(-prices.change).replace(".", ",")}{" "}% y seguir ganando eso.</>
+                        : <>Estás justo en {targetMargin} %.</>}
+                    {prices.losses > 0 && <> Los cortes en rojo los vendés por debajo de lo que te cuestan.</>}
+                  </p>
+                  <div className="table-scroll">
+                    <table className="data-table">
+                      <thead>
+                        <tr><th>Corte</th><th className="num">Te cuesta el kg</th><th className="num">Precio hoy</th><th className="num">Margen hoy</th><th className="num">Sugerido</th></tr>
+                      </thead>
+                      <tbody>
+                        {prices.rows.map((r) => (
+                          <tr key={r.id} className={r.loss ? "carcass-missing" : undefined}>
+                            <td><strong>{r.cutName}</strong></td>
+                            <td className="num">{formatMoney(r.costPerKg)}</td>
+                            <td className="num">{formatMoney(r.price)}</td>
+                            <td className={`num ${r.margin < 0 ? "num-negative" : "num-positive"}`}>{String(r.margin).replace(".", ",")} %</td>
+                            <td className="num"><strong>{formatMoney(r.suggested)}</strong></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="muted" style={{ fontSize: 12.5 }}>
+                    {evenCost
+                      ? "Todos los cortes te cuestan lo mismo por kilo; los sugeridos suben todos en la misma proporción, así se mantiene tu escalera de precios."
+                      : "Cada corte paga según lo que vale, así todos dejan el mismo margen. Los sugeridos suben todos en la misma proporción y se redondean a $100."}
+                    {" "}Los cortes sin precio (hueso, grasa) no entran.
+                  </p>
+                  {canEditPrices && prices.change !== 0 && (
+                    <div className="form-actions">
+                      <button type="button" disabled={busy} onClick={() => void handleApplyPrices()}>{busy ? "Guardando…" : "Pasar los sugeridos a Stock"}</button>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+          {panel === "prov" && (
+            <section className="panel">
+              <div className="panel-title">
+                <h2>Rinde por proveedor · {label}</h2>
+                <button type="button" className="secondary" onClick={() => setPanel(null)}>Cerrar</button>
+              </div>
+              <p className="muted" style={{ marginTop: -6 }}>Solo cuentan las que pesaste, de los últimos 60 días. Rinde = kilos de carne con precio sobre los kilos que compraste.</p>
+              {suppliersYield.length === 0 ? (
+                <p className="carcass-note carcass-intro">Todavía no pesaste ninguna con proveedor. Cada vez que despostás y tocás <strong>Listo, la pesé</strong>, suma acá.</p>
+              ) : (
+                <>
+                  <div className="carcass-supplier-grid">
+                    {suppliersYield.map((y, i) => (
+                      <div key={y.supplierId} className="carcass-supplier">
+                        <strong>{supplierName(y.supplierId) ?? "Proveedor"}</strong>
+                        <small className="muted">{y.weighed === 1 ? "1 pesada" : `${y.weighed} pesadas`} · pagás {formatMoney(y.pricePerKg)} el kg</small>
+                        <span className={`carcass-supplier-pct${suppliersYield.length > 1 && i === 0 ? " best" : suppliersYield.length > 1 && i === suppliersYield.length - 1 ? " worst" : ""}`}>
+                          {String(y.yieldPct).replace(".", ",")} %
+                        </span>
+                        <small>de carne vendible · el kilo aprovechable te sale <strong>{formatMoney(y.usableCostPerKg)}</strong></small>
+                      </div>
+                    ))}
+                  </div>
+                  {suppliersYield.length > 1 && (() => {
+                    const best = suppliersYield[0];
+                    const worst = suppliersYield[suppliersYield.length - 1];
+                    const gap = yieldGap(best, worst, refKg);
+                    if (gap.kgLess <= 0) return <p className="carcass-note carcass-intro ok">Te rinden igual.</p>;
+                    return (
+                      <p className="carcass-note carcass-intro warn">
+                        Con <strong>{supplierName(worst.supplierId)}</strong> te llevás {formatKg(gap.kgLess)} kg menos de carne por media de {formatKg(refKg)} kg que con {supplierName(best.supplierId)}:
+                        son <strong>{formatMoney(gap.perMedia)} por media</strong> que pagás a precio de carne y es hueso o grasa.
+                        {gap.perMonth > 0 && <> Con {worst.perMonth} por mes, {formatMoney(gap.perMonth)}.</>}
+                      </p>
+                    );
+                  })()}
+                  {suppliersYield.length === 1 && (
+                    <p className="muted" style={{ fontSize: 12.5 }}>Cuando peses una de otro proveedor, acá los comparás.</p>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+          {!panel && !selectedBatch && (
             <section className="panel">
               <p className="muted">Tocá una compra de la izquierda para ver cuánto te dejó.</p>
             </section>
           )}
 
-          {!showTemplates && selectedBatch && (
+          {!panel && selectedBatch && (
             <section className="panel print-area">
               <div className="panel-title">
                 <h2>
