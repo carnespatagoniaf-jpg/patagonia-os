@@ -23,12 +23,12 @@ const Purchases = lazyPage(() => import("./features/purchases/Purchases"), "Purc
 const Shifts = lazyPage(() => import("./features/shifts/Shifts"), "Shifts");
 const Treasury = lazyPage(() => import("./features/shifts/Treasury"), "Treasury");
 const HowAmIDoing = lazyPage<"HowAmIDoing", { onNavigate?: (page: Page) => void }>(() => import("./features/overview/HowAmIDoing"), "HowAmIDoing");
-const Reports = lazyPage(() => import("./features/shifts/Reports"), "Reports");
+const ReportsHome = lazyPage(() => import("./features/overview/ReportsHome"), "ReportsHome");
 const AccountsReport = lazyPage(() => import("./features/accounts/AccountsReport"), "AccountsReport");
 const Expenses = lazyPage(() => import("./features/accounts/Expenses"), "Expenses");
 const SalesReport = lazyPage(() => import("./features/accounts/SalesReport"), "SalesReport");
 const Employees = lazyPage(() => import("./features/employees/Employees"), "Employees");
-const Profitability = lazyPage(() => import("./features/profitability/Profitability"), "Profitability");
+const ProfitHome = lazyPage(() => import("./features/overview/ProfitHome"), "ProfitHome");
 const Carcass = lazyPage(() => import("./features/carcass/Carcass"), "Carcass");
 const Branches = lazyPage(() => import("./features/branches/Branches"), "Branches");
 const Recipes = lazyPage(() => import("./features/recipes/Recipes"), "Recipes");
@@ -144,7 +144,7 @@ export default function App() {
         {allowed && page === "shifts" && <Shifts />}
         {allowed && page === "treasury" && <Treasury />}
         {allowed && page === "employees" && <Employees />}
-        {allowed && page === "profitability" && <Profitability />}
+        {allowed && page === "profitability" && <ProfitHome />}
         {allowed && page === "carcass" && <Carcass />}
         {allowed && page === "branches" && <Branches />}
         {allowed && page === "recipes" && <Recipes />}
@@ -174,7 +174,7 @@ export default function App() {
         {allowed && page === "creditors" && <Creditors />}
         {allowed && page === "customers" && <Customers />}
         {allowed && page === "overview" && <HowAmIDoing onNavigate={setPage} />}
-        {allowed && page === "reports" && <Reports />}
+        {allowed && page === "reports" && <ReportsHome />}
         {allowed && page === "accounts" && <AccountsReport />}
         {allowed && page === "sales_report" && <SalesReport />}
         {allowed && page === "expenses" && <Expenses />}
