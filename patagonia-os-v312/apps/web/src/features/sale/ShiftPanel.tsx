@@ -916,13 +916,23 @@ export function ShiftPanel(p: ShiftPanelProps) {
         p.shiftSales.length > 0 ? (
           <table className="data-table" style={{ marginTop: 14 }}>
             <thead>
-              <tr><th>Hora</th><th className="num">Total</th><th></th><th></th></tr>
+              <tr><th>Hora</th><th>Medio de pago</th><th className="num">Total</th><th></th><th></th></tr>
             </thead>
             <tbody>
               {p.shiftSales.map((s) => (
                 <Fragment key={s.id}>
                   <tr style={s.voidedAt ? { opacity: 0.5, textDecoration: "line-through" } : undefined}>
                     <td>{new Date(s.createdAt).toLocaleTimeString("es-AR", { hourCycle: "h23" })}</td>
+                    {/* Con qué se cobró: un medio solo por nombre; si se dividió, cada uno con su monto. */}
+                    <td>
+                      {s.payments.length === 0
+                        ? "-"
+                        : s.payments.length === 1
+                          ? s.payments[0].accountName
+                          : s.payments.map((pay) => (
+                              <span key={pay.id} className="cell-sub" style={{ display: "block" }}>{pay.accountName} {formatMoney(pay.amount)}</span>
+                            ))}
+                    </td>
                     <td className="num">{formatMoney(s.total)}</td>
                     <td>{s.voidedAt ? "Anulada" : ""}</td>
                     <td>
@@ -933,7 +943,7 @@ export function ShiftPanel(p: ShiftPanelProps) {
                   </tr>
                   {voidingSaleId === s.id && !s.voidedAt && (
                     <tr>
-                      <td colSpan={4}>
+                      <td colSpan={5}>
                         <VoidSaleForm
                           total={s.total}
                           pinRequired={p.voidPinRequired}
