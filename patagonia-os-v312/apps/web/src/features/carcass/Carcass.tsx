@@ -4,7 +4,7 @@ import { allocateCarcassCost, marginPercent } from "@patagonia/domain";
 import { carcassYield } from "./carcass-yield";
 import { useCarcass } from "./useCarcass";
 import { useCarcassTemplates } from "./useCarcassTemplates";
-import { applyCarcassCosts, fillCarcassBatch, listCarcassBatchTotals, markCarcassBatchWeighed, saveCarcassBatchAsTemplates, type CarcassBatchTotals, type CarcassFillResult } from "./carcass-service";
+import { applyCarcassCosts, fillCarcassBatch, listCarcassBatchTotals, markCarcassBatchWeighed, type CarcassBatchTotals, type CarcassFillResult } from "./carcass-service";
 import { checkTemplates, overMessage } from "./carcass-template-check";
 import { autoLinks, miDespieceRows, miDespieceSummary } from "./mi-despiece";
 import { useAuth } from "../auth/AuthProvider";
@@ -90,7 +90,6 @@ export function Carcass() {
   const [tplName, setTplName] = useState("");
   const [tplKg, setTplKg] = useState("");
   const [tplProductId, setTplProductId] = useState("");
-  const [copyFromId, setCopyFromId] = useState("");
 
   useEffect(() => {
     if (!branchId) return;
@@ -239,6 +238,7 @@ export function Carcass() {
       });
       setMessage("");
       void refreshTotals();
+      void reloadTemplates();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudo guardar el corte.");
     }
@@ -308,6 +308,7 @@ export function Carcass() {
       setCutPrice("");
       setMessage(product ? `"${name}" agregado y sumado al stock.` : `"${name}" agregado.`);
       void refreshTotals();
+      void reloadTemplates();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudo agregar el corte.");
     }
@@ -329,7 +330,7 @@ export function Carcass() {
 
   function fillMessage(result: CarcassFillResult) {
     if (result.problem?.kind === "over") return overMessage(result.problem.pct, result.problem.repeated);
-    if (result.cuts === 0) return `Todavía no armaste Mi despiece de ${label.toLowerCase()}: cargá los cortes abajo o armalo desde "Mi despiece".`;
+    if (result.cuts === 0) return `Todavía no tenés Mi despiece de ${label.toLowerCase()}: cargá abajo lo que pesó cada corte y se arma solo.`;
     if (result.source?.kind === "learned" && result.source.any) {
       return `Repartida en ${result.cuts} cortes en proporción a tu último despiece de ${formatKg(result.source.max)} kg. Si la pesaste, corregí los kilos.`;
     }
@@ -354,32 +355,17 @@ export function Carcass() {
     }
   }
 
-  async function handleSaveAsTemplates() {
-    if (!selectedBatch) return;
-    const question = typeTemplates.length > 0
-      ? `¿Usar esta res como Mi despiece de ${label.toLowerCase()}? Reemplaza los ${typeTemplates.length} cortes que tenés ahora. Las próximas se reparten así, con estos productos.`
-      : `¿Usar esta res como Mi despiece de ${label.toLowerCase()}? Las próximas se reparten así, con estos productos.`;
-    if (!window.confirm(question)) return;
-    setBusy(true);
-    try {
-      const n = await saveCarcassBatchAsTemplates(selectedBatch.id);
-      await reloadTemplates();
-      setMessage(`Listo: Mi despiece de ${label.toLowerCase()} quedó con los ${n} cortes de esta res. Las próximas salen así.`);
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : "No se pudo guardar.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleMarkWeighed() {
     if (!selectedBatch) return;
     setBusy(true);
     try {
       await markCarcassBatchWeighed(selectedBatch.id);
-      await loadCuts(selectedBatch.id);
+      await Promise.all([loadCuts(selectedBatch.id), reloadTemplates()]);
       void refreshTotals();
-      setMessage("Listo: quedó como pesada. Las próximas de peso parecido se van a repartir con lo que pesaste.");
+      const n = weighedBatches.filter((b) => b.id !== selectedBatch.id).length + 1;
+      setMessage(n === 1
+        ? `Listo: Mi despiece de ${label.toLowerCase()} quedó con lo que pesaste. Las próximas que cargues en Compras se reparten solas así.`
+        : `Listo: Mi despiece de ${label.toLowerCase()} quedó con el promedio de tus ${n} pesadas. Cada una lo hace más exacto.`);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudo guardar.");
     } finally {
@@ -464,27 +450,12 @@ export function Carcass() {
   const mdRows = useMemo(() => miDespieceRows(typeTemplates, products, refKg), [typeTemplates, products, refKg]);
   const mdSummary = miDespieceSummary(mdRows, refKg);
   const mdLinks = useMemo(() => autoLinks(typeTemplates, products), [typeTemplates, products]);
-  // Las reses de este animal que tienen cortes, las pesadas primero: de ahí se arma "Mi despiece".
-  const copySources = typeBatches
-    .filter((b) => (totalsFor(b)?.cuts ?? 0) > 0)
-    .sort((a, b) => Number((totalsFor(a)?.estimated ?? 1) > 0) - Number((totalsFor(b)?.estimated ?? 1) > 0));
-
-  async function handleCopyFrom() {
-    const batch = typeBatches.find((b) => b.id === copyFromId);
-    if (!batch) return;
-    if (typeTemplates.length > 0 && !window.confirm(`¿Armar Mi despiece de ${label.toLowerCase()} con la del ${shortDate(batch.batchDate)}? Reemplaza los ${typeTemplates.length} cortes que tenés ahora.`)) return;
-    setBusy(true);
-    try {
-      const n = await saveCarcassBatchAsTemplates(batch.id);
-      await reloadTemplates();
-      setCopyFromId("");
-      setMessage(`Listo: Mi despiece de ${label.toLowerCase()} quedó con los ${n} cortes de la del ${shortDate(batch.batchDate)}.`);
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : "No se pudo armar.");
-    } finally {
-      setBusy(false);
-    }
-  }
+  // Las pesadas de verdad de este animal, la más nueva primero: con ellas se arma "Mi despiece" sola (289).
+  const weighedBatches = typeBatches.filter((b) => {
+    const t = totalsFor(b);
+    return !!t && t.cuts > 0 && t.estimated === 0;
+  });
+  const lastWeighed = weighedBatches[0];
 
   async function handleAutoLink() {
     setBusy(true);
@@ -715,10 +686,10 @@ export function Carcass() {
               <strong>Mi despiece</strong>
               <small className="muted">
                 {typeTemplates.length > 0
-                  ? `${typeTemplates.length} cortes · una típica pesa ${formatKg(refKg)} kg${mdSummary.missing > 0 ? ` · ${mdSummary.missing} sin producto` : ""}`
-                  : typeDefaults.length > 0
-                    ? `Todavía no los usás. Hay ${typeDefaults.length} cortes típicos listos.`
-                    : "Todavía no hay. Cargalos para que cada compra se reparta sola."}
+                  ? `${typeTemplates.length} cortes · ${weighedBatches.length > 0
+                      ? `sale de ${weighedBatches.length === 1 ? "1 media pesada" : `${weighedBatches.length} pesadas`}`
+                      : "de ejemplo, falta pesar una"}${mdSummary.missing > 0 ? ` · ${mdSummary.missing} sin producto` : ""}`
+                  : "Se arma solo con la primera que despostás y pesás."}
               </small>
             </div>
             <button type="button" className="secondary" onClick={() => setShowTemplates((v) => !v)}>{showTemplates ? "Cerrar" : "Ver"}</button>
@@ -763,30 +734,24 @@ export function Carcass() {
                 <h2>Mi despiece · {label}</h2>
                 <button type="button" className="secondary" onClick={() => setShowTemplates(false)}>Cerrar</button>
               </div>
-              <p className="muted" style={{ marginTop: -6 }}>
-                Tu lista de cortes de {label.toLowerCase()}: cada compra se reparte sola así, en proporción a lo que pesa. El precio sale siempre de Stock.
-              </p>
+              {lastWeighed ? (
+                <p className="carcass-note ok carcass-intro">
+                  ✓ Sale de {weighedBatches.length === 1 ? "la media" : `tus ${weighedBatches.length} medias`} que pesaste
+                  {weighedBatches.length > 1 ? ` (la última, del ${shortDate(lastWeighed.batchDate)})` : ` el ${shortDate(lastWeighed.batchDate)}`}.
+                  Cada compra se reparte sola con estos %, en proporción a lo que pesa, y suma al stock. Cada media que pesás lo hace más exacto.
+                </p>
+              ) : (
+                <ol className="carcass-steps">
+                  <li><span><strong>La primera vez, despostá y pesá.</strong> Tocá una compra de la izquierda y cargá lo que pesó cada corte.</span></li>
+                  <li><span>Tocá <strong>Listo, la pesé</strong>. Esta lista se arma sola con lo que pesaste.</span></li>
+                  <li><span><strong>Listo.</strong> Las próximas que cargues en Compras se reparten solas y suman al stock, pesen lo que pesen.</span></li>
+                </ol>
+              )}
 
-              <div className="carcass-box" style={{ marginBottom: 12 }}>
-                <div>
-                  <strong>Armarla con una que pesaste</strong>
-                  <small className="muted">Los cortes de esa, con sus productos, pasan a ser tu lista (reemplaza la de ahora).</small>
-                </div>
-                <div className="row-actions">
-                  <select value={copyFromId} onChange={(e) => setCopyFromId(e.target.value)} aria-label="Res para copiar">
-                    <option value="">Elegí la res…</option>
-                    {copySources.map((b) => (
-                      <option key={b.id} value={b.id}>{shortDate(b.batchDate)} · {formatKg(b.totalWeight)} kg{(totalsFor(b)?.estimated ?? 1) === 0 ? " · pesada" : ""}</option>
-                    ))}
-                  </select>
-                  <button type="button" disabled={busy || !copyFromId} onClick={() => void handleCopyFrom()}>Usar esta</button>
-                </div>
-              </div>
-
-              {typeTemplates.length === 0 && typeDefaults.length > 0 && (
+              {typeTemplates.length === 0 && weighedBatches.length === 0 && typeDefaults.length > 0 && (
                 <div className="carcass-box" style={{ marginBottom: 12 }}>
                   <div>
-                    <strong>O empezar con los cortes típicos</strong>
+                    <strong>¿Todavía no despostaste? Empezá con los cortes típicos</strong>
                     <small className="muted">{typeDefaults.map((d) => d.cutName).join(", ")}</small>
                   </div>
                   <button type="button" className="secondary" disabled={busy} onClick={handleUseDefaults}>Usar estos</button>
@@ -796,7 +761,7 @@ export function Carcass() {
               {templateCheck.over && (
                 <div className="message warning">
                   Suman {String(templateCheck.sum).replace(".", ",")} % de la res: así no se puede repartir (tiene que ser 100 % o menos).
-                  Sacá con la ✕ los repetidos y los típicos que no van, o armala con una que pesaste.
+                  Sacá con la ✕ los repetidos y los típicos que no van, o pesá una media: se arma sola con lo que pesaste.
                 </div>
               )}
               {mdSummary.missing > 0 && (
@@ -872,6 +837,11 @@ export function Carcass() {
                     {mdSummary.restPct > 0 && ` El ${String(mdSummary.restPct).replace(".", ",")} % que falta es sangrado y recorte.`}
                     {mdSummary.value > 0 && <> Vendida entera a los precios de hoy, una de {formatKg(refKg)} kg vale <strong>{formatMoney(mdSummary.value)}</strong> ({formatMoney(mdSummary.valuePerKg)} por kilo de media).</>}
                   </p>
+                  {weighedBatches.length > 0 && (
+                    <p className="muted" style={{ fontSize: 12.5, marginTop: -4 }}>
+                      Podés cambiar el producto o los kilos acá. Los % se vuelven a calcular solos cada vez que pesás otra media.
+                    </p>
+                  )}
                 </>
               )}
               <div className="carcass-add-row">
@@ -903,11 +873,6 @@ export function Carcass() {
                     <button type="button" className="secondary" onClick={() => { setShowMoreOptions(true); openBatchForm(selectedBatch); }}>Corregir</button>
                   )}
                   {/* También la que vino de una compra (171): se anula esa compra y se borra de todos lados. */}
-                  {cuts.length > 0 && (
-                    <button type="button" className="secondary" disabled={busy} title="Las próximas se reparten como esta, con estos productos" onClick={() => void handleSaveAsTemplates()}>
-                      Usar como Mi despiece
-                    </button>
-                  )}
                   <button type="button" className="danger" onClick={() => void handleDeleteBatch(selectedBatch)}>Quitar</button>
                   <button type="button" className="secondary" onClick={() => window.print()}>Imprimir</button>
                 </div>
@@ -939,7 +904,7 @@ export function Carcass() {
                 </div>
               )}
               {cuts.length > 0 && estimatedCuts === 0 && (
-                <p className="carcass-note ok no-print">✓ Pesada de verdad: las próximas de peso parecido se reparten con lo que pesaste.</p>
+                <p className="carcass-note ok no-print">✓ Pesada: ya forma parte de Mi despiece. Las próximas se reparten con esto.</p>
               )}
               {estimatedCuts > 0 && (
                 <div className="carcass-note no-print">
@@ -948,8 +913,8 @@ export function Carcass() {
                       ? `Repartida en proporción a tu último despiece de ${formatKg(selectedBatch.fillSource.max)} kg.`
                       : selectedBatch.fillSource?.kind === "learned"
                       ? `Repartida con el promedio de tus ${selectedBatch.fillSource.batches} pesadas de ${formatKg(selectedBatch.fillSource.min)} a ${formatKg(selectedBatch.fillSource.max)} kg.`
-                      : "Repartida con Mi despiece."}{" "}
-                    Si la pesaste, corregí los kilos y tocá <strong>Listo, la pesé</strong>: así las próximas salen más exactas.
+                      : "Repartida sola con Mi despiece."}{" "}
+                    Si la despostaste, corregí los kilos y tocá <strong>Listo, la pesé</strong>: Mi despiece se ajusta solo.
                   </span>
                   <button type="button" className="secondary" disabled={busy} onClick={() => void handleMarkWeighed()}>Listo, la pesé</button>
                 </div>
@@ -959,7 +924,7 @@ export function Carcass() {
                 <div className="carcass-box no-print" style={{ marginBottom: 12 }}>
                   <div>
                     <strong>Sin cortes</strong>
-                    <small className="muted">{typeTemplates.length > 0 || typeDefaults.length > 0 || hasEarlierCuts ? "Repartila con Mi despiece o cargá los cortes abajo." : "Cargá los cortes abajo."}</small>
+                    <small className="muted">{typeTemplates.length > 0 || typeDefaults.length > 0 || hasEarlierCuts ? "Repartila con Mi despiece o cargá los cortes abajo." : "Cargá abajo lo que pesó cada corte: con eso se arma Mi despiece."}</small>
                   </div>
                   {(typeTemplates.length > 0 || typeDefaults.length > 0 || hasEarlierCuts) && (
                     <button type="button" disabled={busy} onClick={() => void handleRefill()}>{busy ? "Repartiendo…" : "Repartir"}</button>
