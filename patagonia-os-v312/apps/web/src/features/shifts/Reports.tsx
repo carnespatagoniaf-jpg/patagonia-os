@@ -28,7 +28,8 @@ const pctText = (n: number) => `${n.toLocaleString("es-AR", { maximumFractionDig
 
 const unitsText = (n: number) => `${n.toLocaleString("es-AR", { maximumFractionDigits: 1 })} u.`;
 
-export function Reports() {
+/** embedded: dentro de Reportes → "Todo el detalle" (2026-12), sin el encabezado de la página. */
+export function Reports({ embedded = false }: { embedded?: boolean } = {}) {
   const { branchId, loadRange } = useShifts();
   const { accounts } = useTreasury();
   const { profile } = useAuth();
@@ -125,6 +126,7 @@ export function Reports() {
 
   return (
     <>
+      {!embedded && (
       <header className="page-header">
         <div>
           <p className="eyebrow">REPORTES</p>
@@ -132,6 +134,7 @@ export function Reports() {
           <p className="muted">Ventas y salidas por rango de fechas: por categoría (carne, pollo…), por fecha y por cuenta, ranking de productos, por cajero y por día y hora{seesResult ? ", resultado del período y merma" : ""}.</p>
         </div>
       </header>
+      )}
 
       <section className="panel">
         <div className="panel-title">

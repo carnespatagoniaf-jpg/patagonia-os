@@ -50,7 +50,8 @@ const CATEGORY_LABELS: Record<string, string> = {
   varios: "Varios"
 };
 
-export function Profitability() {
+/** embedded: dentro de Rentabilidad → "Más opciones" (2026-12), sin el encabezado de la página. */
+export function Profitability({ embedded = false }: { embedded?: boolean } = {}) {
   const {
     branchId,
     fixedCosts,
@@ -328,6 +329,7 @@ export function Profitability() {
 
   return (
     <>
+      {!embedded && (
       <header className="page-header">
         <div>
           <p className="eyebrow">RENTABILIDAD</p>
@@ -335,6 +337,7 @@ export function Profitability() {
           <p className="muted">Lo que vendiste menos lo que te costó la mercadería, los gastos, los sueldos, las mermas y los costos fijos.</p>
         </div>
       </header>
+      )}
 
       {message && <div className="message">{message}</div>}
       {error && <div className="message warning">{error}</div>}
