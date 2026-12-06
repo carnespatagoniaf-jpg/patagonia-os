@@ -166,6 +166,8 @@ export interface CarcassBatchTotals {
   unpriced: number;
   /** Cortes que repartió el sistema y nadie corrigió (0 con cortes = pesada de verdad). */
   estimated: number;
+  /** Kilos de cortes con precio: la carne que se vende (sin hueso ni grasa). */
+  sellableWeight: number;
 }
 
 /** Totales de los cortes de varias reses a la vez, para la lista (ganás $… sin abrir cada una). */
@@ -180,14 +182,15 @@ export async function listCarcassBatchTotals(batchIds: string[]): Promise<Map<st
 
   if (error) throw toError(error);
   for (const row of (data ?? []) as Array<{ batch_id: string; weight: number; unit_price: number; line_total: number; from_template: boolean }>) {
-    const prev = totals.get(row.batch_id) ?? { value: 0, weight: 0, cuts: 0, unpriced: 0, estimated: 0 };
+    const prev = totals.get(row.batch_id) ?? { value: 0, weight: 0, cuts: 0, unpriced: 0, estimated: 0, sellableWeight: 0 };
     const weight = Number(row.weight);
     totals.set(row.batch_id, {
       value: prev.value + Number(row.line_total),
       weight: prev.weight + weight,
       cuts: prev.cuts + 1,
       unpriced: prev.unpriced + (Number(row.unit_price) <= 0 && weight > 0 ? 1 : 0),
-      estimated: prev.estimated + (row.from_template ? 1 : 0)
+      estimated: prev.estimated + (row.from_template ? 1 : 0),
+      sellableWeight: prev.sellableWeight + (Number(row.unit_price) > 0 ? weight : 0)
     });
   }
   return totals;
@@ -234,4 +237,15 @@ export async function applyCarcassCosts(batchId: string): Promise<{ updated: num
   if (error) throw toError(error);
   // 176: si la res vale vendida mucho menos de lo que se pagó (faltan precios), no se escribe ningún costo.
   return { updated: Array.isArray(data?.updated) ? data.updated.length : 0, blocked: typeof data?.blocked === "string" ? data.blocked : null };
+}
+
+/** "Pasar los sugeridos a Stock" (Etapa 3): cambia solo el precio de venta, con la actualización masiva de precios
+ * (095: dueño, administrador o encargado; deja un registro de auditoría con antes y después). */
+export async function applySuggestedPrices(items: { productId: string; price: number }[]): Promise<number> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { data, error } = await supabase.rpc("bulk_update_product_prices", {
+    p_items: items.map((i) => ({ product_id: i.productId, price_retail: i.price }))
+  });
+  if (error) throw toError(error);
+  return Number((data as { updated?: number } | null)?.updated ?? 0);
 }
