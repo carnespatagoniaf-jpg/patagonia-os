@@ -4,7 +4,8 @@ import { allocateCarcassCost, marginPercent } from "@patagonia/domain";
 import { carcassYield } from "./carcass-yield";
 import { useCarcass } from "./useCarcass";
 import { useCarcassTemplates } from "./useCarcassTemplates";
-import { applyCarcassCosts, applySuggestedPrices, fillCarcassBatch, listCarcassBatchTotals, markCarcassBatchWeighed, type CarcassBatchTotals, type CarcassFillResult } from "./carcass-service";
+import { applyCarcassCosts, applySuggestedPrices, fillCarcassBatch, listCarcassBatchTotals, listCutControl, markCarcassBatchWeighed, saveCutCount, type CarcassBatchTotals, type CarcassFillResult } from "./carcass-service";
+import { countResult, NORMAL_SHRINK_PCT, summarizeControl, type CutFlowRow } from "./carcass-control";
 import { checkTemplates, overMessage } from "./carcass-template-check";
 import { autoLinks, miDespieceRows, miDespieceSummary } from "./mi-despiece";
 import { suggestPrices, supplierYields, yieldGap } from "./carcass-pricing";
@@ -16,7 +17,7 @@ import { useActiveBranch } from "../branches/BranchProvider";
 import { listProductsForBranch } from "../inventory/inventory-service";
 import { todayIso } from "../shifts/format";
 import { parseAmount } from "../../lib/money";
-import { quantityNumber } from "../sale/quantity";
+import { parseQuantity, quantityNumber } from "../sale/quantity";
 
 function formatMoney(value: number) {
   return new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(value);
@@ -24,6 +25,10 @@ function formatMoney(value: number) {
 
 function formatKg(value: number) {
   return new Intl.NumberFormat("es-AR", { maximumFractionDigits: 3 }).format(value);
+}
+
+function formatKg1(value: number) {
+  return new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 }).format(value);
 }
 
 function shortDate(iso: string) {
@@ -73,11 +78,16 @@ export function Carcass() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // Panel de la derecha en lugar de la res elegida: Mi despiece, precios sugeridos o rinde por proveedor.
-  const [panel, setPanel] = useState<"mi" | "precios" | "prov" | null>(null);
+  const [panel, setPanel] = useState<"mi" | "precios" | "prov" | "faltan" | null>(null);
   const showTemplates = panel === "mi";
   const [targetMargin, setTargetMargin] = useState(() => Number(localStorage.getItem("despiece-margen-costo")) || 40);
   const [paidKg, setPaidKg] = useState("");
   const [showMoreOptions, setShowMoreOptions] = useState(false);
+  // Etapa 4: ¿Dónde está la carne?
+  const [controlDays, setControlDays] = useState(30);
+  const [controlRows, setControlRows] = useState<CutFlowRow[] | null>(null);
+  const [counting, setCounting] = useState(false);
+  const [counts, setCounts] = useState<Record<string, string>>({});
 
   // Res cargada a mano (sin factura): escondida en "Más opciones".
   const [showBatchForm, setShowBatchForm] = useState(false);
@@ -474,6 +484,47 @@ export function Carcass() {
   const canEditPrices = canApplyCosts || profile?.role === "manager";
   const suppliersYield = supplierYields(typeBatches, (b) => totalsFor(b as CarcassBatch), todayIso());
 
+  // ---------- Etapa 4: ¿Dónde está la carne? ----------
+  const typeKey = carcassTypeKey(selectedType);
+  async function reloadControl() {
+    if (!branchId || !selectedType) return;
+    try {
+      setControlRows(await listCutControl(branchId, typeKey, controlDays));
+    } catch {
+      setControlRows(null);
+    }
+  }
+  useEffect(() => {
+    setCounting(false);
+    setCounts({});
+    void reloadControl();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchId, typeKey, controlDays]);
+  const control = useMemo(() => (controlRows ? summarizeControl(controlRows) : null), [controlRows]);
+  const countDraft = useMemo(
+    () => (controlRows ? countResult(controlRows, counts, (x) => { const n = parseQuantity(x); return Number.isFinite(n) ? n : null; }) : null),
+    [controlRows, counts]
+  );
+  const canCount = ["owner", "admin", "manager", "production"].includes(profile?.role ?? "");
+  const lastCountAt = controlRows?.map((r) => r.lastCount).filter((d): d is string => Boolean(d)).sort().pop();
+
+  async function handleSaveCount() {
+    if (!branchId || !countDraft || countDraft.items.length === 0) return;
+    setBusy(true);
+    try {
+      await saveCutCount(branchId, countDraft.items.map((i) => ({ productId: i.productId, counted: i.counted })));
+      setMessage(`Listo: guardé el conteo de ${countDraft.items.length} ${countDraft.items.length === 1 ? "corte" : "cortes"}. El stock quedó en lo que contaste.`);
+      setCounting(false);
+      setCounts({});
+      await reloadControl();
+      setProducts(await listProductsForBranch(branchId));
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "No se pudo guardar el conteo.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function chooseMargin(m: number) {
     setTargetMargin(m);
     localStorage.setItem("despiece-margen-costo", String(m));
@@ -756,6 +807,19 @@ export function Carcass() {
             </div>
             <button type="button" className="secondary" onClick={() => setPanel((p) => (p === "prov" ? null : "prov"))}>{panel === "prov" ? "Cerrar" : "Ver"}</button>
           </div>
+          <div className="carcass-box">
+            <div>
+              <strong>¿Dónde está la carne?</strong>
+              <small className={control && control.verdict === "alto" ? "num-negative" : "muted"}>
+                {!control || control.verdict === "sin-contar"
+                  ? "Contá la heladera y te digo cuánto falta."
+                  : control.verdict === "sobra"
+                    ? `Al contar sobró carne en ${controlDays} días`
+                    : `Faltaron ${formatKg1(control.net)} kg en ${controlDays} días (${String(control.netPct).replace(".", ",")}\u00a0%)`}
+              </small>
+            </div>
+            <button type="button" className="secondary" onClick={() => setPanel((p) => (p === "faltan" ? null : "faltan"))}>{panel === "faltan" ? "Cerrar" : "Ver"}</button>
+          </div>
 
           <button type="button" className="link-button carcass-more" onClick={() => setShowMoreOptions((v) => !v)}>
             Más opciones {showMoreOptions ? "▾" : "▸"}
@@ -979,6 +1043,120 @@ export function Carcass() {
                   {canEditPrices && prices.change !== 0 && (
                     <div className="form-actions">
                       <button type="button" disabled={busy} onClick={() => void handleApplyPrices()}>{busy ? "Guardando…" : "Pasar los sugeridos a Stock"}</button>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+          {panel === "faltan" && (
+            <section className="panel">
+              <div className="panel-title">
+                <h2>¿Dónde está la carne? · {label}</h2>
+                <button type="button" className="secondary" onClick={() => setPanel(null)}>Cerrar</button>
+              </div>
+              <div className="carcass-price-controls">
+                <span>Últimos</span>
+                {[7, 30, 90].map((d) => (
+                  <button key={d} type="button" className={`type-chip${controlDays === d ? " active" : ""}`} onClick={() => setControlDays(d)}>{d} días</button>
+                ))}
+                {lastCountAt && <span className="muted">· último conteo {shortDate(lastCountAt.slice(0, 10))}</span>}
+              </div>
+              {!control ? (
+                <p className="muted">Cargando…</p>
+              ) : control.rows.length === 0 ? (
+                <p className="carcass-note carcass-intro">Todavía no hay cortes de {label.toLowerCase()} con producto de Stock. Abrí <strong>Mi despiece</strong> y elegí el producto de cada corte: desde ahí se sigue cada kilo.</p>
+              ) : (
+                <>
+                  {control.verdict === "sin-contar" && (
+                    <p className="carcass-note carcass-intro">
+                      {control.entered > 0
+                        ? <>En {controlDays} días entraron <strong>{formatKg1(control.entered)} kg</strong>, vendiste {formatKg1(control.sold)} kg{control.wasted > 0 && <> y tiraste {formatKg1(control.wasted)} kg</>}.{" "}</>
+                        : <>En {controlDays} días no entró {label.toLowerCase()} en este local.{" "}</>}
+                      Para saber si falta carne, contá lo que hay en la heladera: tocá <strong>Contar ahora</strong> y escribí los kilos de cada corte.
+                    </p>
+                  )}
+                  {control.verdict === "normal" && (
+                    <p className="carcass-note carcass-intro ok">
+                      Faltaron {formatKg1(control.net)} kg, el {String(control.netPct).replace(".", ",")}{"\u00a0"}% de lo que entró: es lo normal que se seca la carne en la cámara (hasta {NORMAL_SHRINK_PCT}{"\u00a0"}%).
+                    </p>
+                  )}
+                  {control.verdict === "alto" && (
+                    <p className="carcass-note carcass-intro warn">
+                      Faltaron <strong>{formatKg1(control.net)} kg{control.netValue !== null && <> = {formatMoney(control.netValue)}</>}</strong>, el {String(control.netPct).replace(".", ",")}{"\u00a0"}% de lo que entró en {controlDays} días.
+                      Lo normal es hasta {NORMAL_SHRINK_PCT}{"\u00a0"}%, lo que se seca. Donde más falta:{" "}
+                      {control.worst.map((r, i) => (
+                        <span key={r.productId}>{i > 0 && ", "}<strong>{r.name}</strong> ({formatKg1(r.net)} kg{r.netValue !== null && `, ${formatMoney(r.netValue)}`})</span>
+                      ))}.
+                    </p>
+                  )}
+                  {control.verdict === "sobra" && (
+                    <p className="carcass-note carcass-intro warn">Al contar o corregir a mano sumaste más carne de la que faltó. Suele ser carne que entró sin pasar por Compras, o un corte que se cobra con el nombre de otro.</p>
+                  )}
+                  {control.negatives.length > 0 && (
+                    <p className="carcass-note carcass-intro warn">
+                      {control.negatives.map((r) => r.name).join(", ")} {control.negatives.length === 1 ? "da" : "dan"} negativo en el sistema: vendés más de lo que entra.
+                      Casi siempre lo cobran con el nombre de otro corte, o entró sin cargar.
+                    </p>
+                  )}
+                  <div className="table-scroll">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Corte</th><th className="num">Entró</th><th className="num">Vendiste</th><th className="num">Tiraste</th><th className="num">Faltó</th><th className="num">Hay</th>
+                          {counting && <th className="num">Contaste</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {control.rows.map((r) => {
+                          const u = r.unit === "kg" ? "kg" : "u";
+                          const d = countDraft?.items.find((i) => i.productId === r.productId);
+                          return (
+                            <tr key={r.productId} className={r.net > 0 && control.worst.some((w) => w.productId === r.productId) ? "carcass-missing" : undefined}>
+                              <td><strong>{r.name}</strong></td>
+                              <td className="num">{r.entered > 0 ? `${formatKg1(r.entered)} ${u}` : "—"}</td>
+                              <td className="num">{r.sold !== 0 ? `${formatKg1(r.sold)} ${u}` : "—"}</td>
+                              <td className="num">{r.wasted !== 0 ? `${formatKg1(r.wasted)} ${u}` : "—"}</td>
+                              <td className={`num${r.net > 0 ? " num-negative" : ""}`}>
+                                {r.net > 0 ? `${formatKg1(r.net)} ${u}` : r.net < 0 ? <span className="muted">sobró {formatKg1(-r.net)}</span> : "—"}
+                              </td>
+                              <td className={`num${r.negative ? " num-negative" : ""}`}>{formatKg1(r.stock)} {u}</td>
+                              {counting && (
+                                <td className="num">
+                                  <input className="carcass-count-input" type="text" inputMode="decimal" aria-label={`Contaste de ${r.name}`} value={counts[r.productId] ?? ""}
+                                    onChange={(e) => setCounts((c) => ({ ...c, [r.productId]: e.target.value }))} />
+                                  {d && d.diff !== 0 && <small className={d.diff < 0 ? "num-negative" : "muted"}>{d.diff < 0 ? `faltan ${formatKg1(-d.diff)} kg` : `sobran ${formatKg1(d.diff)} kg`}</small>}
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {counting && countDraft && countDraft.items.length > 0 && (
+                    <p className={`carcass-note carcass-intro${countDraft.missingKg > 0 ? " warn" : " ok"}`}>
+                      {countDraft.missingKg > 0
+                        ? <>Faltan <strong>{formatKg1(countDraft.missingKg)} kg</strong>{countDraft.extraKg > 0 && <> y sobran {formatKg1(countDraft.extraKg)} kg</>}{countDraft.value !== null && countDraft.value < 0 && <>: {formatMoney(-countDraft.value)} a costo</>}.</>
+                        : countDraft.extraKg > 0 ? <>No falta nada; sobran {formatKg1(countDraft.extraKg)} kg.</> : <>Está justo como dice el sistema.</>}
+                    </p>
+                  )}
+                  <p className="muted" style={{ fontSize: 12.5 }}>
+                    Entró = del despiece y de compras de ese corte. Faltó = lo que corregiste al contar o a mano. Hay = lo que dice el sistema hoy.
+                    {counting && " Escribí solo lo que contaste: los que dejás vacíos no se tocan. Al guardar, el stock queda en lo que contaste."}
+                  </p>
+                  {canCount && (
+                    <div className="form-actions">
+                      {!counting ? (
+                        <button type="button" onClick={() => setCounting(true)}>Contar ahora</button>
+                      ) : (
+                        <>
+                          <button type="button" disabled={busy || !countDraft || countDraft.items.length === 0} onClick={() => void handleSaveCount()}>
+                            {busy ? "Guardando…" : `Guardar conteo${countDraft && countDraft.items.length > 0 ? ` (${countDraft.items.length})` : ""}`}
+                          </button>
+                          <button type="button" className="secondary" onClick={() => { setCounting(false); setCounts({}); }}>Cancelar</button>
+                        </>
+                      )}
                     </div>
                   )}
                 </>
