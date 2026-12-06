@@ -9,6 +9,9 @@ import "./reports.css";
 
 // Piezas compartidas de "¿Cómo voy?", Reportes y Rentabilidad nuevos (2026-12).
 
+/** "¿Cómo voy?" deja acá a qué pestaña de Reportes ir (la lee y la borra ReportsHome). */
+export const REPORTS_TAB_KEY = "patagonia-reportes-pestana";
+
 export const money = (n: number) => `${Math.round(n) < 0 ? "− " : ""}$ ${Math.abs(Math.round(n)).toLocaleString("es-AR")}`;
 export const pctText = (n: number) => `${(Math.round(n * 10) / 10).toLocaleString("es-AR")}%`;
 export const kgText = (n: number, unit: string | null) =>

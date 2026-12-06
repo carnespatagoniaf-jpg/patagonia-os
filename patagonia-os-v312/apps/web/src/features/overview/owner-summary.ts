@@ -8,7 +8,7 @@
  *   − gastos − sueldos − mermas − costos fijos del período = me quedó
  */
 import { computePeriodResult, type PeriodResultData } from "../shifts/period-result";
-import { addDaysIso, endOfMonthIso, endOfWeekIso, startOfMonthIso, startOfWeekIso } from "../shifts/format";
+import { addDaysIso, endOfMonthIso, startOfMonthIso, startOfWeekIso } from "../shifts/format";
 import { profitView } from "../profitability/profitability-view";
 
 export type PeriodKey = "hoy" | "semana" | "mes" | "anterior";
@@ -173,7 +173,7 @@ export interface OwnerAlert {
   tone: "bad" | "warn" | "good";
   text: string;
   /** Pantalla a la que lleva el botón, si tiene. */
-  action?: { label: string; page: "customers" | "inventory" | "carcass" | "profitability" | "reports" };
+  action?: { label: string; page: "customers" | "inventory" | "carcass" | "profitability" | "reports"; /** Pestaña de Reportes. */ tab?: string };
 }
 
 export interface AlertInputs {
@@ -188,6 +188,10 @@ export interface AlertInputs {
   /** Días del período con ventas por debajo del mínimo diario. */
   daysBelowMinimum: number;
   daysWithSales: number;
+  /** Productos a los que les subió el costo 5% o más y no se les cambió el precio (290). */
+  costRises?: number;
+  /** Proveedores con facturas que pasaron su plazo de pago (290). */
+  supplierOverdue?: { count: number; total: number };
 }
 
 /** Las 3 cosas más importantes para mirar, de la más grave a la menos. */
@@ -199,6 +203,14 @@ export function ownerAlerts(a: AlertInputs, money: (n: number) => string): Owner
   if (a.overdueCustomers.count > 0) {
     const who = a.overdueCustomers.count === 1 ? "1 cliente pasó su plazo y te debe" : `${a.overdueCustomers.count} clientes pasaron su plazo y te deben`;
     out.push({ key: "overdue", tone: "warn", text: `${who} ${money(a.overdueCustomers.total)}.`, action: { label: "Ver quiénes", page: "customers" } });
+  }
+  if (a.supplierOverdue && a.supplierOverdue.count > 0) {
+    const who = a.supplierOverdue.count === 1 ? "1 proveedor tiene" : `${a.supplierOverdue.count} proveedores tienen`;
+    out.push({ key: "suppliers", tone: "warn", text: `${who} ${money(a.supplierOverdue.total)} vencidos de pagar.`, action: { label: "Ver proveedores", page: "reports", tab: "control" } });
+  }
+  if (a.costRises && a.costRises > 0) {
+    const what = a.costRises === 1 ? "A 1 producto le subió" : `A ${a.costRises} productos les subió`;
+    out.push({ key: "costrise", tone: "warn", text: `${what} el costo y el precio quedó igual: te dejan menos.`, action: { label: "Ver precios", page: "reports", tab: "precios" } });
   }
   if (a.productsWithoutCost > 0) {
     const what = a.productsWithoutCost === 1 ? "1 producto que vendiste no tiene" : `${a.productsWithoutCost} productos que vendiste no tienen`;

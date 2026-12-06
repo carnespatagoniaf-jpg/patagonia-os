@@ -15,6 +15,7 @@ import type { HourActivity } from "../shifts/sales-activity";
 import { listAllTreasuryAccounts } from "../shifts/treasury-service";
 import { addDaysIso } from "../shifts/format";
 import { mergePeriodData, type DateRange } from "./owner-summary";
+import { supplierDue, type SupplierDue, type SupplierPurchase } from "./pricing-logic";
 import { mergeHours, paymentMix, type BranchRow } from "./reports-logic";
 
 /** Ventas por producto de una sucursal o de todas (null). El costo llega solo para dueño/admin (288). */
@@ -73,19 +74,21 @@ export interface ControlData {
   carcassValue: number;
   adjustments: ReturnType<typeof mergePeriodData>["stockAdjustments"];
   wastes: ReturnType<typeof mergePeriodData>["wastes"];
-  suppliers: { name: string; amount: number; lastPurchase: string | null }[];
+  /** termDays null = sin plazo cargado (due null). */
+  suppliers: { id: string; name: string; amount: number; lastPurchase: string | null; termDays: number | null; due: SupplierDue | null; purchases: SupplierPurchase[] }[];
   overdue: { name: string; amount: number; daysLate: number }[];
 }
 
 const daysSince = (iso: string, today: string) => Math.floor((new Date(`${today}T00:00:00`).getTime() - new Date(`${iso}T00:00:00`).getTime()) / 86400000);
 
 export async function loadControl(branchIds: string[], range: DateRange, previous: DateRange, today: string): Promise<ControlData> {
-  const [cur, prev, balances, suppliers, lastPurchases, customers] = await Promise.all([
+  const [cur, prev, balances, suppliers, purchases, terms, customers] = await Promise.all([
     Promise.all(branchIds.map((id) => getPeriodResult(id, range.from, range.to))),
     Promise.all(branchIds.map((id) => getPeriodResult(id, previous.from, previous.to))),
     listSupplierBalances().catch(() => ({} as Record<string, number>)),
     listSuppliers(true).catch(() => []),
-    lastPurchaseBySupplier(),
+    purchasesBySupplier(),
+    supplierTerms(),
     listCustomersWithBalance().catch(() => [])
   ]);
   const now = mergePeriodData(cur);
@@ -103,8 +106,21 @@ export async function loadControl(branchIds: string[], range: DateRange, previou
     wastes: now.wastes,
     suppliers: Object.entries(balances)
       .filter(([, v]) => v > 0.5)
-      .map(([id, amount]) => ({ name: names.get(id) ?? "Proveedor", amount: Math.round(amount), lastPurchase: lastPurchases.get(id) ?? null }))
-      .sort((a, b) => b.amount - a.amount),
+      .map(([id, amount]) => {
+        const list = purchases.get(id) ?? [];
+        const termDays = terms.get(id) ?? null;
+        return {
+          id,
+          name: names.get(id) ?? "Proveedor",
+          amount: Math.round(amount),
+          lastPurchase: list[0]?.date ?? null,
+          termDays,
+          due: termDays === null ? null : supplierDue(amount, list, termDays, today),
+          purchases: list
+        };
+      })
+      // Primero lo vencido, después lo que vence pronto, después el resto por monto.
+      .sort((a, b) => (b.due?.overdue ?? 0) - (a.due?.overdue ?? 0) || (b.due?.dueSoon ?? 0) - (a.due?.dueSoon ?? 0) || b.amount - a.amount),
     overdue: customers
       .filter((c) => branchSet.has(c.branchId) && isOverdueDebt(c, today))
       .map((c) => ({ name: c.name, amount: Math.round(c.balance), daysLate: daysSince(c.lastActivityDate as string, today) - (c.paymentTermDays ?? 0) }))
@@ -112,19 +128,51 @@ export async function loadControl(branchIds: string[], range: DateRange, previou
   };
 }
 
-async function lastPurchaseBySupplier(): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+/** Para "¿Cómo voy?": cuántos proveedores tienen algo vencido según su plazo, y cuánto. */
+export async function supplierOverdueSummary(today: string): Promise<{ count: number; total: number }> {
+  const [balances, purchases, terms] = await Promise.all([listSupplierBalances(), purchasesBySupplier(), supplierTerms()]);
+  let count = 0;
+  let total = 0;
+  for (const [id, days] of terms) {
+    const balance = balances[id] ?? 0;
+    if (balance <= 0.5) continue;
+    const due = supplierDue(balance, purchases.get(id) ?? [], days, today);
+    if (due.overdue > 0) {
+      count += 1;
+      total += due.overdue;
+    }
+  }
+  return { count, total: Math.round(total) };
+}
+
+/** Compras activas del último año por proveedor, de la más nueva a la más vieja. */
+async function purchasesBySupplier(): Promise<Map<string, SupplierPurchase[]>> {
+  const out = new Map<string, SupplierPurchase[]>();
   if (!supabase) return out;
   const since = addDaysIso(new Date().toISOString().slice(0, 10), -365);
   const { data, error } = await supabase
     .from("purchases")
-    .select("supplier_id,purchase_date")
+    .select("supplier_id,purchase_date,total")
     .eq("status", "active")
     .gte("purchase_date", since)
     .order("purchase_date", { ascending: false })
-    .limit(3000);
+    .limit(5000);
   if (error) return out;
-  for (const r of (data ?? []) as { supplier_id: string; purchase_date: string }[]) if (!out.has(r.supplier_id)) out.set(r.supplier_id, r.purchase_date);
+  for (const r of (data ?? []) as { supplier_id: string; purchase_date: string; total: number }[]) {
+    const list = out.get(r.supplier_id) ?? [];
+    list.push({ date: r.purchase_date, total: Number(r.total) });
+    out.set(r.supplier_id, list);
+  }
+  return out;
+}
+
+/** Plazo de pago de cada proveedor que lo tiene cargado (290). */
+async function supplierTerms(): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (!supabase) return out;
+  const { data, error } = await supabase.from("suppliers").select("id,payment_term_days").not("payment_term_days", "is", null);
+  if (error) return out;
+  for (const r of (data ?? []) as { id: string; payment_term_days: number }[]) out.set(r.id, r.payment_term_days);
   return out;
 }
 

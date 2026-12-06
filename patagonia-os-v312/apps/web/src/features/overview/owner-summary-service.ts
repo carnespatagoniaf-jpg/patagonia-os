@@ -14,6 +14,9 @@ import { getPeriodResult, getSalesActivity, listPosSalesByDay, listSalesByProduc
 import { carcassLosses } from "../shifts/period-result";
 import { listAllTreasuryAccounts, listTreasuryBalances } from "../shifts/treasury-service";
 import { daysBetween, mergePeriodData, ownerSummary, type DateRange, type OwnerSummary } from "./owner-summary";
+import { costAlerts } from "./pricing-logic";
+import { loadPriceCheck } from "./pricing-service";
+import { supplierOverdueSummary } from "./reports-service";
 
 export interface OwnerData {
   summary: OwnerSummary;
@@ -27,6 +30,8 @@ export interface OwnerData {
   productsWithoutCost: number;
   carcassLossPct: number | null;
   carcassLossPctBefore: number | null;
+  costRises: number;
+  supplierOverdue: { count: number; total: number };
 }
 
 async function salesByDay(branchIds: string[], range: DateRange): Promise<{ date: string; amount: number }[]> {
@@ -39,7 +44,7 @@ async function salesByDay(branchIds: string[], range: DateRange): Promise<{ date
 }
 
 export async function loadOwnerData(branchIds: string[], range: DateRange, previous: DateRange, today: string): Promise<OwnerData> {
-  const [current, before, fixedCosts, days, balances, accounts, suppliers, customers, productRows] = await Promise.all([
+  const [current, before, fixedCosts, days, balances, accounts, suppliers, customers, productRows, priceRows, supplierOverdue] = await Promise.all([
     Promise.all(branchIds.map((id) => getPeriodResult(id, range.from, range.to))),
     Promise.all(branchIds.map((id) => getPeriodResult(id, previous.from, previous.to))),
     listFixedCosts().catch(() => []),
@@ -48,7 +53,10 @@ export async function loadOwnerData(branchIds: string[], range: DateRange, previ
     listAllTreasuryAccounts(),
     listSupplierBalances().catch(() => ({} as Record<string, number>)),
     listCustomersWithBalance().catch(() => []),
-    Promise.all(branchIds.map((id) => listSalesByProduct(id, range.from, range.to).catch(() => [])))
+    Promise.all(branchIds.map((id) => listSalesByProduct(id, range.from, range.to).catch(() => []))),
+    // Etapa 2 (290): si la base todavía no la tiene, no se avisa y listo.
+    loadPriceCheck().catch(() => []),
+    supplierOverdueSummary(today).catch(() => ({ count: 0, total: 0 }))
   ]);
 
   const branchSet = new Set(branchIds);
@@ -81,7 +89,9 @@ export async function loadOwnerData(branchIds: string[], range: DateRange, previ
     overdue: { count: overdueList.length, total: Math.round(overdueList.reduce((s, c) => s + c.balance, 0)) },
     productsWithoutCost: withoutCost.size,
     carcassLossPct: carcassLosses(cur.carcass).lossPct,
-    carcassLossPctBefore: carcassLosses(prev.carcass).lossPct
+    carcassLossPctBefore: carcassLosses(prev.carcass).lossPct,
+    costRises: costAlerts(priceRows).length,
+    supplierOverdue
   };
 }
 
