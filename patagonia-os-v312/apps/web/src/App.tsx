@@ -22,6 +22,7 @@ const ProductsLookup = lazyPage(() => import("./features/products/ProductsLookup
 const Purchases = lazyPage(() => import("./features/purchases/Purchases"), "Purchases");
 const Shifts = lazyPage(() => import("./features/shifts/Shifts"), "Shifts");
 const Treasury = lazyPage(() => import("./features/shifts/Treasury"), "Treasury");
+const HowAmIDoing = lazyPage<"HowAmIDoing", { onNavigate?: (page: Page) => void }>(() => import("./features/overview/HowAmIDoing"), "HowAmIDoing");
 const Reports = lazyPage(() => import("./features/shifts/Reports"), "Reports");
 const AccountsReport = lazyPage(() => import("./features/accounts/AccountsReport"), "AccountsReport");
 const Expenses = lazyPage(() => import("./features/accounts/Expenses"), "Expenses");
@@ -172,6 +173,7 @@ export default function App() {
         {allowed && page === "accounting" && <Accounting />}
         {allowed && page === "creditors" && <Creditors />}
         {allowed && page === "customers" && <Customers />}
+        {allowed && page === "overview" && <HowAmIDoing onNavigate={setPage} />}
         {allowed && page === "reports" && <Reports />}
         {allowed && page === "accounts" && <AccountsReport />}
         {allowed && page === "sales_report" && <SalesReport />}

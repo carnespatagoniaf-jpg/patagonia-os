@@ -394,6 +394,8 @@ export const PAGE_PERMISSIONS = {
   scales: "scales.manage",
   creditors: "creditors.manage",
   customers: "customers.manage",
+  // "¿Cómo voy?" (2026-12): primera pestaña de Reportes; dueño/admin ven la plata, el encargado solo ventas.
+  overview: "reports.view",
   reports: "reports.view",
   export: "reports.view",
   import: "import.data",
