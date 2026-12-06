@@ -19,6 +19,7 @@ import {
 } from "./owner-summary";
 import { loadManagerData, loadOwnerData, type ManagerData, type OwnerData } from "./owner-summary-service";
 import { demoManagerData, demoOwnerData } from "./owner-summary-demo";
+import { REPORTS_TAB_KEY } from "./ui-bits";
 import "./overview.css";
 
 // "¿Cómo voy?" (Reportes, 2026-11-28): lo importante en un vistazo. Dueño/administrador ven la plata;
@@ -166,7 +167,9 @@ export function HowAmIDoing({ onNavigate }: { onNavigate?: (page: Page) => void 
             carcassLossPct: owner.carcassLossPct,
             carcassLossPctBefore: owner.carcassLossPctBefore,
             daysBelowMinimum: minimum === null ? 0 : daysWithSales.filter((d) => d.total < minimum).length,
-            daysWithSales: daysWithSales.length
+            daysWithSales: daysWithSales.length,
+            costRises: owner.costRises,
+            supplierOverdue: owner.supplierOverdue
           },
           money
         )
@@ -340,7 +343,10 @@ export function HowAmIDoing({ onNavigate }: { onNavigate?: (page: Page) => void 
                     {a.action && onNavigate && (
                       <>
                         <br />
-                        <button className="ov-more" onClick={() => onNavigate(a.action!.page)}>{a.action.label} →</button>
+                        <button className="ov-more" onClick={() => {
+                            if (a.action!.tab) sessionStorage.setItem(REPORTS_TAB_KEY, a.action!.tab);
+                            onNavigate(a.action!.page);
+                          }}>{a.action.label} →</button>
                       </>
                     )}
                   </div>

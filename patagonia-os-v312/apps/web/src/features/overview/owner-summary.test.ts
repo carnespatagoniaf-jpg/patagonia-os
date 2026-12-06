@@ -116,6 +116,13 @@ describe("para mirar hoy", () => {
     assert.equal(alerts[2].key, "nocost");
   });
 
+  it("avisa proveedores vencidos y costos que subieron, y lleva a la pestaña de Reportes", () => {
+    const alerts = ownerAlerts({ ...base, supplierOverdue: { count: 2, total: 350000 }, costRises: 4, productsWithoutCost: 1 }, money);
+    assert.deepEqual(alerts.map((a) => [a.key, a.action?.tab]), [["suppliers", "control"], ["costrise", "precios"], ["nocost", undefined]]);
+    assert.equal(alerts[0].text, "2 proveedores tienen $350000 vencidos de pagar.");
+    assert.equal(alerts[1].text, "A 4 productos les subió el costo y el precio quedó igual: te dejan menos.");
+  });
+
   it("avisa cuando la merma del desposte bajó", () => {
     const alerts = ownerAlerts({ ...base, carcassLossPct: 20.8, carcassLossPctBefore: 24 }, money);
     assert.deepEqual(alerts.map((a) => [a.key, a.tone]), [["carcass", "good"]]);

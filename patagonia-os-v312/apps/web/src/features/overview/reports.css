@@ -118,3 +118,10 @@
 }
 .ov-fall-row.end.neg { color: var(--danger); }
 .ov-fall-row.end.neg .ov-fall-bar i { background: var(--danger); }
+/* Precios (etapa 2) */
+.ov-targets { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.ov-target-input { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 700; }
+.ov-target-input input { width: 72px; font-size: 18px; font-weight: 800; text-align: center; padding: 4px; }
+.ov-target-input small { flex-basis: 100%; font-weight: 400; min-height: 1em; }
+.ov-term-edit { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13.5px; margin-top: 4px; }
+.ov-term-edit input { width: 56px; padding: 3px 6px; text-align: center; }
