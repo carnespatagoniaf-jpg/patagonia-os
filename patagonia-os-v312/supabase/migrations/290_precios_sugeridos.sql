@@ -58,8 +58,8 @@ alter table public.profit_targets enable row level security;
 drop policy if exists profit_targets_owner_read on public.profit_targets;
 create policy profit_targets_owner_read on public.profit_targets for select
 using (
-  company_id = public.current_company_id()
-  and exists (select 1 from public.profiles pr where pr.id = auth.uid() and pr.active and pr.role in ('owner', 'admin'))
+  company_id = (select public.current_company_id())
+  and exists (select 1 from public.profiles pr where pr.id = (select auth.uid()) and pr.active and pr.role in ('owner', 'admin'))
 );
 -- Se escribe solo con set_profit_target.
 
