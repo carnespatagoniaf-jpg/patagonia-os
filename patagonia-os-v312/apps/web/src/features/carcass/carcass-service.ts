@@ -13,11 +13,11 @@ interface CarcassBatchRow {
   notes: string | null;
   created_at: string;
   purchase_item_id?: string | null;
-  fill_source?: { kind: string; batches?: number; min?: number; max?: number } | null;
+  fill_source?: { kind: string; batches?: number; min?: number; max?: number; any?: boolean } | null;
 }
 
 function mapFillSource(raw: CarcassBatchRow["fill_source"]): CarcassFillSource | undefined {
-  if (raw?.kind === "learned") return { kind: "learned", batches: Number(raw.batches ?? 0), min: Number(raw.min ?? 0), max: Number(raw.max ?? 0) };
+  if (raw?.kind === "learned") return { kind: "learned", batches: Number(raw.batches ?? 0), min: Number(raw.min ?? 0), max: Number(raw.max ?? 0), any: raw.any === true };
   if (raw?.kind === "template") return { kind: "template" };
   return undefined;
 }
@@ -194,12 +194,28 @@ export async function listCarcassBatchTotals(batchIds: string[]): Promise<Map<st
 }
 
 /** Reparte una res sin cortes: con el promedio de las pesadas de verdad parecidas o con los cortes de siempre (mig 163). */
-export async function fillCarcassBatch(batchId: string, useDefaults: boolean): Promise<{ cuts: number; source?: CarcassFillSource }> {
+export async function fillCarcassBatch(batchId: string, useDefaults: boolean): Promise<CarcassFillResult> {
   if (!supabase) throw new Error("Supabase no está configurado.");
 
   const { data, error } = await supabase.rpc("fill_carcass_batch", { p_batch_id: batchId, p_use_defaults: useDefaults });
   if (error) throw toError(error);
-  return { cuts: Number(data?.cuts ?? 0), source: mapFillSource(data?.source ?? null) };
+  const problem = data?.problem?.kind === "over"
+    ? { kind: "over" as const, pct: Number(data.problem.pct ?? 0), repeated: Array.isArray(data.problem.repeated) ? data.problem.repeated.map(String) : [] }
+    : undefined;
+  return { cuts: Number(data?.cuts ?? 0), source: mapFillSource(data?.source ?? null), problem };
+}
+
+/** Por qué no se repartió (287): los cortes de siempre pasan del 100 %. */
+export type CarcassFillProblem = { kind: "over"; pct: number; repeated: string[] };
+export interface CarcassFillResult { cuts: number; source?: CarcassFillSource; problem?: CarcassFillProblem }
+
+/** "Usar esta res como mis cortes de siempre" (287): reemplaza los de ese animal. Devuelve cuántos quedaron. */
+export async function saveCarcassBatchAsTemplates(batchId: string): Promise<number> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+
+  const { data, error } = await supabase.rpc("save_carcass_batch_as_templates", { p_batch_id: batchId });
+  if (error) throw toError(error);
+  return Number(data ?? 0);
 }
 
 /** "Listo, la pesé": todos los cortes de la res pasan a ser pesados de verdad. */
