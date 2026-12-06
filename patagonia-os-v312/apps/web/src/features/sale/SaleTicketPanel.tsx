@@ -370,7 +370,14 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
             productos no hace falta bajar para elegir cómo paga ni para cobrar. */}
         <div className="pos-checkout-dock">
         <div className="pos-payment-card">
-          <p className="pos-section-label">Forma de pago</p>
+          {/* "Dividir el pago" va en el mismo renglón que el título: así la parte fija de abajo
+              ocupa un renglón menos y le deja lugar al ticket. */}
+          <div className="pos-payment-head">
+            <p className="pos-section-label">Forma de pago</p>
+            {!isSplit && (
+              <button type="button" className="pos-link-btn" onClick={addPaymentRow}>+ Dividir el pago en más de un medio</button>
+            )}
+          </div>
           {!isSplit && (
             <div className="pos-payment-methods">
               {accounts.map((a, i) => (
@@ -477,18 +484,14 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
             </div>
           )}
 
-          <div style={{ marginTop: 10, textAlign: "right" }}>
-            {!isSplit ? (
-              <button className="pos-toolbar-btn" onClick={addPaymentRow}>+ Dividir el pago en más de un medio</button>
-            ) : (
-              <>
-                <p className="muted" style={{ margin: "0 0 8px" }}>
-                  {Math.abs(splitRemaining) <= 0.5 ? "Los medios de pago cubren el total." : `Falta pagar ${formatMoney(splitRemaining)}`}
-                </p>
-                <button className="pos-toolbar-btn" onClick={addPaymentRow}>+ Agregar otro medio de pago</button>
-              </>
-            )}
-          </div>
+          {isSplit && (
+            <div style={{ marginTop: 10, textAlign: "right" }}>
+              <p className="muted" style={{ margin: "0 0 8px" }}>
+                {Math.abs(splitRemaining) <= 0.5 ? "Los medios de pago cubren el total." : `Falta pagar ${formatMoney(splitRemaining)}`}
+              </p>
+              <button className="pos-toolbar-btn" onClick={addPaymentRow}>+ Agregar otro medio de pago</button>
+            </div>
+          )}
         </div>
 
         {invoiceSlot}

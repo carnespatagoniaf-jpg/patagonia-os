@@ -319,6 +319,34 @@ button.danger { background: white; color: #b42318; border: 1px solid #f3d0cc; }
   padding: 2px 8px; font-size: 13px; font-family: inherit; font-weight: 700;
 }
 
+.pos-payment-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pos-payment-head .pos-section-label { margin-bottom: 8px; }
+.pos-link-btn { background: none; border: 0; padding: 0 0 8px; color: #8b1e1e; font-size: 13px; font-weight: 700; cursor: pointer; }
+.pos-link-btn:hover { text-decoration: underline; }
+/* Mostrador más prolijo en la PC (dueño 05/12: "veo todo muy junto"). Mismo formato,
+   con más aire entre partes, renglones del ticket más altos y el Turno menos apretado.
+   En el celular (≤760px) queda como estaba. */
+@media (min-width: 761px) {
+  .pos-page-header { margin-bottom: 16px; }
+  .pos-page-header .muted { display: none; }
+  .pos-grid { gap: 20px; grid-template-columns: minmax(0, 1fr) 290px; }
+  .pos-toolbar { margin-top: 14px; gap: 10px; }
+  .pos-manual-card, .pos-browse-card { margin-top: 12px; }
+  .pos-cart, .pos-cart-empty { margin-top: 18px; }
+  .pos-cart-row { padding: 13px 8px; gap: 16px; }
+  .pos-cart-row .name small { margin-top: 4px; }
+  .pos-checkout-dock { margin-top: 14px; padding: 4px 10px 12px; box-shadow: 0 -12px 20px -14px rgba(21,25,31,.25); }
+  .pos-checkout-dock .pos-payment-card { padding: 14px 16px; margin-top: 10px; }
+  .pos-checkout-dock .pos-section-label, .pos-checkout-dock .pos-link-btn { margin-bottom: 0; padding-bottom: 10px; }
+  .pos-checkout-dock .pos-payment-methods { gap: 10px; }
+  .pos-checkout-dock .pos-payment-method-btn { padding: 10px 12px; }
+  .pos-checkout-dock .pos-total-bar { padding: 14px 22px; margin-top: 12px; }
+  .shift-card.panel { padding: 18px; }
+  .shift-card .panel-title { margin-bottom: 14px; }
+  .shift-actions { gap: 8px; }
+  .shift-actions .pos-toolbar-btn { min-height: 40px; font-size: 12.5px; }
+}
+
 @media (max-width: 1050px) {
   .kpi-grid { grid-template-columns: repeat(2, 1fr); }
   .content-grid { grid-template-columns: 1fr; }
