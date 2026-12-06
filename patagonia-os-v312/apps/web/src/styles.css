@@ -1104,6 +1104,8 @@ input[type="file"], main textarea { max-width: 100%; }
 .carcass-link { display: block; margin-top: 4px; max-width: 220px; font-size: 13px; padding: 4px 6px; }
 .carcass-ref { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 14px; }
 .carcass-ref input { width: 90px; }
+tr.carcass-missing td { background: #fdecec; }
+tr.carcass-missing select { border-color: #b4232a; color: #8c1a20; }
 .carcass-add-row { display: grid; grid-template-columns: minmax(0, 1.4fr) 90px minmax(0, 1fr) auto; gap: 8px; margin-top: 12px; }
 @media (max-width: 900px) {
   .carcass-grid { grid-template-columns: 1fr; }

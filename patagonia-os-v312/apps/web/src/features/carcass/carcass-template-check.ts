@@ -36,5 +36,5 @@ export function checkTemplates(templates: TemplateLike[], defaults: DefaultLike[
 export function overMessage(pct: number, repeated: string[]): string {
   const pctText = String(Math.round(pct * 10) / 10).replace(".", ",");
   const dup = repeated.length > 0 ? ` Repetidos: ${repeated.join(", ")}.` : "";
-  return `No se repartió: tus cortes de siempre suman ${pctText} % de la res y no pueden pasar del 100 %.${dup} Abrí "Cortes de siempre" y sacá los que sobran.`;
+  return `No se repartió: Mi despiece suma ${pctText} % de la res y no puede pasar del 100 %.${dup} Abrí "Mi despiece" y sacá los que sobran.`;
 }

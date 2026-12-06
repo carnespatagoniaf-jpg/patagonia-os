@@ -6,6 +6,7 @@ import { useCarcass } from "./useCarcass";
 import { useCarcassTemplates } from "./useCarcassTemplates";
 import { applyCarcassCosts, fillCarcassBatch, listCarcassBatchTotals, markCarcassBatchWeighed, saveCarcassBatchAsTemplates, type CarcassBatchTotals, type CarcassFillResult } from "./carcass-service";
 import { checkTemplates, overMessage } from "./carcass-template-check";
+import { autoLinks, miDespieceRows, miDespieceSummary } from "./mi-despiece";
 import { useAuth } from "../auth/AuthProvider";
 import { applyDefaultCarcassCuts, listDefaultCarcassCuts, type DefaultCarcassCut } from "./carcass-templates-service";
 import { animalTypeLabel, buildTypeChips, carcassNorm, carcassTypeKey, findSameType, initialType } from "./carcass-types";
@@ -89,6 +90,7 @@ export function Carcass() {
   const [tplName, setTplName] = useState("");
   const [tplKg, setTplKg] = useState("");
   const [tplProductId, setTplProductId] = useState("");
+  const [copyFromId, setCopyFromId] = useState("");
 
   useEffect(() => {
     if (!branchId) return;
@@ -327,14 +329,14 @@ export function Carcass() {
 
   function fillMessage(result: CarcassFillResult) {
     if (result.problem?.kind === "over") return overMessage(result.problem.pct, result.problem.repeated);
-    if (result.cuts === 0) return `No hay cortes de siempre de ${label}: cargá los cortes abajo.`;
+    if (result.cuts === 0) return `Todavía no armaste Mi despiece de ${label.toLowerCase()}: cargá los cortes abajo o armalo desde "Mi despiece".`;
     if (result.source?.kind === "learned" && result.source.any) {
       return `Repartida en ${result.cuts} cortes en proporción a tu último despiece de ${formatKg(result.source.max)} kg. Si la pesaste, corregí los kilos.`;
     }
     if (result.source?.kind === "learned") {
       return `Repartida en ${result.cuts} cortes con el promedio de tus ${result.source.batches} pesadas de ${formatKg(result.source.min)} a ${formatKg(result.source.max)} kg.`;
     }
-    return `Repartida en ${result.cuts} cortes con tus cortes de siempre. Si la pesaste, corregí los kilos.`;
+    return `Repartida en ${result.cuts} cortes con Mi despiece. Si la pesaste, corregí los kilos.`;
   }
 
   /** Escribe en Stock el costo por kilo de esta res (lo mismo que pasa solo al tocar un corte). */
@@ -355,14 +357,14 @@ export function Carcass() {
   async function handleSaveAsTemplates() {
     if (!selectedBatch) return;
     const question = typeTemplates.length > 0
-      ? `¿Usar los cortes de esta res como tus cortes de siempre de ${label.toLowerCase()}? Reemplaza los ${typeTemplates.length} que tenés ahora. Las próximas se reparten así, con estos productos.`
-      : `¿Usar los cortes de esta res como tus cortes de siempre de ${label.toLowerCase()}? Las próximas se reparten así, con estos productos.`;
+      ? `¿Usar esta res como Mi despiece de ${label.toLowerCase()}? Reemplaza los ${typeTemplates.length} cortes que tenés ahora. Las próximas se reparten así, con estos productos.`
+      : `¿Usar esta res como Mi despiece de ${label.toLowerCase()}? Las próximas se reparten así, con estos productos.`;
     if (!window.confirm(question)) return;
     setBusy(true);
     try {
       const n = await saveCarcassBatchAsTemplates(selectedBatch.id);
       await reloadTemplates();
-      setMessage(`Listo: ${n} cortes de siempre de ${label.toLowerCase()}, sacados de esta res. Las próximas salen así.`);
+      setMessage(`Listo: Mi despiece de ${label.toLowerCase()} quedó con los ${n} cortes de esta res. Las próximas salen así.`);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudo guardar.");
     } finally {
@@ -459,6 +461,45 @@ export function Carcass() {
   const pctToKg = (pct: number) => Math.round(((pct / 100) * refKg) * 1000) / 1000;
   const templateSum = typeTemplates.reduce((s, t) => s + t.yieldPercent, 0);
   const templateCheck = useMemo(() => checkTemplates(typeTemplates, defaults, selectedType), [typeTemplates, defaults, selectedType]);
+  const mdRows = useMemo(() => miDespieceRows(typeTemplates, products, refKg), [typeTemplates, products, refKg]);
+  const mdSummary = miDespieceSummary(mdRows, refKg);
+  const mdLinks = useMemo(() => autoLinks(typeTemplates, products), [typeTemplates, products]);
+  // Las reses de este animal que tienen cortes, las pesadas primero: de ahí se arma "Mi despiece".
+  const copySources = typeBatches
+    .filter((b) => (totalsFor(b)?.cuts ?? 0) > 0)
+    .sort((a, b) => Number((totalsFor(a)?.estimated ?? 1) > 0) - Number((totalsFor(b)?.estimated ?? 1) > 0));
+
+  async function handleCopyFrom() {
+    const batch = typeBatches.find((b) => b.id === copyFromId);
+    if (!batch) return;
+    if (typeTemplates.length > 0 && !window.confirm(`¿Armar Mi despiece de ${label.toLowerCase()} con la del ${shortDate(batch.batchDate)}? Reemplaza los ${typeTemplates.length} cortes que tenés ahora.`)) return;
+    setBusy(true);
+    try {
+      const n = await saveCarcassBatchAsTemplates(batch.id);
+      await reloadTemplates();
+      setCopyFromId("");
+      setMessage(`Listo: Mi despiece de ${label.toLowerCase()} quedó con los ${n} cortes de la del ${shortDate(batch.batchDate)}.`);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "No se pudo armar.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAutoLink() {
+    setBusy(true);
+    try {
+      for (const link of mdLinks) {
+        const t = typeTemplates.find((x) => x.id === link.templateId);
+        if (t) await saveTemplate({ id: t.id, animalType: t.animalType, cutName: t.cutName, yieldPercent: t.yieldPercent, productId: link.productId, sortOrder: t.sortOrder });
+      }
+      setMessage(`Listo: ${mdLinks.length} cortes unidos con su producto de Stock.`);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "No se pudo unir.");
+    } finally {
+      setBusy(false);
+    }
+  }
   const templatesWithoutProduct = typeTemplates.filter((t) => !t.productId).length;
 
   function handleRefWeightChange(value: string) {
@@ -519,7 +560,7 @@ export function Carcass() {
   }
 
   async function handleDeleteTemplate(t: CarcassCutTemplate) {
-    if (!window.confirm(`¿Sacar "${t.cutName}" de los cortes de siempre?`)) return;
+    if (!window.confirm(`¿Sacar "${t.cutName}" de Mi despiece?`)) return;
     try {
       await removeTemplate(t.id);
     } catch (err) {
@@ -533,7 +574,7 @@ export function Carcass() {
       const n = await applyDefaultCarcassCuts(selectedType);
       await reloadTemplates();
       setShowTemplates(true);
-      setMessage(n > 0 ? `Listo: ${n} cortes típicos de ${label}. Corregí los kilos o el producto si en tu negocio es distinto.` : "Ya tenías cortes de siempre.");
+      setMessage(n > 0 ? `Listo: ${n} cortes típicos de ${label}. Corregí los kilos o el producto si en tu negocio es distinto.` : "Ya tenías Mi despiece.");
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudieron cargar los cortes típicos.");
     } finally {
@@ -671,10 +712,10 @@ export function Carcass() {
 
           <div className="carcass-box">
             <div>
-              <strong>Cortes de siempre</strong>
+              <strong>Mi despiece</strong>
               <small className="muted">
                 {typeTemplates.length > 0
-                  ? `${typeTemplates.length} cortes · uno típico pesa ${formatKg(refKg)} kg`
+                  ? `${typeTemplates.length} cortes · una típica pesa ${formatKg(refKg)} kg${mdSummary.missing > 0 ? ` · ${mdSummary.missing} sin producto` : ""}`
                   : typeDefaults.length > 0
                     ? `Todavía no los usás. Hay ${typeDefaults.length} cortes típicos listos.`
                     : "Todavía no hay. Cargalos para que cada compra se reparta sola."}
@@ -719,76 +760,119 @@ export function Carcass() {
           {showTemplates && (
             <section className="panel">
               <div className="panel-title">
-                <h2>Cortes de siempre · {label}</h2>
+                <h2>Mi despiece · {label}</h2>
                 <button type="button" className="secondary" onClick={() => setShowTemplates(false)}>Cerrar</button>
               </div>
-              <p className="muted" style={{ marginTop: -6 }}>Cada compra de {label.toLowerCase()} se reparte sola en estos cortes, en proporción a lo que pesa.</p>
+              <p className="muted" style={{ marginTop: -6 }}>
+                Tu lista de cortes de {label.toLowerCase()}: cada compra se reparte sola así, en proporción a lo que pesa. El precio sale siempre de Stock.
+              </p>
+
+              <div className="carcass-box" style={{ marginBottom: 12 }}>
+                <div>
+                  <strong>Armarla con una que pesaste</strong>
+                  <small className="muted">Los cortes de esa, con sus productos, pasan a ser tu lista (reemplaza la de ahora).</small>
+                </div>
+                <div className="row-actions">
+                  <select value={copyFromId} onChange={(e) => setCopyFromId(e.target.value)} aria-label="Res para copiar">
+                    <option value="">Elegí la res…</option>
+                    {copySources.map((b) => (
+                      <option key={b.id} value={b.id}>{shortDate(b.batchDate)} · {formatKg(b.totalWeight)} kg{(totalsFor(b)?.estimated ?? 1) === 0 ? " · pesada" : ""}</option>
+                    ))}
+                  </select>
+                  <button type="button" disabled={busy || !copyFromId} onClick={() => void handleCopyFrom()}>Usar esta</button>
+                </div>
+              </div>
+
               {typeTemplates.length === 0 && typeDefaults.length > 0 && (
                 <div className="carcass-box" style={{ marginBottom: 12 }}>
                   <div>
-                    <strong>Usar los cortes típicos</strong>
+                    <strong>O empezar con los cortes típicos</strong>
                     <small className="muted">{typeDefaults.map((d) => d.cutName).join(", ")}</small>
                   </div>
-                  <button type="button" disabled={busy} onClick={handleUseDefaults}>Usar estos</button>
+                  <button type="button" className="secondary" disabled={busy} onClick={handleUseDefaults}>Usar estos</button>
                 </div>
               )}
-              <label className="carcass-ref">
-                Uno típico pesa
-                <input type="text" inputMode="decimal" placeholder={formatKg(refKg)} value={refWeight} onChange={(e) => handleRefWeightChange(e.target.value)} />
-                kg
-              </label>
-              {typeTemplates.length > 0 && (
-                <div className="table-scroll">
-                  <table className="data-table">
-                    <thead>
-                      <tr><th>Corte</th><th className="num">Kilos</th><th>Producto de Stock</th><th></th></tr>
-                    </thead>
-                    <tbody>
-                      {typeTemplates.map((t) => (
-                        <tr key={`${t.id}-${t.yieldPercent}-${t.productId ?? ""}-${refKg}`}>
-                          <td>
-                            {t.cutName}
-                            {templateCheck.repeated.has(t.id) && <> <span className="badge" style={{ background: "#fde2e1", color: "#9b1c1c" }}>Repetido</span></>}
-                            {templateCheck.over && templateCheck.untouched.has(t.id) && <> <span className="badge">Típico sin revisar</span></>}
-                          </td>
-                          <td className="num">
-                            <input
-                              className="carcass-kg"
-                              type="text"
-                              inputMode="decimal"
-                              defaultValue={formatKg(pctToKg(t.yieldPercent))}
-                              onFocus={(e) => e.target.select()}
-                              onBlur={(e) => void updateTemplate(t, { kg: e.target.value })}
-                            />
-                          </td>
-                          <td>
-                            <select value={t.productId ?? ""} onChange={(e) => void updateTemplate(t, { productId: e.target.value })}>
-                              <option value="">Sin producto (no suma stock)</option>
-                              {sortedProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                            </select>
-                          </td>
-                          <td>
-                            <div className="row-actions">
-                              <button type="button" className="danger" aria-label={`Sacar ${t.cutName}`} onClick={() => void handleDeleteTemplate(t)}>✕</button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+
               {templateCheck.over && (
                 <div className="message warning">
                   Suman {String(templateCheck.sum).replace(".", ",")} % de la res: así no se puede repartir (tiene que ser 100 % o menos).
-                  Sacá con la ✕ los repetidos y los típicos que no van, o tocá una res que pesaste y <strong>Usar como cortes de siempre</strong>.
+                  Sacá con la ✕ los repetidos y los típicos que no van, o armala con una que pesaste.
                 </div>
               )}
+              {mdSummary.missing > 0 && (
+                <div className="message warning">
+                  {mdSummary.missing === 1 ? "1 corte no tiene" : `${mdSummary.missing} cortes no tienen`} producto: sus kilos no entran al stock y no tienen precio.
+                  {mdLinks.length > 0 && (
+                    <> <button type="button" className="secondary" style={{ marginLeft: 8 }} disabled={busy} onClick={() => void handleAutoLink()}>
+                      Unir {mdLinks.length} con el producto que se llama igual
+                    </button></>
+                  )}
+                </div>
+              )}
+
               {typeTemplates.length > 0 && (
-                <p className="muted" style={{ fontSize: 13 }}>
-                  Suman {formatKg(pctToKg(templateSum))} kg de {formatKg(refKg)} ({Math.round(templateSum * 10) / 10}%). El resto es hueso, grasa y merma.
-                  {templatesWithoutProduct > 0 && <> <strong>{templatesWithoutProduct} sin producto:</strong> no suman stock ni tienen precio.</>}
-                </p>
+                <>
+                  <label className="carcass-ref">
+                    Una típica pesa
+                    <input type="text" inputMode="decimal" placeholder={formatKg(refKg)} value={refWeight} onChange={(e) => handleRefWeightChange(e.target.value)} />
+                    kg
+                  </label>
+                  <div className="table-scroll">
+                    <table className="data-table">
+                      <thead>
+                        <tr><th>Corte</th><th>Producto de Stock</th><th className="num">%</th><th className="num">Kilos</th><th className="num">Precio</th><th></th></tr>
+                      </thead>
+                      <tbody>
+                        {mdRows.map((r) => {
+                          const t = typeTemplates.find((x) => x.id === r.id)!;
+                          return (
+                            <tr key={`${r.id}-${r.pct}-${r.productId ?? ""}-${refKg}`} className={r.missingProduct ? "carcass-missing" : undefined}>
+                              <td>
+                                <strong>{r.cutName}</strong>
+                                {templateCheck.repeated.has(r.id) && <> <span className="badge" style={{ background: "#fde2e1", color: "#9b1c1c" }}>Repetido</span></>}
+                                {templateCheck.over && templateCheck.untouched.has(r.id) && <> <span className="badge">Típico sin revisar</span></>}
+                              </td>
+                              <td>
+                                <select
+                                  className={r.missingProduct ? "carcass-link" : undefined}
+                                  value={r.productId ?? ""}
+                                  onChange={(e) => void updateTemplate(t, { productId: e.target.value })}
+                                  aria-label={`Producto de ${r.cutName}`}
+                                >
+                                  <option value="">Elegí el producto…</option>
+                                  {sortedProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                </select>
+                              </td>
+                              <td className="num muted">{String(r.pct).replace(".", ",")} %</td>
+                              <td className="num">
+                                <input
+                                  className="carcass-kg"
+                                  type="text"
+                                  inputMode="decimal"
+                                  defaultValue={formatKg(r.kg)}
+                                  onFocus={(e) => e.target.select()}
+                                  onBlur={(e) => void updateTemplate(t, { kg: e.target.value })}
+                                  aria-label={`Kilos de ${r.cutName}`}
+                                />
+                              </td>
+                              <td className="num">{r.price > 0 ? formatMoney(r.price) : <span className="muted">{r.missingProduct ? "—" : "merma"}</span>}</td>
+                              <td>
+                                <div className="row-actions">
+                                  <button type="button" className="danger" aria-label={`Sacar ${r.cutName}`} onClick={() => void handleDeleteTemplate(t)}>✕</button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="muted" style={{ fontSize: 13 }}>
+                    Suma {String(mdSummary.sumPct).replace(".", ",")} % ({formatKg(pctToKg(mdSummary.sumPct))} de {formatKg(refKg)} kg); carne con precio {String(mdSummary.pricedPct).replace(".", ",")} %.
+                    {mdSummary.restPct > 0 && ` El ${String(mdSummary.restPct).replace(".", ",")} % que falta es sangrado y recorte.`}
+                    {mdSummary.value > 0 && <> Vendida entera a los precios de hoy, una de {formatKg(refKg)} kg vale <strong>{formatMoney(mdSummary.value)}</strong> ({formatMoney(mdSummary.valuePerKg)} por kilo de media).</>}
+                  </p>
+                </>
               )}
               <div className="carcass-add-row">
                 <input autoComplete="off" list="carcass-cut-names" placeholder="Corte" value={tplName} onChange={(e) => setTplName(e.target.value)} />
@@ -801,7 +885,6 @@ export function Carcass() {
               </div>
             </section>
           )}
-
           {!showTemplates && !selectedBatch && (
             <section className="panel">
               <p className="muted">Tocá una compra de la izquierda para ver cuánto te dejó.</p>
@@ -822,7 +905,7 @@ export function Carcass() {
                   {/* También la que vino de una compra (171): se anula esa compra y se borra de todos lados. */}
                   {cuts.length > 0 && (
                     <button type="button" className="secondary" disabled={busy} title="Las próximas se reparten como esta, con estos productos" onClick={() => void handleSaveAsTemplates()}>
-                      Usar como cortes de siempre
+                      Usar como Mi despiece
                     </button>
                   )}
                   <button type="button" className="danger" onClick={() => void handleDeleteBatch(selectedBatch)}>Quitar</button>
@@ -865,7 +948,7 @@ export function Carcass() {
                       ? `Repartida en proporción a tu último despiece de ${formatKg(selectedBatch.fillSource.max)} kg.`
                       : selectedBatch.fillSource?.kind === "learned"
                       ? `Repartida con el promedio de tus ${selectedBatch.fillSource.batches} pesadas de ${formatKg(selectedBatch.fillSource.min)} a ${formatKg(selectedBatch.fillSource.max)} kg.`
-                      : "Repartida con tus cortes de siempre."}{" "}
+                      : "Repartida con Mi despiece."}{" "}
                     Si la pesaste, corregí los kilos y tocá <strong>Listo, la pesé</strong>: así las próximas salen más exactas.
                   </span>
                   <button type="button" className="secondary" disabled={busy} onClick={() => void handleMarkWeighed()}>Listo, la pesé</button>
@@ -876,7 +959,7 @@ export function Carcass() {
                 <div className="carcass-box no-print" style={{ marginBottom: 12 }}>
                   <div>
                     <strong>Sin cortes</strong>
-                    <small className="muted">{typeTemplates.length > 0 || typeDefaults.length > 0 || hasEarlierCuts ? "Repartila con los cortes de siempre o cargalos abajo." : "Cargá los cortes abajo."}</small>
+                    <small className="muted">{typeTemplates.length > 0 || typeDefaults.length > 0 || hasEarlierCuts ? "Repartila con Mi despiece o cargá los cortes abajo." : "Cargá los cortes abajo."}</small>
                   </div>
                   {(typeTemplates.length > 0 || typeDefaults.length > 0 || hasEarlierCuts) && (
                     <button type="button" disabled={busy} onClick={() => void handleRefill()}>{busy ? "Repartiendo…" : "Repartir"}</button>
