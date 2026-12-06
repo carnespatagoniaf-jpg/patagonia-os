@@ -31,6 +31,6 @@ test("los típicos de otro animal no cuentan como de fábrica", () => {
 test("el aviso dice cuánto suman y cuáles están repetidos", () => {
   assert.equal(
     overMessage(113.45, ["Cuadrada"]),
-    'No se repartió: tus cortes de siempre suman 113,5 % de la res y no pueden pasar del 100 %. Repetidos: Cuadrada. Abrí "Cortes de siempre" y sacá los que sobran.'
+    'No se repartió: Mi despiece suma 113,5 % de la res y no puede pasar del 100 %. Repetidos: Cuadrada. Abrí "Mi despiece" y sacá los que sobran.'
   );
 });

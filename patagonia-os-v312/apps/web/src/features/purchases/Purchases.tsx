@@ -32,6 +32,7 @@ import { animalTypeLabel, buildTypeChips, carcassTypeKey, findSameType, type Typ
 import { PurchaseDistribute } from "./PurchaseDistribute";
 import { checkInvoice, draftLinesFromInvoice, invoiceTaxes, matchSupplier } from "./invoice-draft";
 import { readInvoiceFile } from "./invoice-reader-service";
+import { goToPage } from "../../lib/navigate";
 
 /** Lo que se muestra arriba del formulario después de leer una factura con foto. */
 interface InvoiceNotice {
@@ -232,6 +233,8 @@ export function Purchases() {
   const [supplierCategory, setSupplierCategory] = useState("");
   const [supplierPhone, setSupplierPhone] = useState("");
   const [message, setMessage] = useState("");
+  // Después de registrar una compra con algo para despostar: botón para ir a verla repartida en Despiece.
+  const [carcassArrived, setCarcassArrived] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmDeleteSupplierId, setConfirmDeleteSupplierId] = useState<string | null>(null);
   const [deleteSupplierBusy, setDeleteSupplierBusy] = useState(false);
@@ -490,6 +493,7 @@ export function Purchases() {
       setInvoiceNumber("");
       setTaxText("");
       setInvoiceNotice(null);
+      setCarcassArrived(created.carcass.length > 0);
       const carcassNote = created.carcass
         .map((c) => c.cuts > 0
           ? ` ${c.animalType}: repartido solo en ${c.cuts} cortes, ya están en Stock (si querés, corregí los kilos reales en Despiece).`
@@ -829,7 +833,14 @@ export function Purchases() {
         </div>
       </header>
 
-      {message && <div className="message no-print">{message}</div>}
+      {message && (
+        <div className="message no-print">
+          {message}
+          {carcassArrived && canCarcass && message.startsWith("Compra registrada.") && (
+            <> <button type="button" className="secondary" style={{ marginLeft: 8 }} onClick={() => goToPage("carcass")}>Ver cuánto te deja en Despiece</button></>
+          )}
+        </div>
+      )}
       {suppliersError && <div className="message warning no-print">{suppliersError}</div>}
       {purchasesError && <div className="message warning no-print">{purchasesError}</div>}
 
