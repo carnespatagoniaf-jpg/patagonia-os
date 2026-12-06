@@ -25,7 +25,7 @@ export function miDespieceRows(templates: TemplateLike[], products: ProductLike[
       id: t.id,
       cutName: t.cutName,
       pct: t.yieldPercent,
-      kg: Math.round(((t.yieldPercent / 100) * refKg) * 1000) / 1000,
+      kg: Math.round((t.yieldPercent / 100) * refKg * 100) / 100,
       productId: p?.id,
       productName: p?.name,
       price: p?.priceRetail ?? 0,

@@ -22,6 +22,8 @@ insert into carcass_cuts (batch_id, cut_name, weight, unit_price, product_id, fr
   ('00000000-0000-0000-0000-000000287b01', 'Vacío', 30, 20000, '00000000-0000-0000-0000-000000287001', false),
   ('00000000-0000-0000-0000-000000287b01', 'Asado', 20, 15000, null, false),
   ('00000000-0000-0000-0000-000000287b01', 'Hueso', 20, 0, null, false);
+-- Desde 289 esa res pesada ya arma "Mi despiece" sola; acá se prueba lo de 287 sin lista.
+delete from carcass_cut_templates where company_id = '00000000-0000-0000-0000-0000000287a1';
 
 -- Una carga de 3 medias (300 kg), sin cortes de siempre: se reparte con ese despiece, en proporción.
 insert into carcass_batches (id, company_id, branch_id, batch_date, animal_type, total_weight, total_cost) values
