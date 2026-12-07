@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, Clock, CreditCard, Gem, Receipt, Scale, Store, Trash2, TrendingDown, Truck, Users } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, Clock, CreditCard, FileSpreadsheet, FileText, Gem, Receipt, Scale, Store, Trash2, TrendingDown, Truck, Users } from "lucide-react";
+import { useAuth } from "../auth/AuthProvider";
 import { Reports } from "../shifts/Reports";
+import { loadReportExport } from "./report-export-service";
 import { PricesTab } from "./PricesTab";
 import { DOW_LONG, DOW_SHORT, QUADRANT_TEXT, branchWarning, openHours, productProfits, quadrants, whenSummary, type BranchRow, type ProductProfit, type Quadrant } from "./reports-logic";
 import { supplierDue, type SupplierDue } from "./pricing-logic";
@@ -371,6 +373,35 @@ function BranchesTab({ f }: { f: ReturnType<typeof usePeriodFilter> }) {
   );
 }
 
+/** PDF para leer o mandar, Excel con todo el detalle. Del período y la sucursal elegidos; solo dueño/admin. */
+function DownloadButtons({ f }: { f: ReturnType<typeof usePeriodFilter> }) {
+  const { profile } = useAuth();
+  const [busy, setBusy] = useState<"pdf" | "xlsx" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  async function download(kind: "pdf" | "xlsx") {
+    if (busy || f.branchIds.length === 0) return;
+    setBusy(kind);
+    setError(null);
+    try {
+      const data = await loadReportExport({ companyId: profile?.company_id, branchIds: f.branchIds, branches: f.branches, range: f.range, previous: f.previous, today: f.today, periodLabel: f.periodLabel });
+      const { downloadReportPdf, downloadReportExcel } = await import("./report-export-pdf");
+      await (kind === "pdf" ? downloadReportPdf(data) : downloadReportExcel(data));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo armar el archivo. Probá de nuevo.");
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <div className="ov-download">
+      <span className="muted">Descargar {/^\d/.test(f.periodLabel) ? `del ${f.periodLabel}` : f.periodLabel.toLowerCase()}:</span>
+      <button className="secondary" disabled={!!busy} onClick={() => void download("pdf")}><FileText size={17} /> {busy === "pdf" ? "Armando…" : "PDF"}</button>
+      <button className="secondary" disabled={!!busy} onClick={() => void download("xlsx")}><FileSpreadsheet size={17} /> {busy === "xlsx" ? "Armando…" : "Excel"}</button>
+      {error && <span className="ov-download-error">{error}</span>}
+    </div>
+  );
+}
+
 export function ReportsHome() {
   const f = usePeriodFilter("mes");
   const tabs: [Tab, string][] = [
@@ -398,6 +429,7 @@ export function ReportsHome() {
         </div>
       </header>
       {tab !== "detalle" && tab !== "precios" && f.bar}
+      {f.seesMoney && tab !== "detalle" && tab !== "precios" && <DownloadButtons f={f} />}
       <div className="page-tabs ov-subtabs">
         {tabs.map(([k, label]) => <button key={k} className={tab === k ? "page-tab active" : "page-tab"} onClick={() => setTab(k)}>{label}</button>)}
       </div>
