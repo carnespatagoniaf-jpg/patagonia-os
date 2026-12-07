@@ -1,4 +1,4 @@
--- Pruebas de la migración 290 (Despiece, Etapa 4: faltantes por corte). Se deshace al final.
+-- Pruebas de la migración 291 (Despiece, Etapa 4: faltantes por corte). Se deshace al final.
 \set ON_ERROR_STOP 1
 begin;
 

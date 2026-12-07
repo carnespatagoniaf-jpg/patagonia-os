@@ -1,4 +1,4 @@
--- 290: Despiece, Etapa 4: "¿Dónde está la carne?" (2026-12-06). Faltantes por corte: lo que entró del despiece,
+-- 291: Despiece, Etapa 4: "¿Dónde está la carne?" (2026-12-06). Faltantes por corte: lo que entró del despiece,
 -- lo que se vendió, lo que se tiró y lo que faltó al contar, en el local elegido.
 --
 -- carcass_cut_control(p_branch_id, p_type_key, p_days) devuelve una fila por producto de los cortes de ese animal
@@ -101,4 +101,4 @@ grant execute on function public.carcass_cut_control(uuid, text, integer) to aut
 
 notify pgrst, 'reload schema';
 
-insert into public.schema_migrations (version) values ('290_despiece_control_cortes') on conflict do nothing;
+insert into public.schema_migrations (version) values ('291_despiece_control_cortes') on conflict do nothing;

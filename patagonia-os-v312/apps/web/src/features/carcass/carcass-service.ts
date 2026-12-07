@@ -251,7 +251,7 @@ export async function applySuggestedPrices(items: { productId: string; price: nu
   return Number((data as { updated?: number } | null)?.updated ?? 0);
 }
 
-/** "¿Dónde está la carne?" (Etapa 4, migración 290): entradas, ventas, decomisos y faltantes de cada corte en el local. */
+/** "¿Dónde está la carne?" (Etapa 4, migración 291): entradas, ventas, decomisos y faltantes de cada corte en el local. */
 export async function listCutControl(branchId: string, typeKey: string, days: number): Promise<CutFlowRow[]> {
   if (!supabase) throw new Error("Supabase no está configurado.");
   const { data, error } = await supabase.rpc("carcass_cut_control", { p_branch_id: branchId, p_type_key: typeKey, p_days: days });
