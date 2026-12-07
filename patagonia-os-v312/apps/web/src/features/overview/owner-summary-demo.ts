@@ -53,7 +53,9 @@ export function demoOwnerData(range: DateRange): OwnerData {
     overdue: { count: 3, total: 412000 },
     productsWithoutCost: 0,
     carcassLossPct: 20.8,
-    carcassLossPctBefore: 24
+    carcassLossPctBefore: 24,
+    costRises: 0,
+    supplierOverdue: { count: 0, total: 0 }
   };
 }
 

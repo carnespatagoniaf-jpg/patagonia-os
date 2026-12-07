@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { demoProducts } from "../../lib/demo-data";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { formatMoney } from "../shifts/format";
@@ -14,7 +14,8 @@ import { argentinaToday, promoForProduct, promoShortLabel, type Promotion } from
 import { listPromotions, productCategoryMap } from "../pricing/promotions-service";
 import { LABELS_PER_PAGE, buildShelfLabelsHtml } from "./shelf-labels";
 import { pricePer100g } from "./fiambreria";
-import { compareByCode, getCompanyName, listProductPrices, type ProductPriceRow } from "./products-service";
+import { compareByCode, getCompanyName, listCategoriesForLookup, listProductPrices, type ProductPriceRow } from "./products-service";
+import { buildWallListHtml, groupByCategory } from "./wall-list";
 import { buildPosterHtml, defaultDetail } from "./price-poster";
 
 const UNIT_LABELS: Record<ProductPriceRow["unit"], string> = { kg: "kg", unit: "unidad", box: "caja" };
@@ -64,8 +65,12 @@ function printPosterHtml(html: string) {
 
 const DEMO_ROWS: ProductPriceRow[] = demoProducts
   .filter((p) => p.active ?? true)
-  .map((p) => ({ id: p.id, code: p.code, name: p.name, unit: p.unit, priceRetail: p.priceRetail }))
+  .map((p) => ({ id: p.id, code: p.code, name: p.name, unit: p.unit, priceRetail: p.priceRetail, categoryId: p.code.startsWith("POL") ? "demo-pollo" : "demo-vacuno" }))
   .sort((a, b) => compareByCode(a.code, b.code));
+const DEMO_CATEGORIES = [
+  { id: "demo-vacuno", name: "Vacuno" },
+  { id: "demo-pollo", name: "Pollo" }
+];
 
 export function ProductsLookup() {
   const [rawProducts, setProducts] = useState<ProductPriceRow[]>(isSupabaseConfigured ? [] : DEMO_ROWS);
@@ -87,6 +92,14 @@ export function ProductsLookup() {
     void listPromotions().then(setPromotions).catch(() => undefined);
     void productCategoryMap().then(setCategoryOf).catch(() => undefined);
   }, [supermercado]);
+  // Dividido por categoría como Stock, y la hoja de códigos para la pared (dueño 06/12).
+  const [categories, setCategories] = useState<Array<{ id: string; name: string }>>(isSupabaseConfigured ? [] : DEMO_CATEGORIES);
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [wallWithPrices, setWallWithPrices] = useState(false);
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    void listCategoriesForLookup().then(setCategories);
+  }, []);
   const { branchId } = useActiveBranch();
   // Plan Empresa (migración 192): el precio de la zona de este local (consulta, cartel y balanza).
   const zone = useBranchZone(branchId);
@@ -137,7 +150,13 @@ export function ProductsLookup() {
   // Sin importar acentos ni mayúsculas ("cajon" encuentra "Cajón").
   const plain = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
   const searchText = plain(search);
-  const filtered = products.filter((p) => plain(p.name).includes(searchText) || plain(p.code).includes(searchText));
+  const filtered = products.filter(
+    (p) =>
+      (!categoryFilter || (categoryFilter === "sin-categoria" ? !categories.some((c) => c.id === p.categoryId) : p.categoryId === categoryFilter)) &&
+      (plain(p.name).includes(searchText) || plain(p.code).includes(searchText))
+  );
+  const groups = groupByCategory(filtered, categories);
+  const hasUncategorized = categories.length > 0 && products.some((p) => !categories.some((c) => c.id === p.categoryId));
   const sizeStyle = labelSize === "cartel" ? null : LABEL_SIZE_STYLES[labelSize];
   const posterHtml =
     labelProduct && labelSize === "cartel"
@@ -157,6 +176,12 @@ export function ProductsLookup() {
       return { name: p.name, code: p.code, price: p.priceRetail, detail: defaultDetail(p.unit), promo: promo ? promoShortLabel(promo, formatMoney) : null };
     });
     printPosterHtml(buildShelfLabelsHtml(labels, companyName || "Patagonia OS"));
+  }
+
+  // La hoja para la pared sale de lo que se ve abajo (categoría elegida y búsqueda).
+  function printWallList() {
+    const date = new Date().toLocaleDateString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", year: "numeric" });
+    printPosterHtml(buildWallListHtml(groups, { business: companyName, date, withPrices: wallWithPrices }));
   }
 
   function handlePrint() {
@@ -195,13 +220,37 @@ export function ProductsLookup() {
             <span className="muted" style={{ fontSize: 13 }}>De la lista de abajo (buscá para elegir un rubro o una marca). Con la promoción de hoy si tiene.</span>
           </div>
         )}
-        <input
-          type="text"
-          placeholder="Buscar por nombre o código…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ marginBottom: 14, width: "100%", maxWidth: 320 }}
-        />
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+          <input
+            type="text"
+            placeholder="Buscar por nombre o código…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ flex: "1 1 240px", maxWidth: 320 }}
+          />
+          {filtered.length > 0 && (
+            <>
+              <button type="button" className="secondary" onClick={printWallList} title="Hoja A4 con los códigos por categoría, para pegar en la pared">
+                🖨️ Imprimir lista de códigos
+              </button>
+              <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+                <input type="checkbox" checked={wallWithPrices} onChange={(e) => setWallWithPrices(e.target.checked)} />
+                con precios
+              </label>
+            </>
+          )}
+        </div>
+        {categories.length > 0 && (
+          <div className="ws-chips" style={{ marginBottom: 12 }}>
+            <button className={categoryFilter === "" ? "ws-chip active" : "ws-chip"} onClick={() => setCategoryFilter("")}>Todas</button>
+            {categories.map((c) => (
+              <button key={c.id} className={categoryFilter === c.id ? "ws-chip active" : "ws-chip"} onClick={() => setCategoryFilter(categoryFilter === c.id ? "" : c.id)}>{c.name}</button>
+            ))}
+            {hasUncategorized && (
+              <button className={categoryFilter === "sin-categoria" ? "ws-chip active" : "ws-chip"} onClick={() => setCategoryFilter(categoryFilter === "sin-categoria" ? "" : "sin-categoria")}>Sin categoría</button>
+            )}
+          </div>
+        )}
         <table className="data-table">
           <thead>
             <tr>
@@ -213,7 +262,16 @@ export function ProductsLookup() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((product) => (
+            {groups.map((group) => (
+              <Fragment key={group.key}>
+                {categories.length > 0 && (
+                  <tr className="group-row">
+                    <td colSpan={per100 ? 5 : 4}>
+                      {group.label} <span className="muted" style={{ fontWeight: 400 }}>({group.products.length})</span>
+                    </td>
+                  </tr>
+                )}
+                {group.products.map((product) => (
               <tr key={product.id}>
                 <td>{product.code}</td>
                 <td>{product.name} <span className="muted">({UNIT_LABELS[product.unit]})</span></td>
@@ -223,6 +281,8 @@ export function ProductsLookup() {
                   <button className="secondary" onClick={() => setLabelProduct(product)}>Preparar etiqueta</button>
                 </td>
               </tr>
+                ))}
+              </Fragment>
             ))}
           </tbody>
         </table>

@@ -1,13 +1,16 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, Clock, CreditCard, Gem, Receipt, Scale, Store, Trash2, TrendingDown, Truck, Users } from "lucide-react";
 import { Reports } from "../shifts/Reports";
+import { PricesTab } from "./PricesTab";
 import { DOW_LONG, DOW_SHORT, QUADRANT_TEXT, branchWarning, openHours, productProfits, quadrants, whenSummary, type BranchRow, type ProductProfit, type Quadrant } from "./reports-logic";
+import { supplierDue, type SupplierDue } from "./pricing-logic";
+import { saveSupplierTerm } from "./pricing-service";
 import { loadBranches, loadControl, loadWhen, salesByProduct, type ControlData, type WhenData } from "./reports-service";
-import { Change, Help, Loading, MiniBar, dmy, kgText, money, pctText, usePeriodFilter } from "./ui-bits";
+import { Change, Help, Loading, MiniBar, REPORTS_TAB_KEY, dmy, kgText, money, pctText, usePeriodFilter } from "./ui-bits";
 
 // Reportes (rediseño aprobado por el dueño, 2026-12): "Mis ventas en detalle". Lo de antes queda en "Todo el detalle".
 
-type Tab = "plata" | "cuando" | "control" | "sucursales" | "detalle";
+type Tab = "plata" | "precios" | "cuando" | "control" | "sucursales" | "detalle";
 
 /** Pide los datos cada vez que cambia el filtro; descarta respuestas viejas. */
 function useLoad<T>(key: string, enabled: boolean, load: () => Promise<T>) {
@@ -189,6 +192,61 @@ function WhenTab({ f }: { f: ReturnType<typeof usePeriodFilter> }) {
   );
 }
 
+function dueText(s: ControlData["suppliers"][number], d: SupplierDue | null): { tone: "bad" | "warn" | "ok"; text: string } {
+  if (!d) return { tone: "warn", text: s.lastPurchase ? `última compra ${dmy(s.lastPurchase)}` : "" };
+  if (d.overdue > 0) return { tone: "bad", text: `vencido ${money(d.overdue)}${d.daysLate > 0 ? ` hace ${d.daysLate === 1 ? "1 día" : `${d.daysLate} días`}` : ""}` };
+  if (d.dueSoon > 0 && d.nextDue) return { tone: "warn", text: `vencen ${money(d.dueSoon)} en los próximos 7 días (el primero el ${dmy(d.nextDue)})` };
+  return { tone: "ok", text: d.nextDue ? `al día · próximo vencimiento ${dmy(d.nextDue)}` : "al día" };
+}
+
+function SupplierRow({ s, today }: { s: ControlData["suppliers"][number]; today: string }) {
+  const [term, setTerm] = useState<number | null>(s.termDays);
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(s.termDays === null ? "" : String(s.termDays));
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const status = dueText(s, term === null ? null : supplierDue(s.amount, s.purchases, term, today));
+  const save = async () => {
+    const t = text.trim();
+    const days = t === "" ? null : Number(t);
+    if (days !== null && (!Number.isInteger(days) || days < 0 || days > 180)) return setErr("Entre 0 y 180 días");
+    setSaving(true);
+    setErr(null);
+    try {
+      await saveSupplierTerm(s.id, days);
+      setTerm(days);
+      setEditing(false);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "No se pudo guardar");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="ov-alert">
+      <span className={`ov-dot ${status.tone === "ok" ? "good" : status.tone}`}><Truck size={16} /></span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <b>{s.name}</b>
+        <br />
+        <span className={status.tone === "bad" ? "num-negative" : "muted"}>{status.text}</span>
+        <div>
+          {editing ? (
+            <span className="ov-term-edit">
+              Paga a <input inputMode="numeric" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} aria-label="Días de plazo" autoFocus /> días
+              <button className="ov-more" disabled={saving} onClick={save}>{saving ? "Guardando…" : "Guardar"}</button>
+              <button className="ov-more" onClick={() => { setEditing(false); setErr(null); }}>Cancelar</button>
+              {err && <small className="num-negative">{err}</small>}
+            </span>
+          ) : (
+            <button className="ov-more" onClick={() => setEditing(true)}>{term === null ? "Cargar plazo de pago" : `Plazo: ${term} días`}</button>
+          )}
+        </div>
+      </div>
+      <b>{money(s.amount)}</b>
+    </div>
+  );
+}
+
 function ControlTab({ f }: { f: ReturnType<typeof usePeriodFilter> }) {
   const { data, error, loading } = useLoad<ControlData>(f.key, f.branchIds.length > 0, () => loadControl(f.branchIds, f.range, f.previous, f.today));
   if (error) return <div className="message warning">{error}</div>;
@@ -242,17 +300,14 @@ function ControlTab({ f }: { f: ReturnType<typeof usePeriodFilter> }) {
 
       <div className="ov-grid">
         <section className="panel">
-          <div className="panel-title"><h2><Truck size={18} /> Lo que debo a proveedores</h2></div>
+          <div className="panel-title">
+            <h2><Truck size={18} /> Lo que debo a proveedores</h2>
+            <Help text="Con el plazo de pago de cada proveedor (tocá el plazo para cargarlo) te avisa qué está vencido y qué vence en los próximos 7 días. Lo que debés son las facturas más nuevas: los pagos van tapando las más viejas." />
+          </div>
           {data.suppliers.length === 0 ? (
             <Empty>No le debés nada a ningún proveedor.</Empty>
           ) : (
-            data.suppliers.slice(0, 8).map((s) => (
-              <div key={s.name} className="ov-alert">
-                <span className="ov-dot warn"><Truck size={16} /></span>
-                <div style={{ flex: 1 }}><b>{s.name}</b><br /><span className="muted">{s.lastPurchase ? `última compra ${dmy(s.lastPurchase)}` : ""}</span></div>
-                <b>{money(s.amount)}</b>
-              </div>
-            ))
+            data.suppliers.slice(0, 10).map((s) => <SupplierRow key={s.id} s={s} today={f.today} />)
           )}
         </section>
         <section className="panel">
@@ -320,12 +375,18 @@ export function ReportsHome() {
   const f = usePeriodFilter("mes");
   const tabs: [Tab, string][] = [
     ["plata", f.seesMoney ? "Qué me deja plata" : "Lo más vendido"],
+    ...(f.seesMoney ? ([["precios", "Precios"]] as [Tab, string][]) : []),
     ["cuando", "Cuándo y cómo vendo"],
     ...(f.seesMoney ? ([["control", "Control"]] as [Tab, string][]) : []),
     ...(f.seesMoney && f.branches.length > 1 ? ([["sucursales", "Sucursales"]] as [Tab, string][]) : []),
     ["detalle", "Todo el detalle"]
   ];
-  const [tab, setTab] = useState<Tab>("plata");
+  // "¿Cómo voy?" puede mandar directo a una pestaña (por ejemplo Precios, desde la alerta de costo).
+  const [tab, setTab] = useState<Tab>(() => {
+    const wanted = sessionStorage.getItem(REPORTS_TAB_KEY) as Tab | null;
+    sessionStorage.removeItem(REPORTS_TAB_KEY);
+    return wanted && tabs.some(([k]) => k === wanted) ? wanted : "plata";
+  });
 
   return (
     <>
@@ -336,11 +397,12 @@ export function ReportsHome() {
           <p className="muted">{f.seesMoney ? "Qué productos te dejan plata, cuándo vendés más y dónde se te escapa." : "Qué se vende más y cuándo entra la gente."}</p>
         </div>
       </header>
-      {tab !== "detalle" && f.bar}
+      {tab !== "detalle" && tab !== "precios" && f.bar}
       <div className="page-tabs ov-subtabs">
         {tabs.map(([k, label]) => <button key={k} className={tab === k ? "page-tab active" : "page-tab"} onClick={() => setTab(k)}>{label}</button>)}
       </div>
       {tab === "plata" && <MoneyTab f={f} />}
+      {tab === "precios" && f.seesMoney && <PricesTab branchId={f.branchIds.length === 1 ? f.branchIds[0] : null} />}
       {tab === "cuando" && <WhenTab f={f} />}
       {tab === "control" && f.seesMoney && <ControlTab f={f} />}
       {tab === "sucursales" && f.seesMoney && <BranchesTab f={f} />}
