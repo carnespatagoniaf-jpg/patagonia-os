@@ -1088,16 +1088,7 @@ export function Sale() {
         } catch (err) {
           const repeatedAt = repeatedPaperTime(err);
           if (repeatedAt === null || !salePayload.scale) throw err;
-          // El mismo papel ya se cobró hoy: puede ser otro cliente con exactamente lo mismo, o el mismo papel otra vez.
-          if (!window.confirm(`Ese mismo ticket de la balanza ya se cobró hoy${repeatedAt ? ` a las ${repeatedAt}` : ""}.
-
-¿Es OTRO ticket igual (otro cliente que llevó exactamente lo mismo)?
-
-Aceptar = sí, cobrar este.
-Cancelar = es el mismo papel: no cobrar.`)) {
-            // Con `code`: no es una falla de red, así que NO va a la cola sin conexión (isRetryableError).
-            throw Object.assign(new Error("No se cobró: ese ticket de la balanza ya estaba cobrado."), { code: "TICKET_BALANZA_REPETIDO" });
-          }
+          // El mismo papel ya se cobró hoy: dueño 09/12, no se pregunta más (dos clientes llevan exactamente lo mismo).
           ticket.papers.confirmRepeat();
           salePayload.scale = { ...salePayload.scale, papers: salePayload.scale.papers.map((p) => ({ ...p, repeatConfirmed: true })) };
           result = await createPosSale(salePayload);
