@@ -41,6 +41,8 @@ export function InvoiceRequestFields({
               <option key={c} value={c}>{CUSTOMER_CONDITION_LABEL[c]}</option>
             ))}
           </select>
+          <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, color: "#47505c" }}>
+          DNI o CUIT
           <input
             name="invoice-customer-doc"
             autoComplete="off"
@@ -48,15 +50,16 @@ export function InvoiceRequestFields({
             placeholder={letter === "A" ? "CUIT del cliente" : "CUIT o DNI (opcional)"}
             value={draft.doc}
             onChange={(e) => onChange({ ...draft, doc: e.target.value })}
-            style={{ width: 180 }}
+            style={{ width: 180, padding: "6px 10px", border: `1px solid ${error ? "#c0392b" : "#d6dce5"}`, borderRadius: 8 }}
           />
+          </label>
           <input
             name="invoice-customer-name"
             autoComplete="off"
             placeholder="Nombre o razón social (opcional)"
             value={draft.name}
             onChange={(e) => onChange({ ...draft, name: e.target.value })}
-            style={{ width: 240 }}
+            style={{ width: 240, padding: "6px 10px", border: "1px solid #d6dce5", borderRadius: 8 }}
           />
           {error && <span style={{ color: "#8b1e1e", fontSize: 13, fontWeight: 700 }}>{error}</span>}
         </div>

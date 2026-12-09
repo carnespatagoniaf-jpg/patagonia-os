@@ -226,6 +226,9 @@ button.danger { background: white; color: #b42318; border: 1px solid #f3d0cc; }
 }
 
 .pos-cart { display: grid; margin-top: 12px; max-height: 360px; overflow-y: auto; }
+.pos-cart-count { margin-top: 12px; font-size: 13px; color: #5b6573; }
+.pos-cart-count strong { color: #15191f; font-size: 15px; }
+.pos-cart-count + .pos-cart { margin-top: 4px; }
 .pos-cart-empty {
   margin-top: 12px; padding: 24px 16px; text-align: center; border: 1.5px dashed #d5dbe4;
   border-radius: 14px; color: #8b95a5;
@@ -323,6 +326,22 @@ button.danger { background: white; color: #b42318; border: 1px solid #f3d0cc; }
 .pos-payment-head .pos-section-label { margin-bottom: 8px; }
 .pos-link-btn { background: none; border: 0; padding: 0 0 8px; color: #8b1e1e; font-size: 13px; font-weight: 700; cursor: pointer; }
 .pos-link-btn:hover { text-decoration: underline; }
+/* Pantalla chica de la caja (clienta 09/12, video): la lista tenía su propio scroll debajo de la
+   parte fija de cobro, se veían 2 productos y "se movía". En la PC la lista crece y scrollea la
+   página sola; con la pantalla baja la parte de cobro se achica. */
+@media (min-width: 761px) {
+  .pos-cart { max-height: none; overflow: visible; }
+}
+@media (min-width: 761px) and (max-height: 820px) {
+  .pos-page-header { margin-bottom: 8px !important; }
+  .pos-page-header h1 { font-size: 22px; }
+  .pos-checkout-dock .pos-payment-card { padding: 8px 12px !important; margin-top: 6px !important; }
+  .pos-checkout-dock .pos-section-label, .pos-checkout-dock .pos-link-btn { padding-bottom: 6px !important; }
+  .pos-checkout-dock .pos-payment-methods { gap: 6px !important; }
+  .pos-checkout-dock .pos-payment-method-btn { padding: 6px 10px !important; }
+  .pos-checkout-dock .pos-total-bar { padding: 8px 18px !important; margin-top: 8px !important; }
+  .pos-checkout-dock .pos-total-value { font-size: 26px; }
+}
 /* Mostrador más prolijo en la PC (dueño 05/12: "veo todo muy junto"). Mismo formato,
    con más aire entre partes, renglones del ticket más altos y el Turno menos apretado.
    En el celular (≤760px) queda como estaba. */
