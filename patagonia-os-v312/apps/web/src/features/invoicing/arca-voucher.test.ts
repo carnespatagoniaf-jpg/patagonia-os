@@ -16,6 +16,7 @@ import {
   parseLoginResponse,
   parsePointsOfSale,
   parseVatLines,
+  perceptionTributes,
   vatRateId
 } from "../../../../../supabase/functions/arca-invoice/voucher";
 import { arcaQrUrl, voucherNumberLabel } from "./invoicing-view";
@@ -301,5 +302,42 @@ describe("Reintento de una factura cuyo pedido se cortó (auditoría 29/10: no d
   });
   it("si lo encontró, no hay duda", () => {
     assert.equal(consultIsUncertain(parseConsultResponse("<ResultGet><DocNro>0</DocNro><ImpTotal>100</ImpTotal><CodAutorizacion>1</CodAutorizacion></ResultGet>")), false);
+  });
+});
+
+describe("percepción de IIBB en el pedido de CAE (293)", () => {
+  const base = {
+    pointOfSale: 3,
+    voucherType: 1,
+    number: 10,
+    date: "20261209",
+    docType: 80,
+    docNumber: "30712345678",
+    receiverCondition: "responsable_inscripto",
+    net: 100000,
+    vat: 10500,
+    vatRate: 10.5
+  };
+
+  it("sin percepción: ImpTrib 0 y sin bloque Tributos", () => {
+    const xml = caeRequestInner({ ...base, total: 110500 });
+    assert.match(xml, /<ar:ImpTrib>0\.00<\/ar:ImpTrib>/);
+    assert.doesNotMatch(xml, /Tributos/);
+  });
+
+  it("con percepción: ImpTrib, Tributo Id 7 y el total la incluye, en el orden del WSDL", () => {
+    const tributes = perceptionTributes({ iibb_perception: 3000, iibb_perception_rate: 3, iibb_perception_base: 100000, iibb_jurisdiction: "Buenos Aires - ARBA" });
+    assert.ok(tributes);
+    const xml = caeRequestInner({ ...base, total: 113500, tributes });
+    assert.match(xml, /<ar:ImpTotal>113500\.00<\/ar:ImpTotal>/);
+    assert.match(xml, /<ar:ImpTrib>3000\.00<\/ar:ImpTrib>/);
+    assert.match(xml, /<ar:Tributo><ar:Id>7<\/ar:Id><ar:Desc>Percepción IIBB Buenos Aires - ARBA<\/ar:Desc><ar:BaseImp>100000\.00<\/ar:BaseImp><ar:Alic>3\.00<\/ar:Alic><ar:Importe>3000\.00<\/ar:Importe><\/ar:Tributo>/);
+    const [cond, trib, iva] = order(xml, ["CondicionIVAReceptorId", "Tributos", "Iva"]);
+    assert.ok(cond < trib && trib < iva);
+  });
+
+  it("perceptionTributes: sin importe no hay tributo", () => {
+    assert.equal(perceptionTributes({ iibb_perception: 0 }), null);
+    assert.equal(perceptionTributes({}), null);
   });
 });

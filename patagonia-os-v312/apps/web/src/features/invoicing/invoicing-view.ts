@@ -123,6 +123,10 @@ export interface InvoicePrint {
   vatRate: number;
   /** IVA por alícuota (IVA por producto, migración 154). Null: una sola, vatRate. */
   vatLines?: InvoiceVatLine[] | null;
+  /** Percepción de IIBB incluida en total (migración 293). 0 o ausente: no hay. */
+  iibbPerception?: number;
+  iibbPerceptionRate?: number | null;
+  iibbJurisdiction?: string | null;
   qrUrl: string;
   /** "Factura C 00005-00000123" de la factura que anula una nota de crédito. */
   relatedLabel?: string;
@@ -173,6 +177,13 @@ export interface InvoiceVatLine {
 /** Líneas de IVA para imprimir: las de cada alícuota, o una sola con la alícuota de la factura. */
 export function invoiceVatLines(inv: { vatLines?: InvoiceVatLine[] | null; vatRate: number; net: number; vat: number }): InvoiceVatLine[] {
   return inv.vatLines && inv.vatLines.length > 0 ? inv.vatLines : [{ rate: inv.vatRate, net: inv.net, vat: inv.vat }];
+}
+
+/** "Percepción IIBB Buenos Aires - ARBA 3%" (o null si la factura no tiene). */
+export function perceptionLabel(inv: { iibbPerception?: number; iibbPerceptionRate?: number | null; iibbJurisdiction?: string | null }): string | null {
+  if (!inv.iibbPerception || inv.iibbPerception <= 0) return null;
+  const rate = inv.iibbPerceptionRate ? ` ${String(inv.iibbPerceptionRate).replace(".", ",")}%` : "";
+  return `Percepción IIBB${inv.iibbJurisdiction ? ` ${inv.iibbJurisdiction}` : ""}${rate}`;
 }
 
 /** 10.5 → "10,5" */

@@ -13,6 +13,7 @@ import {
   customerDocLabel,
   formatCuit,
   invoiceVatLines,
+  perceptionLabel,
   vatRateLabel,
   voucherNumberLabel,
   type InvoicePrint
@@ -117,6 +118,11 @@ function invoiceFooter(t: TicketBuilder, inv: InvoicePrint, width: number) {
     for (const l of lines) t.line(`IVA ${vatRateLabel(l.rate)}%: ${formatMoney(l.vat)}`);
   } else if (inv.letter === "B") {
     for (const l of lines) t.line(`IVA contenido (${vatRateLabel(l.rate)}%): ${formatMoney(l.vat)}`);
+  }
+  const perception = perceptionLabel(inv);
+  if (perception) {
+    t.line(`${perception}: ${formatMoney(inv.iibbPerception ?? 0)}`);
+    t.bold(true).line(`TOTAL COMPROBANTE ${formatMoney(inv.total)}`).bold(false);
   }
   t.line(`CAE ${inv.cae}`);
   t.line(`Vto. CAE ${arDateLabel(inv.caeDue)}`);

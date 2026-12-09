@@ -485,6 +485,12 @@ export interface Customer {
   active: boolean;
   /** Lista de precios del cliente (ej. Mayorista, migración 166); sin lista = minorista. */
   priceListId?: string;
+  /** CUIT o DNI para facturar (migración 136; se carga en la ficha desde la 293). */
+  taxId?: string;
+  /** consumidor_final | responsable_inscripto | monotributo | exento */
+  taxCondition?: string;
+  /** Alícuota de percepción de IIBB de este cliente (%). Sin valor = la general del negocio; 0 = no se le percibe (293). */
+  iibbPerceptionRate?: number;
 }
 
 export interface CustomerCharge {
@@ -494,6 +500,8 @@ export interface CustomerCharge {
   amount: Money;
   reason: string;
   createdAt: string;
+  /** Movimiento de percepción de IIBB de esa factura (migración 293): suma a la deuda, no es venta. */
+  perceptionInvoiceId?: string;
 }
 
 export interface CustomerPayment {

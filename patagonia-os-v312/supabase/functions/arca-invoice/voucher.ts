@@ -126,8 +126,35 @@ export interface VoucherInput {
   vatRate: number;
   /** IVA por alícuota (IVA por producto, migración 154). Sin esto: todo con vatRate. */
   vatLines?: VatLine[] | null;
+  /** Percepciones y otros tributos (percepción de IIBB, migración 293). Sin esto: ImpTrib 0. */
+  tributes?: Tribute[] | null;
   /** Factura que anula una nota de crédito. */
   related?: { voucherType: number; pointOfSale: number; number: number; cuit: string; date: string };
+}
+
+export interface Tribute {
+  /** Tipo de tributo de ARCA (FEParamGetTiposTributos): 7 = Percepción de Ingresos Brutos. */
+  id: number;
+  description: string;
+  base: number;
+  rate: number;
+  amount: number;
+}
+
+/** Percepción de IIBB guardada en la factura (invoices.iibb_*). Sin importe: null. */
+export function perceptionTributes(inv: { iibb_perception?: unknown; iibb_perception_rate?: unknown; iibb_perception_base?: unknown; iibb_jurisdiction?: unknown }): Tribute[] | null {
+  const amount = Number(inv.iibb_perception ?? 0);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const jurisdiction = String(inv.iibb_jurisdiction ?? "").trim();
+  return [
+    {
+      id: 7,
+      description: (`Percepción IIBB ${jurisdiction}`).trim().slice(0, 80),
+      base: Number(inv.iibb_perception_base ?? 0),
+      rate: Number(inv.iibb_perception_rate ?? 0),
+      amount
+    }
+  ];
 }
 
 export interface VatLine {
@@ -153,13 +180,27 @@ export function caeRequestInner(v: VoucherInput): string {
   const withVat = hasVatDetail(v.voucherType);
   // Una línea AlicIva por alícuota; ImpNeto e ImpIVA tienen que ser la suma de esas líneas.
   const lines: VatLine[] = v.vatLines && v.vatLines.length > 0 ? v.vatLines : [{ rate: v.vatRate, net: v.net, vat: v.vat }];
-  const net = withVat ? lines.reduce((s, l) => s + Math.round(l.net * 100), 0) / 100 : v.total;
+  // Factura C sin IVA: el neto es el total menos los tributos.
+  const tribTotal = (v.tributes ?? []).reduce((s, t) => s + Math.round(t.amount * 100), 0) / 100;
+  const net = withVat ? lines.reduce((s, l) => s + Math.round(l.net * 100), 0) / 100 : Math.round((v.total - tribTotal) * 100) / 100;
   const vat = withVat ? lines.reduce((s, l) => s + Math.round(l.vat * 100), 0) / 100 : 0;
   const condition = RECEIVER_CONDITION_ID[v.receiverCondition] ?? 5;
   const related = v.related
     ? `<ar:CbtesAsoc><ar:CbteAsoc><ar:Tipo>${v.related.voucherType}</ar:Tipo><ar:PtoVta>${v.related.pointOfSale}</ar:PtoVta>` +
       `<ar:Nro>${v.related.number}</ar:Nro><ar:Cuit>${v.related.cuit}</ar:Cuit><ar:CbteFch>${v.related.date}</ar:CbteFch></ar:CbteAsoc></ar:CbtesAsoc>`
     : "";
+  const tributes = v.tributes ?? [];
+  const trib = tributes.reduce((s, t) => s + Math.round(t.amount * 100), 0) / 100;
+  const tribXml =
+    tributes.length > 0
+      ? `<ar:Tributos>${tributes
+          .map(
+            (t) =>
+              `<ar:Tributo><ar:Id>${t.id}</ar:Id><ar:Desc>${escapeXml(t.description)}</ar:Desc><ar:BaseImp>${money(t.base)}</ar:BaseImp>` +
+              `<ar:Alic>${money(t.rate)}</ar:Alic><ar:Importe>${money(t.amount)}</ar:Importe></ar:Tributo>`
+          )
+          .join("")}</ar:Tributos>`
+      : "";
   const iva = withVat
     ? `<ar:Iva>${lines.map((l) => `<ar:AlicIva><ar:Id>${vatRateId(l.rate)}</ar:Id><ar:BaseImp>${money(l.net)}</ar:BaseImp><ar:Importe>${money(l.vat)}</ar:Importe></ar:AlicIva>`).join("")}</ar:Iva>`
     : "";
@@ -169,9 +210,10 @@ export function caeRequestInner(v: VoucherInput): string {
     `<ar:Concepto>1</ar:Concepto><ar:DocTipo>${v.docType}</ar:DocTipo><ar:DocNro>${escapeXml(v.docNumber || "0")}</ar:DocNro>` +
     `<ar:CbteDesde>${v.number}</ar:CbteDesde><ar:CbteHasta>${v.number}</ar:CbteHasta><ar:CbteFch>${v.date}</ar:CbteFch>` +
     `<ar:ImpTotal>${money(v.total)}</ar:ImpTotal><ar:ImpTotConc>0.00</ar:ImpTotConc><ar:ImpNeto>${money(net)}</ar:ImpNeto>` +
-    `<ar:ImpOpEx>0.00</ar:ImpOpEx><ar:ImpTrib>0.00</ar:ImpTrib><ar:ImpIVA>${money(vat)}</ar:ImpIVA>` +
+    `<ar:ImpOpEx>0.00</ar:ImpOpEx><ar:ImpTrib>${money(trib)}</ar:ImpTrib><ar:ImpIVA>${money(vat)}</ar:ImpIVA>` +
     `<ar:MonId>PES</ar:MonId><ar:MonCotiz>1</ar:MonCotiz><ar:CondicionIVAReceptorId>${condition}</ar:CondicionIVAReceptorId>` +
     related +
+    tribXml +
     iva +
     `</ar:FECAEDetRequest></ar:FeDetReq></ar:FeCAEReq>`
   );

@@ -65,6 +65,44 @@ export async function saveFiscalSettings(input: Omit<FiscalSettings, "enabled" |
   if (error) throw toError(error);
 }
 
+/** Percepción de IIBB del negocio (migración 293). */
+export interface IibbPerceptionSettings {
+  enabled: boolean;
+  jurisdiction: string;
+  defaultRate: number;
+  /** Neto sin IVA desde el que se percibe (0 = siempre). */
+  minBase: number;
+}
+
+export const IIBB_OFF: IibbPerceptionSettings = { enabled: false, jurisdiction: "", defaultRate: 0, minBase: 0 };
+
+/** Aparte de getFiscalSettings: si la base todavía no tiene la 293, la factura sigue igual (sin percepción). */
+export async function getIibbPerceptionSettings(): Promise<IibbPerceptionSettings> {
+  if (!supabase) return IIBB_OFF;
+  const { data, error } = await supabase
+    .from("company_fiscal_settings")
+    .select("iibb_perception_enabled,iibb_perception_jurisdiction,iibb_perception_default_rate,iibb_perception_min_base")
+    .maybeSingle();
+  if (error || !data) return IIBB_OFF;
+  return {
+    enabled: Boolean(data.iibb_perception_enabled),
+    jurisdiction: data.iibb_perception_jurisdiction ?? "",
+    defaultRate: Number(data.iibb_perception_default_rate ?? 0),
+    minBase: Number(data.iibb_perception_min_base ?? 0)
+  };
+}
+
+export async function saveIibbPerceptionSettings(input: IibbPerceptionSettings): Promise<void> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { error } = await supabase.rpc("set_iibb_perception_settings", {
+    p_enabled: input.enabled,
+    p_jurisdiction: input.jurisdiction,
+    p_default_rate: input.defaultRate,
+    p_min_base: input.minBase
+  });
+  if (error) throw toError(error);
+}
+
 /** Nombre de fantasía de la factura (vacío = sale solo la razón social). */
 export async function setFiscalTradeName(tradeName: string): Promise<void> {
   if (!supabase) throw new Error("Supabase no está configurado.");
@@ -96,6 +134,10 @@ export interface Invoice {
   vat: number;
   vatRate: number;
   vatLines: InvoiceVatLine[] | null;
+  /** Percepción de IIBB incluida en total (migración 293). */
+  iibbPerception: number;
+  iibbPerceptionRate: number | null;
+  iibbJurisdiction: string | null;
   relatedInvoiceId: string | null;
   errorMessage: string | null;
   createdAt: string;
@@ -105,14 +147,22 @@ export interface Invoice {
 
 const BASE_INVOICE_COLUMNS =
   "id,pos_sale_id,customer_charge_id,kind,letter,voucher_type,point_of_sale,number,status,cae,cae_due,issued_on,customer_doc_type,customer_doc_number,customer_name,customer_tax_condition,total,net,vat,vat_rate,vat_breakdown,related_invoice_id,error_message,created_at";
-// issuer_address es de la migración 191: si la base todavía no la tiene (42703), se pide sin ella y se recuerda.
-let INVOICE_COLUMNS = `${BASE_INVOICE_COLUMNS},issuer_address`;
+// issuer_address es de la migración 191 y la percepción de IIBB de la 293: si la base todavía no tiene alguna
+// (42703), se prueba con menos columnas y se recuerda.
+const INVOICE_COLUMN_SETS = [
+  `${BASE_INVOICE_COLUMNS},issuer_address,iibb_perception,iibb_perception_rate,iibb_jurisdiction`,
+  `${BASE_INVOICE_COLUMNS},issuer_address`,
+  BASE_INVOICE_COLUMNS
+];
+let invoiceColumnSet = 0;
 
 async function selectInvoices<T>(run: (columns: string) => PromiseLike<{ data: T; error: { code?: string } | null }>): Promise<{ data: T; error: { code?: string } | null }> {
-  const first = await run(INVOICE_COLUMNS);
-  if (first.error?.code !== "42703" || INVOICE_COLUMNS === BASE_INVOICE_COLUMNS) return first;
-  INVOICE_COLUMNS = BASE_INVOICE_COLUMNS;
-  return run(INVOICE_COLUMNS);
+  let result = await run(INVOICE_COLUMN_SETS[invoiceColumnSet]);
+  while (result.error?.code === "42703" && invoiceColumnSet < INVOICE_COLUMN_SETS.length - 1) {
+    invoiceColumnSet += 1;
+    result = await run(INVOICE_COLUMN_SETS[invoiceColumnSet]);
+  }
+  return result;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -139,6 +189,9 @@ function mapInvoice(row: any): Invoice {
     vat: Number(row.vat),
     vatRate: Number(row.vat_rate),
     vatLines: parseInvoiceVatLines(row.vat_breakdown),
+    iibbPerception: Number(row.iibb_perception ?? 0),
+    iibbPerceptionRate: row.iibb_perception_rate === null || row.iibb_perception_rate === undefined ? null : Number(row.iibb_perception_rate),
+    iibbJurisdiction: row.iibb_jurisdiction ?? null,
     relatedInvoiceId: row.related_invoice_id ?? null,
     errorMessage: row.error_message,
     createdAt: row.created_at,
@@ -293,7 +346,7 @@ export async function discardPendingInvoice(invoiceId: string): Promise<void> {
 }
 
 /** Factura de una venta en cuenta corriente (Clientes). Sin factura, sigue saliendo el remito. */
-export async function requestChargeInvoice(chargeId: string, draft: InvoiceDraft): Promise<{ invoiceId: string; letter: InvoiceLetter }> {
+export async function requestChargeInvoice(chargeId: string, draft: InvoiceDraft): Promise<{ invoiceId: string; letter: InvoiceLetter; iibbPerception: number }> {
   if (!supabase) throw new Error("Supabase no está configurado.");
   const { data, error } = await supabase.rpc("request_charge_invoice", {
     p_charge_id: chargeId,
@@ -302,7 +355,7 @@ export async function requestChargeInvoice(chargeId: string, draft: InvoiceDraft
     p_customer_name: draft.name
   });
   if (error) throw toError(error);
-  return { invoiceId: data.invoice_id, letter: data.letter };
+  return { invoiceId: data.invoice_id, letter: data.letter, iibbPerception: Number(data.iibb_perception ?? 0) };
 }
 
 /** Anular una factura autorizada: deja su nota de crédito pendiente (después, authorizeInvoices). */
@@ -358,6 +411,9 @@ export function invoicePrintFrom(inv: Invoice, fiscal: FiscalSettings, related?:
     vat: inv.vat,
     vatRate: inv.vatRate,
     vatLines: inv.vatLines,
+    iibbPerception: inv.iibbPerception,
+    iibbPerceptionRate: inv.iibbPerceptionRate,
+    iibbJurisdiction: inv.iibbJurisdiction,
     qrUrl: arcaQrUrl({
       issuedOn,
       cuit: fiscal.cuit,

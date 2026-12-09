@@ -249,3 +249,43 @@ export async function applySuggestedPrices(items: { productId: string; price: nu
   if (error) throw toError(error);
   return Number((data as { updated?: number } | null)?.updated ?? 0);
 }
+
+/** Quién despostó cada res (migración 293). Sin la migración: vacío. */
+export async function listBatchButchers(branchId: string): Promise<Map<string, string>> {
+  if (!supabase) return new Map();
+  const { data, error } = await supabase.from("carcass_batches").select("id,butcher_employee_id").eq("branch_id", branchId).not("butcher_employee_id", "is", null);
+  if (error) return new Map();
+  return new Map((data ?? []).map((r) => [r.id as string, r.butcher_employee_id as string]));
+}
+
+export async function setBatchButcher(batchId: string, employeeId: string | null): Promise<void> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { error } = await supabase.rpc("set_carcass_batch_butcher", { p_batch_id: batchId, p_employee_id: employeeId });
+  if (error) throw toError(error);
+}
+
+export interface ButcherYieldRow {
+  employeeId: string | null;
+  name: string | null;
+  animalType: string;
+  batches: number;
+  totalKg: number;
+  cutsKg: number;
+  usableKg: number;
+}
+
+/** Rinde de cada carnicero con las reses pesadas de verdad (migración 293). */
+export async function listButcherYields(branchId: string, from: string, to: string): Promise<ButcherYieldRow[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.rpc("carcass_butcher_yields", { p_branch_id: branchId, p_from: from, p_to: to });
+  if (error) throw toError(error);
+  return ((data ?? []) as { butcher_employee_id: string | null; butcher_name: string | null; animal_type: string; batches: number; total_kg: number; cuts_kg: number; usable_kg: number }[]).map((r) => ({
+    employeeId: r.butcher_employee_id,
+    name: r.butcher_name,
+    animalType: r.animal_type,
+    batches: Number(r.batches),
+    totalKg: Number(r.total_kg),
+    cutsKg: Number(r.cuts_kg),
+    usableKg: Number(r.usable_kg)
+  }));
+}
