@@ -6,7 +6,6 @@ import { addScannedItem, describeItem, emptyPaper, type Paper } from "../scales/
 import { loadScaleSetups, type ScaleSetup } from "../scales/sale/scale-sale-service";
 import type { CreatePosSaleInput } from "./sale-service";
 import type { TicketLine } from "./sale-model";
-import { SAME_SALE_LABEL_QUESTION } from "./scale-repeat";
 
 /**
  * Mostrador con balanza "artículos + TOTAL" (migración 119; lógica en features/scales/sale).
@@ -56,7 +55,6 @@ export function useScalePapers(deps: {
   const [confirmed, setConfirmed] = useState<ConfirmedPaper[]>([]);
   const seq = useRef(0);
   /** Códigos escaneados en esta venta: el mismo papel dos veces (la pistola leyó doble) se pregunta, como en Kretz. */
-  const scanned = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!enabled || !branchId) {
@@ -113,11 +111,6 @@ export function useScalePapers(deps: {
       setMessage(`No se agregó: ${describeItem(it)} es venta libre de la balanza (sin producto de Patagonia). Cargala a mano con su importe.`);
       return true;
     }
-    if (scanned.current.has(raw) && !window.confirm(SAME_SALE_LABEL_QUESTION)) {
-      setMessage("No se agregó: esa etiqueta ya estaba en esta venta.");
-      return true;
-    }
-    scanned.current.add(raw);
     const product = products.find((p) => p.id === it.productId);
     const unitPrice = product && product.priceRetail > 0 ? product.priceRetail : it.prices[0] ?? 0;
     const key = lineKey();
@@ -143,7 +136,6 @@ export function useScalePapers(deps: {
   }
 
   function reset() {
-    scanned.current = new Set();
     setOpen(newPaper());
     setConfirmed([]);
   }

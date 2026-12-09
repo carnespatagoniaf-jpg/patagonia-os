@@ -25,7 +25,7 @@ import type { PosShift } from "./pos-shift-service";
 import { keepCurrentLists, lineGross, lineListFor, roundToPeso, withPriceList, type PaymentRow, type TicketLine } from "./sale-model";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { findScaleTicketSale, findScaleTicketVoid, undoScaleTicketVoid } from "./scale-control-service";
-import { chargedTicketQuestion, detailedTotalKey, SAME_SALE_LABEL_QUESTION, sameLabelNeedsQuestion, type ChargedHit } from "./scale-repeat";
+import { detailedTotalKey, type ChargedHit } from "./scale-repeat";
 import { hourAr, undoVoidQuestion, voidedTicketQuestion } from "./scale-void-warning";
 import { parseQuantity } from "./quantity";
 import { couponDiscount, type CouponDef } from "../pricing/coupon-logic";
@@ -140,8 +140,6 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
   /** Clave del TOTAL de balanza que se está detallando (ticket-detail.ts), o null. */
   const [detailing, setDetailing] = useState<string | null>(null);
   /** Etiquetas de balanza escaneadas en ESTA venta (para avisar si se escanea dos veces la misma). */
-  // Código de etiqueta → cuándo se escaneó por última vez en esta venta (para detectar la doble lectura del lector).
-  const scannedLabels = useRef<Map<string, number>>(new Map());
   const { formats: boxFormats } = useBoxLabelFormats(boxLabels);
   // Freezer (migración 214): las etiquetas guardadas en el freezer del local. Primero la última lista guardada (así
   // anda sin conexión), después la de la base: al abrir, cada 2 minutos y cuando se vacía el ticket (después de cobrar).
@@ -502,7 +500,6 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
       const product = bag ? products.find((p) => p.id === bag.productId) : undefined;
       if (bag && product) {
         // Si la misma etiqueta se vuelve a escanear y ya no quedan bolsas iguales, el camino común pregunta si va de nuevo.
-        scannedLabels.current.set(raw, Date.now());
         setSearch("");
         setHighlightedIndex(-1);
         setCart((current) => [
@@ -625,12 +622,6 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
       return;
     }
     if (resolved.type === "label") {
-      if (sameLabelNeedsQuestion(scannedLabels.current.get(raw), Date.now()) && !window.confirm(SAME_SALE_LABEL_QUESTION)) {
-        setMessage("No se agregó: esa etiqueta ya estaba en esta venta.");
-        done();
-        return;
-      }
-      scannedLabels.current.set(raw, Date.now());
       if (
         cart.some((l) => l.source === "scale_total") &&
         !window.confirm("En esta venta ya está cargado el TOTAL de un ticket de la balanza. Si este producto es de ese mismo ticket, se cobraría dos veces. ¿Agregarlo igual?")
@@ -741,12 +732,8 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
   }
 
   async function unlessAlreadyCharged(found: Promise<ChargedHit | null>, apply: () => void) {
-    const hit = await found;
-    if (hit && !window.confirm(chargedTicketQuestion(hit))) {
-      setMessage("No se agregó: ese ticket de la balanza ya estaba cobrado.");
-      searchInputRef.current?.focus();
-      return;
-    }
+    // Dueño 09/12: no se pregunta más si un papel se parece a otro ya cobrado (dos clientes llevan lo mismo seguido).
+    await found;
     apply();
   }
 
@@ -904,10 +891,6 @@ ${l.name} ${qty}`);
     const day = localDateIso();
     const keys = pending.map((_, i) => `systel-total:${day}:${code}:${i}`);
     const charged = await chargedScaleTickets(keys).catch(() => null);
-    if (charged && charged.size > 0 && !window.confirm(`Hoy ya se cobró un ticket con este mismo TOTAL (${formatMoney(amount)}) y los mismos artículos. ¿Es OTRO ticket igual? (Si es el mismo papel, tocá Cancelar.)`)) {
-      setMessage("No se confirmó: ese ticket ya estaba cobrado.");
-      return;
-    }
     const suffix = charged && charged.size > 0 ? `:${Date.now()}` : "";
     const byKey = new Map(pending.map((l, i) => [l.key, i]));
     setCart((current) =>
@@ -1043,7 +1026,6 @@ ${l.name} ${qty}`);
 
   function clearTicket() {
     setDetailing(null);
-    scannedLabels.current = new Map();
     setScaleTicketChoices(null);
     papers.reset();
     setCart([]);
