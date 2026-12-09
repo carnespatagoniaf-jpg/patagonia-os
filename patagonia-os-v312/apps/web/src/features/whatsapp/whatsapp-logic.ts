@@ -190,3 +190,19 @@ export function matchesContact(c: ContactLike, query: string): boolean {
   const digits = q.replace(/\D/g, "");
   return [c.savedName, c.profileName, c.notes].some((s) => s?.toLowerCase().includes(q)) || (digits.length >= 3 && c.waId.includes(digits));
 }
+
+/** Contador de no leídos del menú: cada cuánto se vuelve a preguntar.
+ *  - Empresa sin ningún chat (la mayoría de las que tienen la pantalla pero no conectaron WhatsApp): solo se fija
+ *    cada 10 minutos si ya tiene alguno, sin tiempo real.
+ *  - Con tiempo real conectado: los avisos traen los cambios; se pregunta cada 5 minutos solo por las dudas.
+ *  - Sin tiempo real: cada 30 segundos (antes 5: con 20 cajas abiertas eran ~4 pedidos por segundo para un número). */
+export const UNREAD_NO_CHATS_MS = 10 * 60_000;
+export const UNREAD_LIVE_MS = 5 * 60_000;
+export const UNREAD_POLL_MS = 30_000;
+/** Varios mensajes seguidos (un audio + texto, una ráfaga) se juntan en una sola consulta. */
+export const UNREAD_CHANGE_DEBOUNCE_MS = 1500;
+
+export function unreadPollMs(hasChats: boolean, live: boolean): number {
+  if (!hasChats) return UNREAD_NO_CHATS_MS;
+  return live ? UNREAD_LIVE_MS : UNREAD_POLL_MS;
+}
