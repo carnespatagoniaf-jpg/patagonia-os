@@ -52,6 +52,7 @@ import {
   loginTicketRequestXml,
   parseCaeResponse,
   parseVatLines,
+  perceptionTributes,
   parseConsultResponse,
   parseLastAuthorized,
   parseLoginResponse,
@@ -488,6 +489,7 @@ async function authorizeOne(admin: SupabaseClient, settings: Row, invoiceId: str
           vat: Number(inv.vat),
           vatRate: Number(inv.vat_rate),
           vatLines: parseVatLines(inv.vat_breakdown),
+          tributes: perceptionTributes(inv),
           related
         })
       );

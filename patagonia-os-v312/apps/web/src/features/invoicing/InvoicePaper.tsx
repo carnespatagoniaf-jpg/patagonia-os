@@ -8,6 +8,7 @@ import {
   customerDocLabel,
   formatCuit,
   invoiceVatLines,
+  perceptionLabel,
   vatRateLabel,
   voucherNumberLabel,
   type InvoicePrint
@@ -88,6 +89,12 @@ export function InvoicePaperFooter({ invoice }: { invoice: InvoicePrint }) {
           lines.map((l) => (
             <div key={l.rate}>IVA contenido ({vatRateLabel(l.rate)}%): {formatMoney(l.vat)}</div>
           ))}
+        {perceptionLabel(invoice) && (
+          <>
+            <div>{perceptionLabel(invoice)}: {formatMoney(invoice.iibbPerception ?? 0)}</div>
+            <div><strong>Total del comprobante: {formatMoney(invoice.total)}</strong></div>
+          </>
+        )}
         <div><strong>CAE {invoice.cae}</strong></div>
         <div>Vto. CAE {arDateLabel(invoice.caeDue)}</div>
         <div>Comprobante autorizado por ARCA</div>

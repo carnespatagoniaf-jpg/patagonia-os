@@ -16,6 +16,9 @@ interface CustomerRow {
   payment_term_days: number | null;
   active: boolean;
   price_list_id?: string | null;
+  tax_id?: string | null;
+  tax_condition?: string | null;
+  iibb_perception_rate?: number | string | null;
 }
 
 function mapCustomer(row: CustomerRow): Customer {
@@ -30,7 +33,10 @@ function mapCustomer(row: CustomerRow): Customer {
     province: row.province ?? undefined,
     paymentTermDays: row.payment_term_days ?? undefined,
     active: row.active,
-    priceListId: row.price_list_id ?? undefined
+    priceListId: row.price_list_id ?? undefined,
+    taxId: row.tax_id ?? undefined,
+    taxCondition: row.tax_condition ?? undefined,
+    iibbPerceptionRate: row.iibb_perception_rate === null || row.iibb_perception_rate === undefined ? undefined : Number(row.iibb_perception_rate)
   };
 }
 
@@ -45,8 +51,9 @@ export async function listCustomers(includeInactive = false): Promise<Customer[]
       if (!includeInactive) query = query.eq("active", true);
       return query.range(from, to);
     });
-  let { data, error } = await run(`${BASE},price_list_id`);
-  // Antes de la migración 167 la columna no existe: se lee como siempre.
+  // Antes de la migración 293 (alícuota de IIBB) o de la 167 (lista) las columnas no existen: se lee con menos.
+  let { data, error } = await run(`${BASE},price_list_id,tax_id,tax_condition,iibb_perception_rate`);
+  if (error && (error.code === "42703" || error.code === "PGRST204")) ({ data, error } = await run(`${BASE},price_list_id`));
   if (error && (error.code === "42703" || error.code === "PGRST204")) ({ data, error } = await run(BASE));
   if (error) throw toError(error);
   return ((data ?? []) as unknown as CustomerRow[]).map(mapCustomer);
@@ -112,23 +119,43 @@ interface CustomerChargeRow {
   amount: number;
   reason: string;
   created_at: string;
+  perception_invoice_id?: string | null;
 }
 
 function mapCharge(row: CustomerChargeRow): CustomerCharge {
-  return { id: row.id, customerId: row.customer_id, chargeDate: row.charge_date, amount: Number(row.amount), reason: row.reason, createdAt: row.created_at };
+  return {
+    id: row.id,
+    customerId: row.customer_id,
+    chargeDate: row.charge_date,
+    amount: Number(row.amount),
+    reason: row.reason,
+    createdAt: row.created_at,
+    perceptionInvoiceId: row.perception_invoice_id ?? undefined
+  };
+}
+
+/** CUIT/DNI, condición de IVA y alícuota de percepción de IIBB del cliente (migración 293). */
+export async function setCustomerTaxData(customerId: string, taxId: string, taxCondition: string | null, iibbPerceptionRate: number | null): Promise<void> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { error } = await supabase.rpc("set_customer_tax_data", {
+    p_customer_id: customerId,
+    p_tax_id: taxId,
+    p_tax_condition: taxCondition,
+    p_iibb_perception_rate: iibbPerceptionRate
+  });
+  if (error) throw toError(error);
 }
 
 export async function listCustomerCharges(customerId: string): Promise<CustomerCharge[]> {
   if (!supabase) return [];
 
-  const { data, error } = await supabase
-    .from("customer_charges")
-    .select("id,customer_id,charge_date,amount,reason,created_at")
-    .eq("customer_id", customerId)
-    .order("charge_date", { ascending: false });
+  const run = (columns: string) => supabase!.from("customer_charges").select(columns).eq("customer_id", customerId).order("charge_date", { ascending: false });
+  let { data, error } = await run("id,customer_id,charge_date,amount,reason,created_at,perception_invoice_id");
+  // Antes de la migración 293 no está perception_invoice_id.
+  if (error && (error.code === "42703" || error.code === "PGRST204")) ({ data, error } = await run("id,customer_id,charge_date,amount,reason,created_at"));
 
   if (error) throw toError(error);
-  return (data ?? []).map(mapCharge);
+  return ((data ?? []) as unknown as CustomerChargeRow[]).map(mapCharge);
 }
 
 export interface CustomerChargeRangeEntry {

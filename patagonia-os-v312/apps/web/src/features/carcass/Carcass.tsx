@@ -4,7 +4,9 @@ import { allocateCarcassCost, marginPercent } from "@patagonia/domain";
 import { carcassYield } from "./carcass-yield";
 import { useCarcass } from "./useCarcass";
 import { useCarcassTemplates } from "./useCarcassTemplates";
-import { applyCarcassCosts, applySuggestedPrices, fillCarcassBatch, listCarcassBatchTotals, markCarcassBatchWeighed, type CarcassBatchTotals, type CarcassFillResult } from "./carcass-service";
+import { applyCarcassCosts, applySuggestedPrices, fillCarcassBatch, listBatchButchers, listButcherYields, listCarcassBatchTotals, markCarcassBatchWeighed, setBatchButcher, type ButcherYieldRow, type CarcassBatchTotals, type CarcassFillResult } from "./carcass-service";
+import { butcherYields } from "./butcher-yield";
+import { listEmployees } from "../employees/employees-service";
 import { checkTemplates, overMessage } from "./carcass-template-check";
 import { autoLinks, miDespieceRows, miDespieceSummary } from "./mi-despiece";
 import { suggestPrices, supplierYields, yieldGap } from "./carcass-pricing";
@@ -14,7 +16,7 @@ import { animalTypeLabel, buildTypeChips, carcassNorm, carcassTypeKey, findSameT
 import { useSuppliers } from "../purchases/useSuppliers";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { listProductsForBranch } from "../inventory/inventory-service";
-import { todayIso } from "../shifts/format";
+import { addDaysIso, todayIso } from "../shifts/format";
 import { parseAmount } from "../../lib/money";
 import { quantityNumber } from "../sale/quantity";
 
@@ -73,7 +75,11 @@ export function Carcass() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // Panel de la derecha en lugar de la res elegida: Mi despiece, precios sugeridos o rinde por proveedor.
-  const [panel, setPanel] = useState<"mi" | "precios" | "prov" | null>(null);
+  const [panel, setPanel] = useState<"mi" | "precios" | "prov" | "carniceros" | null>(null);
+  // Quién desposta (293): empleados, el de cada res y el rinde de cada uno.
+  const [butchers, setButchers] = useState<{ id: string; name: string }[]>([]);
+  const [batchButcher, setBatchButcherMap] = useState<Map<string, string>>(new Map());
+  const [butcherRows, setButcherRows] = useState<ButcherYieldRow[] | null>(null);
   const showTemplates = panel === "mi";
   const [targetMargin, setTargetMargin] = useState(() => Number(localStorage.getItem("despiece-margen-costo")) || 40);
   const [paidKg, setPaidKg] = useState("");
@@ -103,7 +109,37 @@ export function Carcass() {
 
   useEffect(() => {
     listDefaultCarcassCuts().then(setDefaults).catch(() => setDefaults([]));
+    listEmployees()
+      .then((list) => setButchers(list.map((e) => ({ id: e.id, name: e.fullName }))))
+      .catch(() => setButchers([]));
   }, []);
+
+  useEffect(() => {
+    if (!branchId) return;
+    listBatchButchers(branchId).then(setBatchButcherMap).catch(() => setBatchButcherMap(new Map()));
+  }, [branchId, batches]);
+
+  useEffect(() => {
+    if (panel !== "carniceros" || !branchId) return;
+    setButcherRows(null);
+    listButcherYields(branchId, addDaysIso(todayIso(), -90), todayIso())
+      .then(setButcherRows)
+      .catch(() => setButcherRows([]));
+  }, [panel, branchId]);
+
+  async function changeBatchButcher(batchId: string, employeeId: string) {
+    try {
+      await setBatchButcher(batchId, employeeId || null);
+      setBatchButcherMap((m) => {
+        const next = new Map(m);
+        if (employeeId) next.set(batchId, employeeId);
+        else next.delete(batchId);
+        return next;
+      });
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "No se pudo guardar quién la despostó.");
+    }
+  }
 
   useEffect(() => {
     listCarcassBatchTotals(batches.map((b) => b.id)).then(setTotals).catch(() => setTotals(new Map()));
@@ -756,6 +792,15 @@ export function Carcass() {
             </div>
             <button type="button" className="secondary" onClick={() => setPanel((p) => (p === "prov" ? null : "prov"))}>{panel === "prov" ? "Cerrar" : "Ver"}</button>
           </div>
+          <div className="carcass-box">
+            <div>
+              <strong>Rinde por carnicero</strong>
+              <small className="muted">
+                {butchers.length > 0 ? "Quién saca más carne de cada res. Sale de las que pesás." : "Cargá a tus carniceros en Empleados para compararlos."}
+              </small>
+            </div>
+            <button type="button" className="secondary" onClick={() => setPanel((p) => (p === "carniceros" ? null : "carniceros"))}>{panel === "carniceros" ? "Cerrar" : "Ver"}</button>
+          </div>
 
           <button type="button" className="link-button carcass-more" onClick={() => setShowMoreOptions((v) => !v)}>
             Más opciones {showMoreOptions ? "▾" : "▸"}
@@ -1028,6 +1073,46 @@ export function Carcass() {
               )}
             </section>
           )}
+          {panel === "carniceros" && (
+            <section className="panel">
+              <div className="panel-title">
+                <h2>Rinde por carnicero · {label}</h2>
+                <button type="button" className="secondary" onClick={() => setPanel(null)}>Cerrar</button>
+              </div>
+              <p className="muted" style={{ marginTop: -6 }}>
+                Últimos 90 días, solo las que pesaste corte por corte. Rinde = kilos de carne con precio sobre los kilos que entraron.
+                Merma = lo que no aparece ni como corte ni como hueso o grasa pesados. Quién la despostó se elige arriba de cada {label.toLowerCase()}.
+              </p>
+              {butcherRows === null ? (
+                <p className="muted">Cargando…</p>
+              ) : (() => {
+                const list = butcherYields(butcherRows, (t) => sameKey(t, selectedType));
+                if (list.length === 0) {
+                  return <p className="carcass-note carcass-intro">Todavía no hay {label.toLowerCase()} pesadas en estos 90 días. Despostá, pesá cada corte y tocá <strong>Listo, la pesé</strong>.</p>;
+                }
+                return (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr><th>Carnicero</th><th className="num">Pesadas</th><th className="num">Kilos</th><th className="num">Rinde</th><th className="num">Merma</th></tr>
+                      </thead>
+                      <tbody>
+                        {list.map((y) => (
+                          <tr key={y.employeeId ?? "none"}>
+                            <td>{y.employeeId ? <strong>{y.name}</strong> : <span className="muted">{y.name}</span>}</td>
+                            <td className="num">{y.batches}</td>
+                            <td className="num">{formatKg(y.totalKg)}</td>
+                            <td className="num"><strong>{String(y.usablePct).replace(".", ",")} %</strong></td>
+                            <td className={`num${y.lossPct > 3 ? " num-negative" : ""}`}>{String(y.lossPct).replace(".", ",")} %</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
+            </section>
+          )}
           {!panel && !selectedBatch && (
             <section className="panel">
               <p className="muted">Tocá una compra de la izquierda para ver cuánto te dejó.</p>
@@ -1042,6 +1127,18 @@ export function Carcass() {
                   {supplierName(selectedBatch.supplierId) && <span className="muted" style={{ fontWeight: 500 }}> · {supplierName(selectedBatch.supplierId)}</span>}
                 </h2>
                 <div className="row-actions no-print">
+                  {butchers.length > 0 && (
+                    <select
+                      title="Quién la despostó (para el rinde por carnicero)"
+                      value={batchButcher.get(selectedBatch.id) ?? ""}
+                      onChange={(e) => void changeBatchButcher(selectedBatch.id, e.target.value)}
+                    >
+                      <option value="">¿Quién la despostó?</option>
+                      {butchers.map((b) => (
+                        <option key={b.id} value={b.id}>{b.name}</option>
+                      ))}
+                    </select>
+                  )}
                   {!selectedBatch.purchaseItemId && (
                     <button type="button" className="secondary" onClick={() => { setShowMoreOptions(true); openBatchForm(selectedBatch); }}>Corregir</button>
                   )}

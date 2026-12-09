@@ -105,14 +105,18 @@ export async function listSalesInRange(from: string, to: string): Promise<{ id: 
   const out: { id: string; date: string; customerId: string; customerName: string; amount: number; reason: string | null }[] = [];
   const PAGE = 1000;
   for (let start = 0; ; start += PAGE) {
-    const { data, error } = await supabase
-      .from("customer_charges")
-      .select("id,customer_id,charge_date,amount,reason,created_at,customers(name,number)")
-      .gte("charge_date", from)
-      .lte("charge_date", to)
-      .order("charge_date")
-      .order("created_at")
-      .range(start, start + PAGE - 1);
+    const run = (withPerception: boolean) => {
+      let q = supabase!
+        .from("customer_charges")
+        .select("id,customer_id,charge_date,amount,reason,created_at,customers(name,number)")
+        .gte("charge_date", from)
+        .lte("charge_date", to);
+      // La percepción de IIBB (migración 293) suma a la deuda del cliente pero no es venta.
+      if (withPerception) q = q.is("perception_invoice_id", null);
+      return q.order("charge_date").order("created_at").range(start, start + PAGE - 1);
+    };
+    let { data, error } = await run(true);
+    if (error && (error.code === "42703" || error.code === "PGRST204")) ({ data, error } = await run(false));
     if (error) throw toError(error);
     type Row = { id: string; customer_id: string; charge_date: string; amount: number; reason: string | null; customers: { name: string; number: number | null } | { name: string; number: number | null }[] | null };
     for (const row of (data ?? []) as unknown as Row[]) {

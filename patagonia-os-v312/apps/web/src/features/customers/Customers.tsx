@@ -5,7 +5,7 @@ import { useTreasury } from "../shifts/useTreasury";
 import { addDaysIso, todayIso } from "../shifts/format";
 import { parseAmount } from "../../lib/money";
 import { listProductsForBranch } from "../inventory/inventory-service";
-import { deleteCustomer, type CustomerChargeItem } from "./customers-service";
+import { deleteCustomer, setCustomerTaxData, type CustomerChargeItem } from "./customers-service";
 import { countByStatus, customerStatus, filterAndSortCustomers, type CustomerFilter, type CustomerStatus } from "./customer-list";
 import { QuantityInput } from "../../components/QuantityInput";
 import { parseQuantity } from "../sale/quantity";
@@ -24,7 +24,7 @@ import {
   type FiscalSettings,
   type Invoice
 } from "../invoicing/invoicing-service";
-import { emptyInvoiceDraft, invoiceDraftError, invoiceLabel, type InvoiceDraft, type InvoicePrint } from "../invoicing/invoicing-view";
+import { CUSTOMER_CONDITION_LABEL, emptyInvoiceDraft, invoiceDraftError, invoiceLabel, type CustomerCondition, type InvoiceDraft, type InvoicePrint } from "../invoicing/invoicing-view";
 import { InvoiceRequestFields } from "../invoicing/InvoiceRequestFields";
 import { InvoicePaperFooter, InvoicePaperHeader } from "../invoicing/InvoicePaper";
 import { RemitoRButton, useRemitoREnabled } from "../invoicing/RemitoRButton";
@@ -39,6 +39,8 @@ import { DEFAULT_SCALE_CONFIG, getBranchScaleConfig, type ScaleConfig } from "..
 import { cachedScaleConfig, scaleConfigLoaded, scaleConfigOnError } from "../sale/scale-config-cache";
 import { useBoxLabelFormats } from "../sale/box-label-service";
 import { resolveChargeScan } from "./charge-scan";
+import { getBasculaConfig, readBasculaWeight, type BasculaConfig } from "./bascula";
+import { BasculaSettings } from "./BasculaSettings";
 
 /** Valor del selector "Entra a…" para cobrar con cheque (migración 150). */
 const CHEQUE_OPTION = "__cheque";
@@ -83,6 +85,17 @@ interface LedgerRow {
   balance: number;
   /** Cantidad y precio de cada renglón (+ descuento o recargo): solo con 'ventas_detalle'. */
   lines?: string[];
+  /** Percepción de IIBB de una factura (293): sin remito, factura ni edición; se borra sola con la nota de crédito. */
+  perception?: boolean;
+}
+
+/** Para los campos de la ficha: "30-71234567-8" → "30712345678"; la alícuota "3,5" → 3.5 (vacío = null). */
+function taxRateFromInput(text: string): number | null {
+  const t = text.trim();
+  if (!t) return null;
+  const n = parseAmount(t);
+  if (!Number.isFinite(n) || n < 0 || n > 20) throw new Error("La percepción de IIBB es un porcentaje entre 0 y 20 (vacío = la general).");
+  return n;
 }
 
 const DETAIL_UNIT: Record<string, string> = { kg: "kg", unit: "u.", box: "caja" };
@@ -132,6 +145,10 @@ export function Customers() {
   const [chargeCart, setChargeCart] = useState<ChargeCartLine[]>([]);
   const [chargeNote, setChargeNote] = useState("");
   const [showManualForm, setShowManualForm] = useState(false);
+  // Báscula por cable para las ventas grandes a cuenta (293): configuración de esta PC.
+  const [bascula, setBascula] = useState<BasculaConfig | null>(() => getBasculaConfig());
+  const [showBascula, setShowBascula] = useState(false);
+  const [weighingKey, setWeighingKey] = useState<string | null>(null);
   const [manualDesc, setManualDesc] = useState("");
   const [manualPrice, setManualPrice] = useState("");
   const [manualQty, setManualQty] = useState("1");
@@ -158,6 +175,12 @@ export function Customers() {
   const [priceLists, setPriceLists] = useState<PriceList[]>([]);
   const [newPriceListId, setNewPriceListId] = useState("");
   const [editPriceListId, setEditPriceListId] = useState("");
+  // Datos fiscales de la ficha (293): CUIT/DNI, condición de IVA y alícuota de percepción de IIBB.
+  const [newTaxId, setNewTaxId] = useState("");
+  const [newTaxCondition, setNewTaxCondition] = useState<CustomerCondition | "">("");
+  const [editTaxId, setEditTaxId] = useState("");
+  const [editTaxCondition, setEditTaxCondition] = useState<CustomerCondition | "">("");
+  const [editIibbRate, setEditIibbRate] = useState("");
 
   // Lectura de códigos de barra como en Mostrador: formato de etiquetas de la balanza de la sucursal (si falla la
   // carga, el último guardado en esta PC; si no hay, no se leen etiquetas, solo códigos exactos de producto).
@@ -289,6 +312,21 @@ export function Customers() {
     setChargeCart((current) => current.map((l) => (l.key === key ? { ...l, quantity: l.unit === "kg" ? parsed : Math.round(parsed) } : l)));
   }
 
+  /** Pesa el renglón con la báscula: los kilos van directo a la cantidad. */
+  async function weighChargeLine(key: string) {
+    if (!bascula || weighingKey) return;
+    setWeighingKey(key);
+    try {
+      const kg = await readBasculaWeight(bascula);
+      setChargeCart((current) => current.map((l) => (l.key === key ? { ...l, quantity: kg } : l)));
+      setMessage(`Báscula: ${kg.toLocaleString("es-AR")} kg.`);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "No se pudo leer la báscula.");
+    } finally {
+      setWeighingKey(null);
+    }
+  }
+
   function removeChargeItem(key: string) {
     setChargeCart((current) => current.filter((l) => l.key !== key));
   }
@@ -354,6 +392,7 @@ export function Customers() {
   const chargeListId = chargePriceListId(priceLists, selectedCustomer?.priceListId, branchZone?.id);
   const chargePriceName = customerList?.name ?? (branchZone ? `zona ${branchZone.name}` : "Minorista");
   const canSetPriceList = activePriceLists.length > 0 && (profile?.role === "owner" || profile?.role === "admin");
+  const canEditTaxData = profile?.role === "owner" || profile?.role === "admin" || profile?.role === "manager";
 
   // Si cambia el cliente (o su lista, o la zona del local), los productos ya cargados en la venta toman su precio.
   useEffect(() => {
@@ -395,6 +434,9 @@ export function Customers() {
       setEditTermDays(selectedCustomer.paymentTermDays ? String(selectedCustomer.paymentTermDays) : "");
       setEditActive(selectedCustomer.active);
       setEditPriceListId(selectedCustomer.priceListId ?? "");
+      setEditTaxId(selectedCustomer.taxId ?? "");
+      setEditTaxCondition((selectedCustomer.taxCondition as CustomerCondition | undefined) ?? "");
+      setEditIibbRate(selectedCustomer.iibbPerceptionRate === undefined ? "" : String(selectedCustomer.iibbPerceptionRate).replace(".", ","));
       setEditingCustomer(false);
     }
   }, [selectedCustomer]);
@@ -452,6 +494,18 @@ export function Customers() {
         await setCustomerPriceList(selectedCustomer.id, editPriceListId || null);
         await reload();
       }
+      if (canEditTaxData) {
+        const rate = taxRateFromInput(editIibbRate);
+        const changed =
+          cleanCuit(editTaxId) !== cleanCuit(selectedCustomer.taxId ?? "") ||
+          (editTaxCondition || undefined) !== selectedCustomer.taxCondition ||
+          (rate ?? undefined) !== selectedCustomer.iibbPerceptionRate;
+        if (changed) {
+          await setCustomerTaxData(selectedCustomer.id, cleanCuit(editTaxId), editTaxCondition || null, rate);
+          setNewInvoiceDraft((cur) => ({ ...cur, doc: cleanCuit(editTaxId), customerCondition: editTaxCondition || cur.customerCondition }));
+          await reload();
+        }
+      }
       setEditingCustomer(false);
       if (!editActive) setSelectedId(null);
       setMessage(editActive ? "Cliente actualizado." : "Cliente eliminado.");
@@ -488,10 +542,11 @@ export function Customers() {
           type: "charge" as const,
           id: c.id,
           date: c.chargeDate,
-          detail: `Venta · ${c.reason}`,
+          detail: c.perceptionInvoiceId ? c.reason : `Venta · ${c.reason}`,
           debit: c.amount,
           credit: 0,
-          lines: lines.length > 0 ? lines : undefined
+          lines: lines.length > 0 ? lines : undefined,
+          perception: Boolean(c.perceptionInvoiceId)
         };
       }),
       ...payments.map((p) => ({
@@ -528,6 +583,14 @@ export function Customers() {
         await setCustomerPriceList(result.id, newPriceListId);
         await reload();
       }
+      if (canEditTaxData && (cleanCuit(newTaxId) || newTaxCondition)) {
+        try {
+          await setCustomerTaxData(result.id, cleanCuit(newTaxId), newTaxCondition || null, null);
+          await reload();
+        } catch (err) {
+          setMessage(`Cliente creado, pero el CUIT no se guardó: ${err instanceof Error ? err.message : "error"}. Cargalo en Editar.`);
+        }
+      }
       const opening = parseAmount(openingBalance || "0") || 0;
       if (opening > 0) {
         await addCharge({ customerId: result.id, chargeDate: todayIso(), amount: opening, reason: "Saldo anterior" });
@@ -541,6 +604,8 @@ export function Customers() {
       setOpeningBalance("");
       setShowNewCustomer(false);
       setNewPriceListId("");
+      setNewTaxId("");
+      setNewTaxCondition("");
       selectCustomer(result.id);
       const created = result.number !== undefined ? `Cliente creado: es el N.º ${result.number}.` : "Cliente creado.";
       setMessage(opening > 0 ? `${created} Arranca debiendo ${formatMoney(opening)} (saldo anterior).` : created);
@@ -558,7 +623,10 @@ export function Customers() {
 
   /** Pide la factura de una venta ya registrada y, si ARCA la autoriza, la deja lista para imprimir. */
   async function invoiceCharge(chargeId: string, draft: InvoiceDraft, sale: { date: string; reason: string; amount: number; items: CustomerChargeItem[] }): Promise<string> {
-    const { invoiceId, letter } = await requestChargeInvoice(chargeId, draft);
+    const { invoiceId, letter, iibbPerception } = await requestChargeInvoice(chargeId, draft);
+    // Con percepción de IIBB aparece un renglón nuevo en la cuenta: se vuelve a leer.
+    if (iibbPerception > 0 && selectedId) await loadDetail(selectedId);
+    const perceptionText = iibbPerception > 0 ? ` Lleva ${formatMoney(iibbPerception)} de percepción de IIBB, que quedó en su cuenta.` : "";
     const outcome = (await authorizeInvoices(invoiceId)).find((r) => r.id === invoiceId);
     const list = await listChargeInvoices(charges.map((c) => c.id).concat(chargeId));
     setChargeInvoices(list);
@@ -566,10 +634,13 @@ export function Customers() {
     if (outcome?.status === "autorizada" && inv && fiscal) {
       const print = invoicePrintFrom(inv, fiscal);
       if (print) setPrintCharge({ ...sale, invoice: print });
-      return `Factura ${letter} autorizada por ARCA (CAE ${outcome.cae}). El remito sigue en el botón Remito.`;
+      return `Factura ${letter} autorizada por ARCA (CAE ${outcome.cae}).${perceptionText} El remito sigue en el botón Remito.`;
     }
-    if (outcome?.status === "rechazada") return `ARCA rechazó la factura: ${outcome.message ?? "sin motivo"}`;
-    return `Factura ${letter} pedida, pero ARCA todavía no respondió. Se reintenta desde Facturas.`;
+    if (outcome?.status === "rechazada") {
+      if (iibbPerception > 0 && selectedId) await loadDetail(selectedId);
+      return `ARCA rechazó la factura: ${outcome.message ?? "sin motivo"}`;
+    }
+    return `Factura ${letter} pedida, pero ARCA todavía no respondió. Se reintenta desde Facturas.${perceptionText}`;
   }
 
   async function handleInvoiceExisting(row: LedgerRow) {
@@ -899,6 +970,23 @@ export function Customers() {
                   Saldo anterior (opcional)
                   <input type="text" inputMode="decimal" placeholder="Lo que ya te debe" value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} />
                 </label>
+                {canEditTaxData && (
+                  <>
+                    <label title="Para la factura A o B: el sistema elige la letra solo">
+                      CUIT o DNI (opcional)
+                      <input inputMode="numeric" placeholder="30-71234567-8" value={newTaxId} onChange={(e) => setNewTaxId(e.target.value)} />
+                    </label>
+                    <label>
+                      Condición de IVA
+                      <select value={newTaxCondition} onChange={(e) => setNewTaxCondition(e.target.value as CustomerCondition | "")}>
+                        <option value="">Sin cargar</option>
+                        {(Object.keys(CUSTOMER_CONDITION_LABEL) as CustomerCondition[]).map((k) => (
+                          <option key={k} value={k}>{CUSTOMER_CONDITION_LABEL[k]}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
                 {canSetPriceList && (
                   <label title="Con una lista, sus ventas salen solas a esos precios">
                     Precio
@@ -976,7 +1064,9 @@ export function Customers() {
                       selectedCustomer.phone ?? "",
                       [selectedCustomer.locality, selectedCustomer.province].filter(Boolean).join(", "),
                       activePriceLists.length > 0 || branchZone ? `Precio ${chargePriceName}` : "",
-                      selectedCustomer.paymentTermDays ? `Paga a ${selectedCustomer.paymentTermDays} días` : ""
+                      selectedCustomer.paymentTermDays ? `Paga a ${selectedCustomer.paymentTermDays} días` : "",
+                      selectedCustomer.taxId ? `${selectedCustomer.taxId.length === 11 ? "CUIT" : "DNI"} ${selectedCustomer.taxId}` : "",
+                      selectedCustomer.taxCondition ? CUSTOMER_CONDITION_LABEL[selectedCustomer.taxCondition as CustomerCondition] ?? "" : ""
                     ].filter(Boolean).join(" · ")}
                   </p>
                 </div>
@@ -1006,6 +1096,27 @@ export function Customers() {
                           ))}
                         </select>
                       </label>
+                    )}
+                    {canEditTaxData && (
+                      <>
+                        <label title="Para la factura A o B: el sistema elige la letra solo">
+                          CUIT o DNI
+                          <input inputMode="numeric" placeholder="30-71234567-8" value={editTaxId} onChange={(e) => setEditTaxId(e.target.value)} />
+                        </label>
+                        <label>
+                          Condición de IVA
+                          <select value={editTaxCondition} onChange={(e) => setEditTaxCondition(e.target.value as CustomerCondition | "")}>
+                            <option value="">Sin cargar</option>
+                            {(Object.keys(CUSTOMER_CONDITION_LABEL) as CustomerCondition[]).map((k) => (
+                              <option key={k} value={k}>{CUSTOMER_CONDITION_LABEL[k]}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label title="La alícuota del padrón de este cliente. Vacío = la general de Contable → Facturas; 0 = no se le percibe">
+                          Percepción IIBB (%)
+                          <input inputMode="decimal" placeholder="La general" value={editIibbRate} onChange={(e) => setEditIibbRate(e.target.value)} />
+                        </label>
+                      </>
                     )}
                     <label>
                       Estado
@@ -1076,7 +1187,15 @@ export function Customers() {
                       )}
                     </div>
                     <button className={`secondary${showManualForm ? " active" : ""}`} onClick={() => setShowManualForm((v) => !v)}>+ Sin código</button>
+                    <button
+                      className={`secondary${showBascula ? " active" : ""}`}
+                      title={bascula ? "Báscula conectada: cada producto por kilo tiene su botón Pesar" : "Conectar una báscula por cable para pesar las ventas grandes"}
+                      onClick={() => setShowBascula((v) => !v)}
+                    >
+                      {bascula ? "Báscula ✓" : "Báscula"}
+                    </button>
                   </div>
+                  {showBascula && <BasculaSettings config={bascula} onChange={setBascula} onClose={() => setShowBascula(false)} />}
                   {products.length === 0 && (
                     <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>Todavía no cargaste productos: usá "+ Sin código" para cargar la venta igual.</p>
                   )}
@@ -1108,11 +1227,19 @@ export function Customers() {
                     <>
                       <div className="pos-cart">
                         {chargeCart.map((line) => (
-                          <div className="pos-cart-row" key={line.key} style={{ gridTemplateColumns: "1fr 90px 110px 34px" }}>
+                          <div className="pos-cart-row" key={line.key} style={{ gridTemplateColumns: bascula ? "1fr 74px 90px 110px 34px" : "1fr 90px 110px 34px" }}>
                             <div className="name">
                               {line.name}
                               <small>{formatMoney(line.unitPrice)} /{UNIT_LABELS[line.unit]}</small>
                             </div>
+                            {bascula &&
+                              (line.unit === "kg" ? (
+                                <button className="secondary" disabled={weighingKey !== null} onClick={() => void weighChargeLine(line.key)}>
+                                  {weighingKey === line.key ? "…" : "Pesar"}
+                                </button>
+                              ) : (
+                                <span />
+                              ))}
                             <QuantityInput className="pos-qty-input" value={line.quantity} onChange={(q) => updateChargeItemQty(line.key, String(q))} />
                             <span className="pos-line-total">{formatMoney(line.quantity * line.unitPrice)}</span>
                             <button className="pos-remove-btn" onClick={() => removeChargeItem(line.key)} aria-label="Quitar" title="Quitar">×</button>
@@ -1260,7 +1387,7 @@ export function Customers() {
                               <td className="no-print">
                                 <div className="ws-row-actions">
                                   {/* El saldo anterior no tiene productos: sin remito ni factura. */}
-                                  {row.type === "charge" && !/Saldo anterior$/.test(row.detail) && (
+                                  {row.type === "charge" && !row.perception && !/Saldo anterior$/.test(row.detail) && (
                                     <>
                                       <button className="secondary" disabled={remitoBusyId === row.id} onClick={() => handleShowRemito(row)}>
                                         {remitoBusyId === row.id ? "…" : "Remito"}
@@ -1286,7 +1413,8 @@ export function Customers() {
                                       })()}
                                     </>
                                   )}
-                                  {(row.type !== "payment" || canPayments) && (
+                                  {row.perception && <span className="muted" style={{ fontSize: 12 }} title="Se borra sola si anulás la factura con nota de crédito">De la factura</span>}
+                                  {!row.perception && (row.type !== "payment" || canPayments) && (
                                     <>
                                       <button className="secondary" disabled={busy} onClick={() => startEditRow(row)}>Editar</button>
                                       <button className="secondary" disabled={busy} onClick={() => handleDeleteRow(row)}>Borrar</button>

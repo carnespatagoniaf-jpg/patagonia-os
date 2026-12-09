@@ -24,6 +24,7 @@ import {
   type UninvoicedSale
 } from "./invoicing-service";
 import { ReceiptView } from "../sale/SaleReceipts";
+import { IibbPerceptionPanel } from "./IibbPerceptionPanel";
 import { buildReceiptTicket } from "../sale/sale-tickets";
 import { isThermalPrinterPaired, printBytes } from "../sale/thermal-printer";
 import type { ReceiptState } from "../sale/sale-model";
@@ -481,6 +482,11 @@ export function Invoicing() {
             }
           }}
         />
+      )}
+
+      {/* Percepción de IIBB (migración 293): solo Responsable Inscripto, con los datos fiscales cargados. */}
+      {settings?.taxCondition === "responsable_inscripto" && (
+        <IibbPerceptionPanel canEdit={profile?.role === "owner" || profile?.role === "admin"} />
       )}
 
       {/* Punto de venta y domicilio de cada local (migración 191): plan Empresa, una vez cargados los datos generales. */}
