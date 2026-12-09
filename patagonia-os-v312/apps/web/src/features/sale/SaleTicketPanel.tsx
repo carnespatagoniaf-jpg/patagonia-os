@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Product, TreasuryAccount } from "@patagonia/domain";
 import { parseAmount } from "../../lib/money";
 import { formatMoney, formatMoneyCents } from "../shifts/format";
@@ -107,6 +107,24 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
     updatePaymentRow,
     selectSinglePaymentAccount
   } = ticket;
+
+  // Pantalla chica (clienta 09/12): la lista tenía su propio scroll metido debajo de la parte
+  // fija de cobro, se veían 2 renglones y "se movía". Ahora la lista crece y scrollea la página;
+  // al sumar un producto, si quedó tapado por la parte de cobro, se sube lo justo para verlo.
+  const cartRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const prevCartLength = useRef(cart.length);
+  useEffect(() => {
+    const grew = cart.length > prevCartLength.current;
+    prevCartLength.current = cart.length;
+    if (!grew) return;
+    const last = cartRef.current?.lastElementChild as HTMLElement | null | undefined;
+    const dock = dockRef.current;
+    if (!last || !dock) return;
+    const hidden = last.getBoundingClientRect().bottom - dock.getBoundingClientRect().top + 8;
+    if (hidden > 0) window.scrollBy({ top: hidden });
+  }, [cart.length]);
+  const cartUnits = cart.length;
 
   return (
   <section className="panel">
@@ -230,7 +248,11 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
         {stockById && <small style={{ display: "block", marginTop: 6 }}>Atajos: 12*código suma 12 · con el buscador vacío, + y − cambian el último · Supr lo saca · F1–F9 medio de pago · Enter cobra · F12 cancela</small>}
       </div>
     ) : (
-      <div className="pos-cart">
+      <>
+      <div className="pos-cart-count">
+        <strong>{cartUnits} {cartUnits === 1 ? "producto" : "productos"}</strong> en el ticket
+      </div>
+      <div className="pos-cart" ref={cartRef}>
         {cart.map((line) => (
           <div className="pos-cart-row" key={line.key}>
             <div className="name">
@@ -309,6 +331,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
           </div>
         ))}
       </div>
+      </>
     )}
 
     {cart.length > 0 && (
@@ -368,7 +391,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
 
         {/* Forma de pago + factura + total quedan fijos abajo (sticky): con muchos
             productos no hace falta bajar para elegir cómo paga ni para cobrar. */}
-        <div className="pos-checkout-dock">
+        <div className="pos-checkout-dock" ref={dockRef}>
         <div className="pos-payment-card">
           {/* "Dividir el pago" va en el mismo renglón que el título: así la parte fija de abajo
               ocupa un renglón menos y le deja lugar al ticket. */}

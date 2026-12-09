@@ -24,6 +24,7 @@ test("validaciones antes de cobrar (las mismas que la base)", () => {
   const base = { ...emptyInvoiceDraft(), wanted: true };
   assert.equal(invoiceDraftError("responsable_inscripto", { ...base, wanted: false, doc: "1" }, 1000), null, "sin factura no valida nada");
   assert.equal(invoiceDraftError("responsable_inscripto", base, 24656), null, "B a consumidor final sin datos");
+  assert.match(invoiceDraftError("responsable_inscripto", { ...base, doc: "1" }, 170342) ?? "", /quedó escrito "1"/, "un número corto (cupón) se explica");
   assert.match(invoiceDraftError("responsable_inscripto", { ...base, customerCondition: "responsable_inscripto" }, 1000)!, /CUIT/);
   assert.equal(invoiceDraftError("responsable_inscripto", { ...base, customerCondition: "responsable_inscripto", doc: "20-12345678-6" }, 1000), null);
   assert.match(invoiceDraftError("responsable_inscripto", { ...base, doc: "20123456789" }, 1000)!, /no es válido/);
