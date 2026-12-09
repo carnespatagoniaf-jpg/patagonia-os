@@ -2,7 +2,7 @@
  * Agenda de demos (Google Calendar) -> embudo de interesados de Patagonia.
  *
  * Va pegado en un proyecto de Apps Script (script.google.com) de la MISMA cuenta de Google que tiene la página
- * de reservas "Demo de Patagonia System". Necesita el servicio avanzado "Google Calendar API" (Servicios > +).
+ * de reservas "Demo de Patagonia System". Usa el servicio avanzado "Calendar" (appsscript.json).
  *
  * Cada 5 minutos (activador de tiempo que crea instalar()) lee los eventos del calendario cambiados desde la
  * última vez, se queda con las reservas de la demo y las manda a register_demo_booking() (migración 276).
@@ -46,7 +46,7 @@ function sincronizar() {
 
   var pageToken = null;
   do {
-    var res = Calendar.Events.list('primary', {
+    var res = listarEventos({
       updatedMin: desde,
       showDeleted: true,
       singleEvents: true,
@@ -140,6 +140,11 @@ function respuesta(desc, etiquetas) {
     }
   }
   return '';
+}
+
+// Servicio avanzado "Calendar" (activado en appsscript.json).
+function listarEventos(params) {
+  return Calendar.Events.list('primary', params);
 }
 
 function enviar(url, anon, token, reserva) {
