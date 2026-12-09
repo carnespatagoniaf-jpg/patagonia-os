@@ -1,4 +1,4 @@
--- Pruebas de la migración 290 (products_price_list trae la categoría). Se deshace al final.
+-- Pruebas de la migración 292 (products_price_list trae la categoría). Se deshace al final.
 \set ON_ERROR_STOP 1
 begin;
 

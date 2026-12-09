@@ -7,7 +7,7 @@ export interface ProductPriceRow {
   name: string;
   unit: "kg" | "unit" | "box";
   priceRetail: number;
-  /** null = sin categoría (o una base sin la migración 290). */
+  /** null = sin categoría (o una base sin la migración 292). */
   categoryId?: string | null;
 }
 
@@ -26,7 +26,7 @@ export function compareByCode(a: string, b: string): number {
 export async function listProductPrices(branchId?: string | null): Promise<ProductPriceRow[]> {
   if (!supabase) return [];
 
-  // category_id llegó con la migración 290: si la base todavía no la tiene (42703), se pide sin ella y la
+  // category_id llegó con la migración 292: si la base todavía no la tiene (42703), se pide sin ella y la
   // lista sale igual, toda en "Sin categoría", en vez de quedar vacía.
   const load = (columns: string) => {
     let query = supabase!.from("products_price_list").select(columns).eq("active", true);

@@ -23,4 +23,4 @@ begin
 end
 $mig$;
 
-insert into public.schema_migrations (version) values ('290_lista_precios_categoria') on conflict do nothing;
+insert into public.schema_migrations (version) values ('292_lista_precios_categoria') on conflict do nothing;

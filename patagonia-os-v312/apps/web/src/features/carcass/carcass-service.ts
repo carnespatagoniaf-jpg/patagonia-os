@@ -1,6 +1,7 @@
 import type { CarcassBatch, CarcassCut, CarcassFillSource } from "@patagonia/domain";
 import { supabase } from "../../lib/supabase";
 import { toError } from "../../lib/supabase-error";
+import type { CutFlowRow } from "./carcass-control";
 
 interface CarcassBatchRow {
   id: string;
@@ -248,4 +249,39 @@ export async function applySuggestedPrices(items: { productId: string; price: nu
   });
   if (error) throw toError(error);
   return Number((data as { updated?: number } | null)?.updated ?? 0);
+}
+
+/** "¿Dónde está la carne?" (Etapa 4, migración 291): entradas, ventas, decomisos y faltantes de cada corte en el local. */
+export async function listCutControl(branchId: string, typeKey: string, days: number): Promise<CutFlowRow[]> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { data, error } = await supabase.rpc("carcass_cut_control", { p_branch_id: branchId, p_type_key: typeKey, p_days: days });
+  if (error) throw toError(error);
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    productId: String(r.product_id),
+    name: String(r.name ?? ""),
+    unit: String(r.unit ?? "kg"),
+    price: Number(r.price ?? 0),
+    cost: r.cost === null || r.cost === undefined ? null : Number(r.cost),
+    stock: Number(r.stock ?? 0),
+    carcass: Number(r.carcass ?? 0),
+    otherIn: Number(r.other_in ?? 0),
+    sold: Number(r.sold ?? 0),
+    wasted: Number(r.wasted ?? 0),
+    otherOut: Number(r.other_out ?? 0),
+    missing: Number(r.missing ?? 0),
+    extra: Number(r.extra ?? 0),
+    lastCount: r.last_count ? String(r.last_count) : null
+  }));
+}
+
+/** Guarda lo que se contó en la heladera: el stock queda en lo contado y la diferencia queda como ajuste (256). */
+export async function saveCutCount(branchId: string, items: { productId: string; counted: number }[]): Promise<number> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { data, error } = await supabase.rpc("adjust_stock_counts", {
+    p_branch_id: branchId,
+    p_items: items.map((i) => ({ product_id: i.productId, counted: i.counted })),
+    p_reason: "Control del despiece"
+  });
+  if (error) throw toError(error);
+  return Number((data as { changed?: number } | null)?.changed ?? 0);
 }
