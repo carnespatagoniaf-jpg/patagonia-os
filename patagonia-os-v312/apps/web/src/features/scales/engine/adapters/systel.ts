@@ -363,7 +363,7 @@ export class SystelSession implements ScaleSession {
     // Mostrador lee las etiquetas con lo que la balanza tiene HOY (formato general y el propio de cada producto), no con
     // lo que quedó guardado en esta PC de otra vez (real El Dorado 29/10: leyó $99.934 como 99,934 kg).
     if (backup.complete && backup.config) {
-      saveSystelLabelTemplates(backup.config.values);
+      saveSystelLabelTemplates(backup.config.values, backup.signature?.priceDecimals ?? 0);
       const dec = backup.signature?.priceDecimals ?? 0;
       saveSystelPluBarcodes(
         Object.fromEntries(backup.plus.map((p) => {

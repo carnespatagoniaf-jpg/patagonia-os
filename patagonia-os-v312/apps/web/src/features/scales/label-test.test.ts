@@ -56,4 +56,26 @@ describe("Probá una etiqueta (Mi balanza)", () => {
   it("vacío no dice nada", () => {
     assert.equal(labelTestResult("  ", { products, config: DEFAULT_SCALE_CONFIG }), null);
   });
+
+  // 11/12/2026, real Don Roque: "leída" no alcanza; sin formato guardado se elige lo que dice el papel.
+  const cuadril = product("5", "CUADRIL", "kg", 25500);
+
+  it("sucursal sin formato (Don Roque): no dice 'leída', ofrece elegir y la buena guarda 20 + producto 4 + importe 6", () => {
+    const r = labelTestResult("2000050331503", { products: [cuadril], config: DEFAULT_SCALE_CONFIG, calibrated: false });
+    assert.equal(r?.ok, false);
+    if (!r || r.ok) return;
+    assert.ok(r.choices && r.choices.length >= 2, JSON.stringify(r));
+    const right = r.choices!.find((c) => /1,300 kg \$\s?33\.150/.test(c.title));
+    assert.ok(right, JSON.stringify(r.choices!.map((c) => c.title)));
+    assert.deepEqual(right!.learn, { prefixLength: 2, pluLength: 4, weightLength: 6, weightDivisor: 1, totalLength: 13, payloadType: "amount" });
+  });
+
+  it("con formato guardado: lee y pide confirmar; si no coincide hay otras lecturas para elegir", () => {
+    const r = labelTestResult("2000050331503", { products: [cuadril], config: DEFAULT_SCALE_CONFIG, calibrated: true });
+    assert.equal(r?.ok, true);
+    if (!r || !r.ok) return;
+    assert.match(r.detail, /3,315 kg/);
+    assert.ok(r.alternatives?.some((c) => /1,300 kg \$\s?33\.150/.test(c.title)));
+    assert.ok(!r.alternatives?.some((c) => /3,315 kg/.test(c.title)), "la lectura actual no se repite como alternativa");
+  });
 });

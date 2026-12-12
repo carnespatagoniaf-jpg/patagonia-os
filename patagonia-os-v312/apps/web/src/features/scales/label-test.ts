@@ -6,6 +6,8 @@ import type { ScaleConfig } from "../sale/scale-barcode";
 import { systelConfigForCodeAcross, type SystelLabelTemplates } from "../sale/systel-label-format";
 import { decodeAcross } from "./sale/multi-decode";
 import { addScannedItem, describeItem } from "./sale/paper";
+import { unknownFormatReadings } from "../sale/scale-label-resolver";
+import { describeScanChoice } from "../sale/scale-label-choice";
 import type { ScaleSetup } from "./sale/scale-sale-service";
 
 /**
@@ -15,9 +17,21 @@ import type { ScaleSetup } from "./sale/scale-sale-service";
  * toca stock. Lógica pura, testeada (label-test.test.ts).
  */
 
+/** Una lectura posible de la etiqueta con otro formato: al elegirla, ese formato queda guardado para la sucursal. */
+export interface LabelTestChoice {
+  title: string;
+  detail?: string;
+  learn: ScaleConfig;
+}
+
 export type LabelTestResult =
-  | { ok: true; title: string; detail: string }
-  | { ok: false; title: string; detail: string };
+  /**
+   * `alternatives` (11/12/2026): la lectura salió del formato de la SUCURSAL; si la persona dice que no coincide con el
+   * papel, estas son las otras lecturas posibles (elegir una guarda su formato). Vacío = no hay otra con sentido.
+   */
+  | { ok: true; title: string; detail: string; alternatives?: LabelTestChoice[] }
+  /** `choices`: la sucursal no tiene formato; la persona elige lo que dice el papel y ese formato queda guardado. */
+  | { ok: false; title: string; detail: string; choices?: LabelTestChoice[] };
 
 const money = (n: number) => `$${n.toLocaleString("es-AR", { maximumFractionDigits: 2 })}`;
 const qty = (q: number, unit: string) => (unit === "kg" ? `${q.toLocaleString("es-AR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg` : `${q} u.`);
@@ -31,12 +45,27 @@ export interface LabelTestDeps {
   systelTemplates?: SystelLabelTemplates[];
   /** Perfiles de cada balanza (balanzas_v2): la prueba lee la etiqueta igual que Mostrador. */
   labelProfiles?: { status: string; profiles: ScaleLabelProfile[] } | null;
+  /**
+   * false = la sucursal NO tiene formato guardado (el de fábrica no prueba nada: Don Roque 09/12). Entonces no se dice
+   * "leída bien": se muestran las lecturas posibles para elegir. Sin el dato, como antes.
+   */
+  calibrated?: boolean;
+}
+
+function choicesFor(raw: string, products: Product[], except?: { productId: string; quantity: number; amount: number }): LabelTestChoice[] {
+  return unknownFormatReadings(raw, products)
+    .filter(({ choice }) => {
+      if (!except) return true;
+      const amount = choice.amount ?? Math.round(choice.quantity * choice.product.priceRetail * 100) / 100;
+      return !(choice.product.id === except.productId && Math.abs(choice.quantity - except.quantity) < 0.0005 && Math.abs(amount - except.amount) < 0.01);
+    })
+    .map(({ choice, learn }) => ({ ...describeScanChoice(choice), learn }));
 }
 
 export function labelTestResult(rawInput: string, deps: LabelTestDeps): LabelTestResult | null {
   const raw = rawInput.trim();
   if (!raw) return null;
-  const { products, config, setups = [], systelTemplates = [], labelProfiles = null } = deps;
+  const { products, config, setups = [], systelTemplates = [], labelProfiles = null, calibrated = true } = deps;
 
   const exact = products.find((p) => (p.active ?? true) && p.code === raw);
   if (exact) {
@@ -71,6 +100,19 @@ export function labelTestResult(rawInput: string, deps: LabelTestDeps): LabelTes
     return { ok: false, title: "Formato de etiqueta que Patagonia no puede leer", detail: "La balanza imprime el código con un formato que Patagonia no lee sin riesgo de cargar mal los kilos. Avisale a soporte con una foto de la etiqueta." };
   }
 
+  const byBranchFormat = !systelConfig && !(labelProfiles && labelProfiles.status === "ready" && labelProfiles.profiles.length > 0);
+  if (byBranchFormat && !calibrated) {
+    const choices = choicesFor(raw, products);
+    if (choices.length > 0) {
+      return {
+        ok: false,
+        title: "Elegí lo que dice el papel de la etiqueta",
+        detail: "Esta sucursal todavía no tiene guardado cómo imprime su balanza. Mirá el producto, los kilos y el importe impresos y tocá la opción igual: queda guardada y Mostrador ya la lee sola.",
+        choices
+      };
+    }
+  }
+
   const r = systelConfig ? readScaleCode(raw, products, systelConfig, null) : readScaleCode(raw, products, config, labelProfiles);
   switch (r.type) {
     case "label": {
@@ -82,7 +124,8 @@ export function labelTestResult(rawInput: string, deps: LabelTestDeps): LabelTes
         };
       }
       const total = r.amount ?? Math.round(r.quantity * r.product.priceRetail * 100) / 100;
-      return { ok: true, title: "Etiqueta leída bien", detail: `${r.product.name}: ${qty(r.quantity, r.product.unit)} · ${money(total)}. Fijate que sea lo mismo que dice la etiqueta.` };
+      const alternatives = byBranchFormat ? choicesFor(raw, products, { productId: r.product.id, quantity: r.quantity, amount: total }) : undefined;
+      return { ok: true, title: "Etiqueta leída", detail: `${r.product.name}: ${qty(r.quantity, r.product.unit)} · ${money(total)}. ¿Es lo mismo que dice la etiqueta?`, ...(alternatives ? { alternatives } : {}) };
     }
     case "ticket_total":
       return { ok: true, title: "Ticket TOTAL leído bien", detail: `Total ${money(r.amount)}. En Mostrador se cobra ese importe.` };
