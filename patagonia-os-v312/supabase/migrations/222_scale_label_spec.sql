@@ -380,17 +380,18 @@ revoke all on function public.set_branch_scale_status(uuid, text, text) from pub
 grant execute on function public.set_branch_scale_status(uuid, text, text) to authenticated;
 
 -- ------------------------------------------------------------------------------------------------ interruptor
--- 'balanzas_v2' en la lista de set_company_feature, inyectado en la definición viva (como 211/214): la lista termina
--- en 'pedidos_tienda', 'etiquetas_caja', 'precios_excel' o 'freezer' según la base.
+-- 'balanzas_v2' en la lista de set_company_feature, inyectado en la definición viva (como 211/214/217): al lado de
+-- 'freezer' (214), porque lo que viene después cambia según la base (11/12/2026: en una base nueva la 217 ya agregó
+-- 'whatsapp' después de 'freezer'; en producción la 281 ya trae 'balanzas_v2' en la lista y esto no hace nada).
 do $mig$
 declare
   v_def text := pg_get_functiondef('public.set_company_feature(uuid,text,boolean)'::regprocedure);
 begin
   if position('''balanzas_v2''' in v_def) > 0 then return; end if;
-  if v_def !~ '''pedidos_tienda''(, ''etiquetas_caja'')?(, ''precios_excel'')?(, ''freezer'')?\)' then
+  if position('''freezer''' in v_def) = 0 then
     raise exception 'set_company_feature no tiene la lista esperada';
   end if;
-  execute regexp_replace(v_def, '(''pedidos_tienda''(, ''etiquetas_caja'')?(, ''precios_excel'')?(, ''freezer'')?)\)', '\1, ''balanzas_v2'')');
+  execute regexp_replace(v_def, '''freezer''', '''freezer'', ''balanzas_v2''');
 end
 $mig$;
 
