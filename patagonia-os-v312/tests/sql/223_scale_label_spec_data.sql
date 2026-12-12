@@ -3,12 +3,12 @@
 \set ON_ERROR_STOP 1
 begin;
 
--- Las empresas y la sucursal de las 4 listas (mismos UUID que weight-barcode.ts) + una empresa cualquiera.
-insert into companies (id, name, client_number, plan) values
-  ('ded6465d-2d7d-43d2-97df-0945e1871dbf', 'Carplat (prueba)', 9941, 'full'),
-  ('b3269949-1e03-4509-bc35-2608e6ec4bfc', 'El Abastero (prueba)', 9942, 'full'),
-  ('9c810ff0-e945-41d7-9c0c-921626a83694', 'Oliem (prueba)', 9943, 'full'),
-  ('00000000-0000-0000-0000-0000000f2001', 'Otra', 9944, 'estandar');
+-- Las empresas con los 4 ajustes por cliente (companies.features, migración 276) + una empresa cualquiera.
+insert into companies (id, name, client_number, plan, features) values
+  ('ded6465d-2d7d-43d2-97df-0945e1871dbf', 'Carplat (prueba)', 9941, 'full', array['balanza_report_peso']),
+  ('b3269949-1e03-4509-bc35-2608e6ec4bfc', 'El Abastero (prueba)', 9942, 'full', array['balanza_report_pesos', 'balanza_aura_22@b92aa128-3062-43ea-91f0-97f99469a173']),
+  ('9c810ff0-e945-41d7-9c0c-921626a83694', 'Oliem (prueba)', 9943, 'full', array['balanza_report_plu5']),
+  ('00000000-0000-0000-0000-0000000f2001', 'Otra', 9944, 'estandar', '{}');
 insert into branches (id, company_id, name) values
   ('00000000-0000-0000-0000-0000000f2101', 'ded6465d-2d7d-43d2-97df-0945e1871dbf', 'Carplat'),
   ('b92aa128-3062-43ea-91f0-97f99469a173', 'b3269949-1e03-4509-bc35-2608e6ec4bfc', 'EL ABASTERO'),

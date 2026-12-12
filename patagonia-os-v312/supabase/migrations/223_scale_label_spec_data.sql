@@ -6,8 +6,8 @@
 -- del banco de regresión con estos mismos perfiles y da idéntico que hoy.
 --
 -- Qué carga, por balanza (solo las que todavía no tienen perfil: se puede correr dos veces):
--- 1. Las 4 listas por cliente de apps/web/src/features/scales/engine/weight-barcode.ts (los UUID están acá porque son
---    un DATO, no código; label-spec.ts las tiene sin UUID en LEGACY_LIST_1070):
+-- 1. Los 4 ajustes por cliente (companies.features, migración 276; antes listas en engine/weight-barcode.ts;
+--    label-spec.ts los tiene en LEGACY_LIST_1070):
 --    - REPORT_WEIGHT_BARCODE_COMPANIES (Carplat): las Report de la empresa → 1070 "2112005" ("21" + gramos).
 --    - REPORT_PESOS_BARCODE_COMPANIES (El Abastero): las Report → 1070 "2002001" (lectura 1-6-5 en pesos).
 --    - REPORT_PLU5_WEIGHT_COMPANIES (Oliem): las Report → 1070 "2112001" (2-5-5 con peso).
@@ -39,6 +39,7 @@ declare
   v_value text;
   v_pref text;
   v_aura boolean;
+  v_feats text[];
   v_loaded int := 0;
   v_skipped int := 0;
 begin
@@ -58,11 +59,13 @@ begin
     order by sp.branch_id, sp.created_at, sp.scale_key
   loop
     v_aura := coalesce(r.model, '') ilike '%aura%';
+    -- Los ajustes por cliente salen de companies.features (migración 276 de main, 11/12/2026: antes eran UUID fijos acá).
+    select coalesce(c.features, '{}'::text[]) into v_feats from public.companies c where c.id = r.company_id;
     v_list := case
-      when r.family = 'kretz' and v_aura and r.branch_id = 'b92aa128-3062-43ea-91f0-97f99469a173' then 'aura_22'          -- El Abastero (sucursal)
-      when r.family = 'kretz' and not v_aura and r.company_id = 'ded6465d-2d7d-43d2-97df-0945e1871dbf' then 'report_peso'  -- Carplat S.A.
-      when r.family = 'kretz' and not v_aura and r.company_id = 'b3269949-1e03-4509-bc35-2608e6ec4bfc' then 'report_pesos' -- El Abastero
-      when r.family = 'kretz' and not v_aura and r.company_id = '9c810ff0-e945-41d7-9c0c-921626a83694' then 'report_plu5'  -- Oliem minimarket
+      when r.family = 'kretz' and v_aura and ('balanza_aura_22@' || r.branch_id::text) = any(v_feats) then 'aura_22'      -- El Abastero (sucursal)
+      when r.family = 'kretz' and not v_aura and 'balanza_report_peso' = any(v_feats) then 'report_peso'                  -- Carplat S.A.
+      when r.family = 'kretz' and not v_aura and 'balanza_report_pesos' = any(v_feats) then 'report_pesos'                -- El Abastero
+      when r.family = 'kretz' and not v_aura and 'balanza_report_plu5' = any(v_feats) then 'report_plu5'                  -- Oliem minimarket
     end;
 
     if v_list is not null then
@@ -129,10 +132,16 @@ begin
   end loop;
 
   raise notice '223: % balanzas con perfil cargado, % sin perfil', v_loaded, v_skipped;
-  -- Listas de clientes sin la balanza registrada: con 'balanzas_v2' esa balanza se leería con el formato de la sucursal.
-  if not exists (select 1 from public.scale_profiles where branch_id = 'b92aa128-3062-43ea-91f0-97f99469a173' and family = 'kretz' and coalesce(model, '') ilike '%aura%') then
-    raise notice '223: la Aura con inicio 22 (sucursal de El Abastero) no está registrada: no encender balanzas_v2 ahí hasta registrarla';
-  end if;
+  -- Ajuste de cliente sin la balanza registrada: con 'balanzas_v2' esa balanza se leería con el formato de la sucursal.
+  for r in
+    select c.name, f
+    from public.companies c, unnest(coalesce(c.features, '{}'::text[])) f
+    where f like 'balanza_aura_22@%'
+      and not exists (select 1 from public.scale_profiles sp where sp.branch_id::text = substr(f, length('balanza_aura_22@') + 1)
+                      and sp.family = 'kretz' and coalesce(sp.model, '') ilike '%aura%')
+  loop
+    raise notice '223: la Aura con inicio 22 (%) no está registrada: no encender balanzas_v2 ahí hasta registrarla', r.name;
+  end loop;
   return jsonb_build_object('cargadas', v_loaded, 'sin_perfil', v_skipped);
 end
 $mig$;
