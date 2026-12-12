@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { installFakeLocalStorage } from "../test-fake-storage";
 import { buildSendJobResult } from "../job-log";
-import { setScaleFrameTimeoutForTests } from "../../inventory/scale-serial";
+import { setScaleFrameTimeoutForTests, setScaleOpenRetryPauseForTests } from "../../inventory/scale-serial";
 import { barcodeOk, expectation, faultCatalog, FOREIGN, makeHarness, MODEL_LABEL, onScale, productProblemOnScale, scaleRecords, type Harness, type ModelId, type Variant } from "./test-envios-harness";
 import { FAULT_KINDS, opClasses, type Fault, type FaultKind, type OpRecord } from "./test-scale-sims";
 import type { PreparedSync, SyncOutcome } from "./types";
@@ -30,6 +30,8 @@ Object.defineProperty(globalThis, "navigator", { value: { serial }, configurable
 installFakeLocalStorage();
 // La Report simulada contesta al instante: no hace falta esperar 2 s cada respuesta que no llega.
 setScaleFrameTimeoutForTests(60);
+// Los reintentos de apertura del cable (main, RPX de Darío 02/12) esperan 0,3–1,5 s en la vida real; acá, 2 ms.
+setScaleOpenRetryPauseForTests(2);
 
 const noop = () => {};
 const V1: Variant = { v2: false, zone: false };

@@ -33,8 +33,11 @@ caso Don Roque y (3) dejó el diagnóstico de los clientes actuales.
    razonable cobraba igual.
 2. **La prueba de etiqueta de "Mi balanza" daba por buena esa misma lectura.** Decía "Etiqueta leída bien" con el
    formato de fábrica.
-3. **El formato Systel "producto + importe" no se entendía** (`configFromSystelTemplate` devolvía null).
-   `20PPPPIIIIII` es el formato general más común de los clientes Systel.
+3. **El formato Systel "producto + importe" no se entiende** (`configFromSystelTemplate` devuelve null).
+   `20PPPPIIIIII` es el formato general más común de los clientes Systel. **Se dejó como está a propósito:** ese
+   lector lo usa la caja de clientes que hoy cobran bien (piloto Systel, perfiles leídos), y cambiarlo cambiaba la
+   lectura de una etiqueta real de El Dorado. Regla del dueño (12/12): lo que anda no se toca. Don Roque y cualquier
+   sucursal sin formato quedan cubiertos por la pregunta de la primera etiqueta.
 4. **Desalineación con `main`.** 128 cambios atrás y 14 conflictos. `main` movió las listas por cliente a
    `companies.features` (276) y borró `engine/weight-barcode.ts`; la 223 seguía con UUID fijos.
 5. **Diagnóstico de producción** (`scripts/diagnostico-balanzas.sql`, solo lectura, 11/12):
@@ -63,7 +66,8 @@ caso Don Roque y (3) dejó el diagnóstico de los clientes actuales.
 | Merge con `main`: permisos (`scales.send` + `whatsapp.use`), funciones sin sesión, Mostrador (props de main + perfiles v2), Kretz y Mi balanza con `scale-flags.ts`, se acepta el borrado de `weight-barcode.ts` | `Sale.tsx`, `useSaleTicket.ts`, `SaleTicketPanel.tsx`, `scan-resolve.ts`, `kretz.ts`, `MyScale.tsx`, `LabelTestBox.tsx`, `permissions.ts`, `admin-service.ts`, `AdminCreateClient.tsx`, `ProductsLookup.tsx`, `help-chat/index.ts`, `publicar.yml` |
 | **Sin formato, ninguna etiqueta se cobra sola.** Se prueban 8 formatos de clientes reales (`UNKNOWN_FORMAT_CANDIDATES`), se muestran las lecturas con sentido (aunque sea una) y la elegida queda guardada para la sucursal. La siguiente entra sola. | `sale/scale-label-resolver.ts`, `sale/scale-label-choice.ts`, `sale/useSaleTicket.ts`, `sale/Sale.tsx` |
 | **Prueba de etiqueta que confirma contra el papel.** Sin formato: "Elegí lo que dice el papel" y se guarda. Con formato: "Sí, es lo mismo" / "No coincide", y si no coincide ofrece las otras lecturas. Lo que lee un perfil Systel sigue como antes. | `scales/label-test.ts`, `scales/LabelTestBox.tsx` |
-| Systel producto + importe, en pesos o centavos según `amountDecimals` de la balanza | `sale/systel-label-format.ts`, `scales/engine/adapters/systel.ts` |
+| Prueba de fallas de envío Kretz: se cortaba a los 240 s también en CI, porque main agregó reintentos con pausa al abrir el cable (RPX de Darío). En la vida real la pausa sigue igual; en la prueba es de 2 ms | `inventory/scale-serial.ts`, `scales/engine/envios-fallas.test.ts` |
+| La 222 agrega `balanzas_v2` al lado de `freezer` (en una base nueva fallaba la migración) | `supabase/migrations/222_scale_label_spec.sql` |
 | La 223 toma los ajustes por cliente de `companies.features` | `supabase/migrations/223_scale_label_spec_data.sql`, `tests/sql/223_scale_label_spec_data.sql` |
 | Diagnóstico de solo lectura | `scripts/diagnostico-balanzas.sql` |
 | La excepción de UUID para el archivo borrado se saca | `scales/no-client-ids.test.ts` |
@@ -80,8 +84,9 @@ resultado, otra fuente de datos. Las 219–231 siguen siendo exclusivas de este 
 |---|---|
 | Tipos (web + api) después del merge y de cada cambio | sin errores |
 | Caja, Systel, balanzas, prueba de etiqueta, comparativa de escenarios reales (E1–E3x), banco de 81 etiquetas reales y equivalencia 223 | todas bien |
-| Nuevas: `sale/scale-label-unknown-format.test.ts` (Don Roque, TripleS E15, lecturas repetidas, código mal leído, código propio, sucursal calibrada) y casos nuevos en `label-test.test.ts` y `systel-label-format.test.ts` | todas bien |
-| Suite completa en esta PC (Windows) | 1.899 de 1.903 bien. Fallaban la excepción de UUID (ya arreglada) y las matrices de "inyección de fallas" de Kretz, que se cortan a los 240 s en esta PC; en CI (Linux) pasaban el 28/11. Confirmar con el CI de la rama. |
+| Nuevas: `sale/scale-label-unknown-format.test.ts` (Don Roque, TripleS E15, lecturas repetidas, código mal leído, código propio, sucursal calibrada) y casos nuevos en `label-test.test.ts` | todas bien |
+| Banco de 81 etiquetas reales: **ninguna cambia su lectura** respecto de hoy | bien |
+| Prueba de fallas de envío Kretz | 14 de 14 (antes se cortaba a los 240 s) |
 | Migraciones desde cero + pruebas SQL | CI de la rama |
 
 **Pruebas físicas: ninguna nueva.** Nada de esto se probó con una balanza real.
@@ -93,7 +98,7 @@ resultado, otra fuente de datos. Las 219–231 siguen siendo exclusivas de este 
 | Kretz Report LT / NX / NX2 | real | real (1070 comprobados: 2002005, 2112005, 2002001, 2112001) | no | real |
 | Kretz RPX (DB9) | parcial | real con un cliente (escucha) | no | real |
 | Kretz Aura / Aura Eco | real | real | no (solo Pre-Empaque) | real (TOTAL y Pre-Empaque) |
-| Systel Cuora Max 6.x / 7.0 | real | real | real | real |
+| Systel Cuora Max 6.x / 7.0 | real | real | real | real (producto + importe: solo con la pregunta de la primera etiqueta) |
 | Systel Cuora 2 | lectura | no | no | por formato |
 | Systel Cuora Neo | no (CSV por FTP) | no | no | por formato |
 | Sin conexión que imprime código | — | — | — | con la confirmación de la primera etiqueta |

@@ -146,6 +146,13 @@ export function setScaleFrameTimeoutForTests(ms: number): void {
   frameTimeoutMs = ms;
 }
 
+/** Pausa base entre reintentos de apertura del cable (ver ensureOpen). Solo las pruebas la achican. */
+let openRetryPauseMs = 300;
+
+export function setScaleOpenRetryPauseForTests(ms: number): void {
+  openRetryPauseMs = ms;
+}
+
 export async function isScalePortPaired(): Promise<boolean> {
   if (!isScaleSerialSupported()) return false;
   if (cachedPort) return true;
@@ -323,12 +330,12 @@ async function ensureOpen(port: SerialPort, baudRate: number): Promise<void> {
       const prime = attempt % 2 === 0 ? (baudRate === 4800 ? 115200 : 4800) : baudRate === 115200 ? 4800 : 115200;
       try {
         await port.open({ baudRate: prime, dataBits: 8, stopBits: 1, parity: "none" });
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, openRetryPauseMs / 2));
         await port.close();
       } catch {
         // si tampoco abre en otra velocidad, se espera y se reintenta igual
       }
-      await new Promise((r) => setTimeout(r, 300 + 300 * attempt));
+      await new Promise((r) => setTimeout(r, openRetryPauseMs * (1 + attempt)));
     }
   }
   cachedPortOpenKey = key;
