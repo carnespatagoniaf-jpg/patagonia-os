@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { LogOut, Menu, PlayCircle } from "lucide-react";
-import { navGroups, visibleItem, type VisibleItem } from "./nav";
+import { envasadoNavGroups, fiambreriaNavGroups, frigoNavGroups, navGroups, repartoNavGroups, supermercadoNavGroups, visibleItem, type VisibleItem } from "./nav";
 import { TUTORIALS_PLAYLIST, tutorialsFor, youtubeUrl } from "./tutorials";
 import { useAuth } from "../features/auth/AuthProvider";
-import { PLAN_LABELS, canAccessPage, planAllows, profilePlan, type Page } from "../features/auth/permissions";
+import { PLAN_LABELS, canAccessPage, companySystem, hiddenInBranch, isReparto, planAllows, profilePlan, type Page } from "../features/auth/permissions";
 
 /**
  * Facturas (ARCA) visible para todos (decisión del dueño, 14/10): se cargan los datos fiscales y se ven los pasos de
@@ -13,13 +13,13 @@ const SHOW_INVOICING = true;
 import { useActiveBranch } from "../features/branches/BranchProvider";
 import { TrialBanner } from "./TrialBanner";
 import { NewsBanner } from "./NewsBanner";
-import { UpdateBanner } from "./UpdateBanner";
 import { authErrorText } from "../lib/auth-errors";
 import { useInvoiceRetry } from "../features/invoicing/useInvoiceRetry";
 import { HelpChat } from "../features/help/HelpChat";
 import { OrdersAlert } from "../features/orders/OrdersAlert";
 import { daySummary } from "../features/orders/orders-logic";
 import { useOrdersToday } from "../features/orders/useOrdersToday";
+import { useWhatsAppUnread } from "../features/whatsapp/useWhatsAppUnread";
 import { localDateIso } from "../features/shifts/format";
 
 export type { Page };
@@ -31,7 +31,10 @@ interface Props {
 }
 
 function BranchSwitcher() {
-  const { branchId, branches, canSwitch, canManage, setBranchId, addBranch, renameBranch } = useActiveBranch();
+  const { branchId, branches, canSwitch, canManage: canManageBranches, setBranchId, addBranch, renameBranch } = useActiveBranch();
+  // Sistema de Reparto (246): sin sucursales. Se puede mirar el depósito o un camión, pero no crear ni renombrar acá.
+  const { profile } = useAuth();
+  const canManage = canManageBranches && !isReparto(profile);
   const [showNewForm, setShowNewForm] = useState(false);
   const [newName, setNewName] = useState("");
   const [showRename, setShowRename] = useState(false);
@@ -45,7 +48,7 @@ function BranchSwitcher() {
     return currentName ? <div className="branch-switcher-label">{currentName}</div> : null;
   }
 
-  // A cargo de varios locales (plan Empresa): elige entre los suyos, sin crear ni renombrar.
+  // A cargo de varios locales (plan Empresa), o un Reparto: elige entre los suyos, sin crear ni renombrar.
   if (!canManage) {
     return (
       <div className="branch-switcher">
@@ -204,10 +207,14 @@ export function Layout({ page, onPageChange, children }: Props) {
   const ordersEnabled = canAccessPage(profile, "orders");
   const ordersToday = useOrdersToday(branchId, ordersEnabled);
   const ordersOpenToday = ordersEnabled ? daySummary(ordersToday.today, localDateIso(ordersToday.now), ordersToday.now).open : 0;
+  // WhatsApp (migración 217): cuántos mensajes sin leer, en el menú.
+  const whatsappUnread = useWhatsAppUnread(canAccessPage(profile, "whatsapp"));
   // Solo desde la PC del dueño o de un administrador: no hace falta que cada caja y cada pestaña le pregunten a ARCA.
   useInvoiceRetry(Boolean(profile?.company_id) && (profile?.role === "owner" || profile?.role === "admin"));
-  const allowed = (target: Page) => canAccessPage(profile, target) && (target !== "invoicing" || SHOW_INVOICING);
-  const visibleGroups = navGroups
+  const allowed = (target: Page) => canAccessPage(profile, target) && !hiddenInBranch(profile, target, branchId) && (target !== "invoicing" || SHOW_INVOICING);
+  // Sistema de Reparto (246), Frigorífico (247) y Envasado (249): cada uno su menú. El resto de las empresas, el de siempre.
+  const menus = { comercial: navGroups, reparto: repartoNavGroups, frigorifico: frigoNavGroups, envasado: envasadoNavGroups, fiambreria: fiambreriaNavGroups, supermercado: supermercadoNavGroups };
+  const visibleGroups = menus[companySystem(profile)]
     .map((group) => ({ ...group, items: group.items.map((item) => visibleItem(item, allowed)).filter((item): item is VisibleItem => item !== null) }))
     .filter((group) => group.items.length > 0);
   const currentItem = visibleGroups.flatMap((g) => g.items).find((i) => i.pages.includes(page));
@@ -217,6 +224,12 @@ export function Layout({ page, onPageChange, children }: Props) {
     onPageChange(target);
     setMenuOpen(false);
   }
+  // Si se pasa a un local donde esta pantalla está escondida (ej. Mostrador en la Planta), va a la primera que tenga.
+  const hiddenHere = hiddenInBranch(profile, page, branchId);
+  const firstHere = visibleGroups[0]?.items[0]?.page;
+  useEffect(() => {
+    if (hiddenHere && firstHere) onPageChange(firstHere);
+  }, [hiddenHere, firstHere, onPageChange]);
 
   return (
     <div className="app-shell">
@@ -252,6 +265,9 @@ export function Layout({ page, onPageChange, children }: Props) {
                 >
                   <Icon size={19} />
                   {label}
+                  {target === "whatsapp" && whatsappUnread > 0 && (
+                    <span className="nav-count" aria-label={`${whatsappUnread} mensajes sin leer`}>{whatsappUnread}</span>
+                  )}
                   {target === "orders" && ordersOpenToday > 0 && (
                     <span className="nav-count" aria-label={`${ordersOpenToday} pedidos para hoy`}>{ordersOpenToday}</span>
                   )}
@@ -271,7 +287,6 @@ export function Layout({ page, onPageChange, children }: Props) {
       </aside>
 
       <main className="main-content">
-        <UpdateBanner />
         <TrialBanner />
         <NewsBanner onPageChange={onPageChange} />
         {ordersEnabled && page !== "orders" && (

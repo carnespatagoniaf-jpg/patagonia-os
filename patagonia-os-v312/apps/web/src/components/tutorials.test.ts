@@ -9,8 +9,14 @@ describe("Videos tutoriales por pantalla", () => {
   });
 
   it("un video todavía sin subir no aparece", () => {
-    assert.deepEqual(tutorialsFor("creditors"), []);
+    assert.deepEqual(tutorialsFor("route"), []);
     assert.ok(tutorialsFor("sale").every((t) => t.youtubeId !== ""));
+  });
+
+  it("los videos nuevos aparecen en su pantalla", () => {
+    assert.equal(tutorialsFor("creditors")[0].title, "Deudas");
+    assert.equal(tutorialsFor("freezer")[0].title, "El freezer");
+    assert.ok(tutorialsFor("branches").some((t) => t.title === "Precios por zona"));
   });
 
   it("una pantalla sin video no muestra nada", () => {

@@ -2,6 +2,7 @@ import { supabase } from "../../lib/supabase";
 import type { Plan } from "../auth/permissions";
 import type { CompanyUsage, Lead, LeadStage } from "./sales-pipeline";
 import type { KommoSyncStatus } from "./contacts";
+import type { DemoMeeting } from "./meetings";
 import type { MpSubscription } from "./mercadopago";
 import type { Currency, FinKind, FinOverview, FinPartner } from "./finance";
 import { toError } from "../../lib/supabase-error";
@@ -214,11 +215,16 @@ export const COMPANY_FEATURES: { key: string; label: string; short: string }[] =
   { key: "costo_parejo", label: "Despiece: costo parejo por kilo (todos los cortes cuestan lo mismo)", short: "Costo parejo" },
   { key: "traer_balanza", label: "Mis balanzas: traer a Patagonia los productos de la balanza", short: "Traer de balanza" },
   { key: "pedidos", label: "Pedidos de clientes (anotar, avisar el día del retiro y planificar)", short: "Pedidos" },
+  { key: "delivery", label: "Delivery: pedidos con envío, cadete con su link, cobro en la puerta y rendición (junto con Pedidos)", short: "Delivery" },
   { key: "pedidos_tienda", label: "Pedidos para venta online: el dueño también los carga y se cobran en Mostrador (junto con Pedidos)", short: "Pedidos del dueño" },
   { key: "sin_carniceria", label: "No es carnicería: sin Despiece ni balanzas, productos por unidad y con variantes", short: "No es carnicería" },
   { key: "etiquetas_caja", label: "Etiquetas de cajas del frigorífico: Mostrador lee producto y kilos de la caja", short: "Etiquetas de cajas" },
   { key: "precios_excel", label: "Precios por local desde Excel (Sucursales → Precios por zona: bajar y subir la planilla)", short: "Precios por local en Excel" },
   { key: "freezer", label: "Freezer: qué hay guardado en el freezer de cada local (con la etiqueta de la balanza; sale solo al venderlo)", short: "Freezer" },
+  { key: "productos_por_local", label: "Productos propios de cada local: lo que se carga o importa en un local queda solo para ese local (sus códigos no chocan con los del otro)", short: "Productos por local" },
+  { key: "whatsapp", label: "WhatsApp en la caja para un plan menor a Full (en Full, Empresa y Planta ya viene)", short: "WhatsApp" },
+  { key: "caja_primer_conteo", label: "Cierre de caja a ciegas para todos (también el dueño): se cuenta y se cierra en un paso, sin ver antes cuánto tendría que haber ni volver a contar", short: "Cierre sin volver" },
+  { key: "qr_mercado_pago", label: "QR de Mercado Pago en la caja: la pantalla muestra un QR con el importe y la venta se guarda sola al acreditarse el pago", short: "QR Mercado Pago" },
   { key: "balanzas_v2", label: "Balanzas v2: cada balanza con su perfil de etiqueta; Mostrador le pregunta a cada balanza del local (migraciones 222/223)", short: "Balanzas v2" }
 ];
 
@@ -399,6 +405,45 @@ export async function listLeads(): Promise<Lead[]> {
     repliedAt: row.replied_at ?? null,
     kommoContactId: row.kommo_contact_id ?? null
   }));
+}
+
+/** Reuniones (demos) agendadas por la página de Google (migración 283). */
+export async function listDemoMeetings(): Promise<DemoMeeting[]> {
+  if (!supabase) return [];
+
+  const { data, error } = await supabase.rpc("list_demo_meetings");
+  if (error) throw toError(error);
+
+  interface Row {
+    lead_id: string; business_name: string; contact_name: string | null; phone: string | null; city: string | null; stage: LeadStage;
+    company_id: string | null; demo_at: string; meet_link: string | null; email: string | null; branches: string | null; scale: string | null;
+    current_system: string | null; cancelled_at: string | null; note: string | null;
+  }
+  return ((data ?? []) as Row[]).map((row) => ({
+    leadId: row.lead_id,
+    businessName: row.business_name,
+    contactName: row.contact_name,
+    phone: row.phone,
+    city: row.city,
+    stage: row.stage,
+    companyId: row.company_id,
+    demoAt: row.demo_at,
+    meetLink: row.meet_link,
+    email: row.email,
+    branches: row.branches,
+    scale: row.scale,
+    currentSystem: row.current_system,
+    cancelledAt: row.cancelled_at,
+    note: row.note
+  }));
+}
+
+/** "Ya vio la demo": el interesado pasa a la etapa Demo (si estaba en Contacto o Perdido). */
+export async function markDemoSeen(leadId: string): Promise<void> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+
+  const { error } = await supabase.rpc("mark_demo_seen", { p_lead_id: leadId });
+  if (error) throw toError(error);
 }
 
 /** Estado de la sincronización con Kommo (migración 208). Null si falta la migración o no hay datos. */

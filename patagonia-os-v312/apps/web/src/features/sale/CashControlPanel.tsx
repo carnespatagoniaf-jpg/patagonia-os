@@ -24,6 +24,11 @@ import {
 } from "./cash-control-service";
 import { hasPosVoidPin, listOfflineSaleMoves, listPosVoidedSales, setPosVoidPin, type OfflineSaleMove, type VoidedSale } from "./pos-shift-service";
 import { delayLabel, isValidAuthPin, minutesBetween } from "./void-sale";
+import type { SupervisorRules } from "./supervisor";
+import { SupervisorRulesBlock } from "./SupervisorRulesBlock";
+import { PointSettingsBlock } from "./PointSettingsBlock";
+import { QrSettingsBlock } from "./QrSettingsBlock";
+import type { TreasuryAccount } from "@patagonia/domain";
 
 // "Control de caja" para el dueño/admin, abajo de Mostrador (migraciones 117 y 164):
 // los retiros de dinero sin contar (papelitos), el control de la balanza opcional,
@@ -439,7 +444,7 @@ function OfflineMovesBlock({ moves }: { moves: OfflineSaleMove[] }) {
   );
 }
 
-export function CashControlPanel({ branchId, onMessage, adjust, onVoidPinChange, refreshKey, scaleCloseControl, onScaleCloseControlChange }: {
+export function CashControlPanel({ branchId, onMessage, adjust, onVoidPinChange, refreshKey, scaleCloseControl, onScaleCloseControlChange, supervisor, requireUnlock, point, qr }: {
   branchId: string;
   onMessage: (m: string) => void;
   adjust: Adjust;
@@ -448,6 +453,14 @@ export function CashControlPanel({ branchId, onMessage, adjust, onVoidPinChange,
   refreshKey: number;
   scaleCloseControl: boolean;
   onScaleCloseControlChange: (enabled: boolean) => void;
+  /** Supermercado (migración 261): reglas de la clave del supervisor. */
+  supervisor?: { rules: SupervisorRules; hasPin: boolean | null; onSaved: (rules: SupervisorRules) => void };
+  /** Caja a ciegas estricta: abrir este panel (que muestra cómo cerró cada cajera) pide la clave del supervisor. */
+  requireUnlock?: () => Promise<boolean>;
+  /** Supermercado (migración 261): posnet integrado de Mercado Pago. */
+  point?: { accounts: TreasuryAccount[]; onChanged: () => void };
+  /** QR de Mercado Pago con el importe en la pantalla de la caja (286, todas las empresas). */
+  qr?: { accounts: TreasuryAccount[]; multiRegister: boolean; onChanged: () => void };
 }) {
   const [open, setOpen] = useState(false);
   const [safes, setSafes] = useState<SafeAccount[]>([]);
@@ -491,7 +504,15 @@ export function CashControlPanel({ branchId, onMessage, adjust, onVoidPinChange,
     <section className="panel" style={{ marginTop: 18 }}>
       <div className="panel-title">
         <h2>Control de caja</h2>
-        <button className="secondary" onClick={() => setOpen((v) => !v)}>{open ? "Ocultar" : "Ver retiros, anuladas y cierres"}</button>
+        <button
+          className="secondary"
+          onClick={async () => {
+            if (!open && requireUnlock && !(await requireUnlock())) return;
+            setOpen((v) => !v);
+          }}
+        >
+          {open ? "Ocultar" : requireUnlock ? "Ver retiros, anuladas y cierres (clave del supervisor)" : "Ver retiros, anuladas y cierres"}
+        </button>
       </div>
       {!open ? (
         <p className="muted" style={{ margin: 0 }}>Los retiros de dinero para contar, las ventas anuladas y cómo cerró cada cajera.</p>
@@ -510,7 +531,10 @@ export function CashControlPanel({ branchId, onMessage, adjust, onVoidPinChange,
             </>
           )}
 
+          {supervisor && <SupervisorRulesBlock rules={supervisor.rules} hasPin={supervisor.hasPin} onSaved={supervisor.onSaved} onMessage={onMessage} />}
           <VoidPinBlock onMessage={onMessage} onChange={onVoidPinChange} />
+          {qr && <QrSettingsBlock branchId={branchId} accounts={qr.accounts} multiRegister={qr.multiRegister} onMessage={onMessage} onChanged={qr.onChanged} />}
+          {point && <PointSettingsBlock branchId={branchId} accounts={point.accounts} onMessage={onMessage} onChanged={point.onChanged} />}
           <VoidedSalesBlock sales={voided} />
           <OfflineMovesBlock moves={moves} />
 

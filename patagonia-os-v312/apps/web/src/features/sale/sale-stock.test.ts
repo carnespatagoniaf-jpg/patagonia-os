@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Product } from "@patagonia/domain";
-import { applySoldToStock } from "./sale-stock";
+import { applySoldToStock, shouldReloadCatalog } from "./sale-stock";
 
 function product(id: string, stock: number, over: Partial<Product> = {}): Product {
   return { id, code: id, name: id, unit: "kg", cost: 0, priceRetail: 0, stock, minStock: 0, ...over };
@@ -48,4 +48,11 @@ describe("applySoldToStock", () => {
     const next = applySoldToStock([product("asado", 0.5)], [{ productId: "asado", quantity: 1 }]);
     assert.equal(next[0].stock, -0.5);
   });
+});
+
+it("catálogo grande: no se baja entero después de cada venta", () => {
+  const now = 1_000_000_000;
+  assert.equal(shouldReloadCatalog(500, now - 1000, now), true);
+  assert.equal(shouldReloadCatalog(30000, now - 60_000, now), false);
+  assert.equal(shouldReloadCatalog(30000, now - 11 * 60_000, now), true);
 });

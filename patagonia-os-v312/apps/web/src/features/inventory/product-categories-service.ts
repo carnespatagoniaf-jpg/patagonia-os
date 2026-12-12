@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase";
+import { withOfflineCache } from "../../lib/offline-caja";
 import { toError } from "../../lib/supabase-error";
 
 export interface ProductCategory {
@@ -8,11 +9,13 @@ export interface ProductCategory {
 }
 
 export async function listProductCategories(): Promise<ProductCategory[]> {
-  if (!supabase) return [];
+  return withOfflineCache("categories", async () => {
+    if (!supabase) return [];
 
-  const { data, error } = await supabase.from("product_categories").select("id,name,sort_order").order("sort_order");
-  if (error) throw toError(error);
-  return (data ?? []).map((row) => ({ id: row.id, name: row.name, sortOrder: row.sort_order }));
+    const { data, error } = await supabase.from("product_categories").select("id,name,sort_order").order("sort_order");
+    if (error) throw toError(error);
+    return (data ?? []).map((row) => ({ id: row.id, name: row.name, sortOrder: row.sort_order }));
+  });
 }
 
 export async function reorderProductCategory(id: string, direction: "up" | "down"): Promise<void> {

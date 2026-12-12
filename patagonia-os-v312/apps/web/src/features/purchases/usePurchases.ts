@@ -12,6 +12,7 @@ import {
   listSupplierPayments,
   registerSupplierPayment,
   updatePurchaseDate,
+  setPurchaseTaxes,
   updatePurchaseItem,
   updateSupplierPayment,
   voidPurchase,
@@ -100,13 +101,14 @@ export function usePurchases() {
       supplierId: string,
       purchaseDate: string,
       invoiceNumber: string | undefined,
-      lines: PurchaseLineInput[]
+      lines: PurchaseLineInput[],
+      taxAmount = 0
     ) => {
       if (!branchId) throw new Error("Tu usuario no tiene sucursal asignada.");
 
       if (!isSupabaseConfigured) {
         const purchaseId = crypto.randomUUID();
-        const total = purchaseTotal(lines);
+        const total = purchaseTotal(lines) + taxAmount;
         const purchase: Purchase = {
           id: purchaseId,
           branchId,
@@ -143,7 +145,7 @@ export function usePurchases() {
         return { id: purchaseId, total, carcass: [] };
       }
 
-      const input: CreatePurchaseInput = { branchId, supplierId, purchaseDate, invoiceNumber, items: lines };
+      const input: CreatePurchaseInput = { branchId, supplierId, purchaseDate, invoiceNumber, items: lines, taxAmount };
       const result = await createPurchase(input);
       await loadSupplier(supplierId);
       return result;
@@ -166,9 +168,10 @@ export function usePurchases() {
               return { ...item, quantity, unitPrice, lineTotal: quantity * unitPrice };
             });
           }
+          const sumItems = (list: PurchaseItem[] | undefined) => (list ?? []).reduce((sum, i) => sum + i.lineTotal, 0);
           const nextPurchases = ledger.purchases.map((p) =>
             p.id === purchaseId
-              ? { ...p, total: (nextItems[purchaseId] ?? []).reduce((sum, i) => sum + i.lineTotal, 0) }
+              ? { ...p, total: sumItems(nextItems[purchaseId]) + (p.total - sumItems(ledger.items[purchaseId])) }
               : p
           );
           return { ...current, [supplierId]: { ...ledger, purchases: nextPurchases, items: nextItems } };
@@ -178,6 +181,25 @@ export function usePurchases() {
       }
 
       await updatePurchaseItem(itemId, quantity, unitPrice);
+      await loadSupplier(supplierId);
+    },
+    [loadSupplier]
+  );
+
+  const editTaxes = useCallback(
+    async (supplierId: string, purchaseId: string, taxAmount: number) => {
+      if (!isSupabaseConfigured) {
+        setDemoLedgers((current) => {
+          const ledger = current[supplierId];
+          if (!ledger) return current;
+          const lines = (ledger.items[purchaseId] ?? []).reduce((sum, i) => sum + i.lineTotal, 0);
+          const nextPurchases = ledger.purchases.map((p) => (p.id === purchaseId ? { ...p, total: lines + taxAmount } : p));
+          return { ...current, [supplierId]: { ...ledger, purchases: nextPurchases } };
+        });
+        await loadSupplier(supplierId);
+        return;
+      }
+      await setPurchaseTaxes(purchaseId, taxAmount);
       await loadSupplier(supplierId);
     },
     [loadSupplier]
@@ -296,5 +318,5 @@ export function usePurchases() {
     [loadSupplier]
   );
 
-  return { purchases, items, payments, adjustments, balance, loading, error, branchId, loadSupplier, create, editItem, editPurchaseDate, registerPayment, updatePayment, removePayment, voidPurchase: voidPurchaseEntry };
+  return { purchases, items, payments, adjustments, balance, loading, error, branchId, loadSupplier, create, editItem, editTaxes, editPurchaseDate, registerPayment, updatePayment, removePayment, voidPurchase: voidPurchaseEntry };
 }

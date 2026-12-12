@@ -1,6 +1,7 @@
 import type { Product } from "@patagonia/domain";
 import { formatMoney } from "../shifts/format";
 import type { ScanChoice } from "./scan-resolve";
+import type { ScaleConfig } from "./scale-barcode";
 
 /**
  * Opciones que se muestran cuando una etiqueta de balanza es AMBIGUA (regla de oro, 26/11): nombre del producto, kilos
@@ -20,6 +21,11 @@ export interface LabelChoiceOption {
   title: string;
   detail?: string;
   pick: ScanChoice | SystelChoice;
+  /**
+   * Sucursal SIN formato de balanza guardado (calibración en el momento, 11/12/2026): el formato con el que se leyó esta
+   * opción. Al elegirla, queda guardado como el formato de la sucursal y la próxima etiqueta ya no pregunta.
+   */
+  learn?: ScaleConfig;
 }
 
 const qtyText = (q: number, unit: string) => (unit === "kg" ? `${q.toLocaleString("es-AR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg` : `${q} u.`);

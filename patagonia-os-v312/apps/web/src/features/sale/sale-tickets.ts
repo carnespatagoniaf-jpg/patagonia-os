@@ -1,3 +1,4 @@
+import { remitoHeaderLines } from "./remito-x";
 import type { TreasuryAccount } from "@patagonia/domain";
 import type { PosShiftVale } from "../employees/employees-service";
 import type { CloseShiftResult, PosShiftAdjustment, PosShiftSupplierPayment } from "./pos-shift-service";
@@ -33,6 +34,15 @@ export function buildReceiptTicket(receiptToPrint: ReceiptState, branchName?: st
   t.bodySize(settings, true);
   if (receiptToPrint.invoice) {
     invoiceHeader(t, receiptToPrint.invoice, settings.lineWidth, settings.font === "b" ? "b" : "a");
+  } else if (receiptToPrint.remito) {
+    const [title, ...rest] = remitoHeaderLines(receiptToPrint.remito);
+    t.align("center").bold(true).doubleSize(true).line(title).doubleSize(false).bold(false);
+    t.line(rest[0]);
+    if (branchName) t.line(branchName);
+    t.align("left").separator("-", settings.lineWidth);
+    t.line(ticketDateTime(receiptToPrint.soldAt));
+    for (const l of rest.slice(1)) t.line(l);
+    t.separator("-", settings.lineWidth);
   } else {
     t.align("center").bold(true).line("COMPROBANTE INTERNO").bold(false);
     // Sin factura, el papel lo tiene que decir (es lo que se lleva el cliente).

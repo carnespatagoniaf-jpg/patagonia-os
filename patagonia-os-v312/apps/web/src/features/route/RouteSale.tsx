@@ -39,9 +39,11 @@ import {
   type RouteCatalog,
   type Vehicle
 } from "./route-service";
+import { RouteSheet } from "./RouteSheet";
 
 const VEHICLES_KEY = "patagonia-route-vehicles";
 const CHOSEN_KEY = "patagonia-route-vehicle";
+const MODE_KEY = "patagonia-route-mode";
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -96,8 +98,29 @@ export function RouteSale() {
   const [invoiceDraft, setInvoiceDraft] = useState<InvoiceDraft>(emptyInvoiceDraft());
   const [receipt, setReceipt] = useState<QueuedRouteSale | null>(null);
   const [receiptInvoice, setReceiptInvoice] = useState<InvoicePrint | null>(null);
+  // Hoja de ruta (migración 245) o venta suelta. "Vender" desde la hoja abre la venta con el cliente elegido y, al
+  // terminar, vuelve a la hoja.
+  const [mode, setMode] = useState<"sheet" | "sell">(() => (readJson<string>(MODE_KEY, "sheet") === "sell" ? "sell" : "sheet"));
+  const [fromSheet, setFromSheet] = useState(false);
   const syncing = useRef(false);
   const qtyRef = useRef<HTMLInputElement>(null);
+
+  function changeMode(next: "sheet" | "sell") {
+    setMode(next);
+    setFromSheet(false);
+    saveJson(MODE_KEY, next);
+  }
+
+  function sellFromSheet(id: string) {
+    setCustomerId(id);
+    setCustomerSearch("");
+    setLines([]);
+    setPayText("");
+    setMessage("");
+    setMode("sell");
+    setFromSheet(true);
+    window.scrollTo({ top: 0 });
+  }
 
   // Camión: el vendedor tiene el suyo fijo (su usuario está asignado a ese camión); dueño/admin elige.
   const myVehicle = vehicles.find((v) => v.id === profile?.branch_id);
@@ -381,7 +404,11 @@ export function RouteSale() {
             Mandar por WhatsApp{wa ? "" : " (elegís el contacto)"}
           </a>
           <button className="secondary" style={bigButton()} onClick={() => window.print()}>Imprimir / guardar PDF</button>
-          <button style={bigButton("#1f6feb")} onClick={() => setReceipt(null)}>Nueva venta</button>
+          {fromSheet ? (
+            <button style={bigButton("#1f6feb")} onClick={() => { setReceipt(null); setFromSheet(false); setMode("sheet"); window.scrollTo({ top: 0 }); }}>Volver a la hoja de ruta</button>
+          ) : (
+            <button style={bigButton("#1f6feb")} onClick={() => setReceipt(null)}>Nueva venta</button>
+          )}
         </div>
       </div>
     );
@@ -427,7 +454,24 @@ export function RouteSale() {
         )}
       </section>
 
-      {catalog && (
+      <div className="page-tabs" role="tablist" style={{ display: "flex", gap: 6 }}>
+        <button role="tab" aria-selected={mode === "sheet"} className={mode === "sheet" ? "" : "secondary"} style={{ flex: 1, fontSize: 16 }} onClick={() => changeMode("sheet")}>
+          Hoja de ruta
+        </button>
+        <button role="tab" aria-selected={mode === "sell"} className={mode === "sell" ? "" : "secondary"} style={{ flex: 1, fontSize: 16 }} onClick={() => changeMode("sell")}>
+          Venta suelta
+        </button>
+      </div>
+
+      {mode === "sheet" && <RouteSheet vehicleId={activeVehicleId} online={online} queue={myQueue} onSell={sellFromSheet} />}
+
+      {mode === "sell" && fromSheet && (
+        <button className="link-button" style={{ justifySelf: "start" }} onClick={() => { setFromSheet(false); setMode("sheet"); setCustomerId(null); setLines([]); }}>
+          ← Volver a la hoja de ruta
+        </button>
+      )}
+
+      {mode === "sell" && catalog && (
         <>
           <section className="panel" style={{ display: "grid", gap: 8 }}>
             <h3 style={{ margin: 0 }}>1. Cliente</h3>

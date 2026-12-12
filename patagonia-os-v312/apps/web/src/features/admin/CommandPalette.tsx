@@ -10,6 +10,7 @@ const TABS: Array<{ key: string; label: string }> = [
   { key: "resumen", label: "Resumen" },
   { key: "clientes", label: "Clientes" },
   { key: "ventas", label: "Ventas" },
+  { key: "reuniones", label: "Reuniones" },
   { key: "contactos", label: "Contactos" },
   { key: "finanzas", label: "Finanzas" },
   { key: "soporte", label: "Balanzas (soporte)" }

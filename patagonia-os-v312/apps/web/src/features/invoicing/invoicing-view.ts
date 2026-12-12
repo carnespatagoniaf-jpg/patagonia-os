@@ -62,7 +62,8 @@ export function invoiceDraftError(issuer: IssuerCondition, draft: InvoiceDraft, 
   if (!draft.wanted) return null;
   const doc = digitsOnly(draft.doc);
   if (doc !== "" && !(doc.length === 11 || doc.length === 7 || doc.length === 8)) {
-    return "El documento del cliente tiene que ser un CUIT (11 números) o un DNI (7 u 8).";
+    // Clienta 09/12: puso el número de cupón de Mercado Pago ("1") en este campo y no entendía el error.
+    return `En "DNI o CUIT" quedó escrito "${draft.doc.trim()}": tiene que ser un CUIT (11 números) o un DNI (7 u 8). Si no es el documento del cliente (por ejemplo, el cupón de la tarjeta o de Mercado Pago), borralo.`;
   }
   if (doc.length === 11 && !isValidCuit(doc)) return "El CUIT del cliente no es válido: revisá los números.";
   const letter = invoiceLetterFor(issuer, draft.customerCondition);

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { applyPromotions, argentinaToday, type PromoLine, type PromoResult, type Promotion } from "../pricing/promo-engine";
+import { findByBarcode, splitQuantityPrefix, type ProductBarcode } from "../products/barcode-scan";
 import type { Product, TreasuryAccount } from "@patagonia/domain";
 import { parseAmount } from "../../lib/money";
 import { formatMoney, localDateIso } from "../shifts/format";
@@ -27,9 +29,10 @@ import type { PosShift } from "./pos-shift-service";
 import { keepCurrentLists, lineGross, lineListFor, roundToPeso, withPriceList, type PaymentRow, type TicketLine } from "./sale-model";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { findScaleTicketSale, findScaleTicketVoid, undoScaleTicketVoid } from "./scale-control-service";
-import { chargedTicketQuestion, detailedTotalKey, SAME_SALE_LABEL_QUESTION, type ChargedHit } from "./scale-repeat";
+import { chargedTicketQuestion, detailedTotalKey, SAME_SALE_LABEL_QUESTION, sameLabelNeedsQuestion, type ChargedHit } from "./scale-repeat";
 import { hourAr, undoVoidQuestion, voidedTicketQuestion } from "./scale-void-warning";
 import { parseQuantity } from "./quantity";
+import { couponDiscount, type CouponDef } from "../pricing/coupon-logic";
 import { addDetailLine, detailGroupKeys, detailRemaining } from "./ticket-detail";
 import { addDetailScan, scanTotal } from "./scale-total-detail";
 import { productPrice } from "../pricing/price-lists";
@@ -47,6 +50,17 @@ import { readScaleCode } from "./scale-profile-scan";
 
 export interface SaleTicketDeps {
   products: Product[];
+  /** Sistema Supermercado (migración 252): códigos de barras de cada producto (varios por producto), y "12*código". */
+  barcodes?: ReadonlyMap<string, ProductBarcode> | null;
+  /** Supermercado (etapa 2): con el buscador vacío, "+" y "-" cambian la cantidad del último renglón, Supr lo saca y
+   * F12 cancela el ticket. */
+  supermarketKeys?: boolean;
+  /** Supermercado (etapa 3, migración 255): promociones que la caja aplica sola. */
+  promotions?: Promotion[] | null;
+  /** Sucursal activa (para las promociones de algunas sucursales). */
+  promoBranchId?: string | null;
+  /** Supermercado (etapa 7, migración 258): pesos de los puntos que canjea el cliente; van como descuento del ticket. */
+  loyaltyDiscount?: number;
   categories: ProductCategory[];
   scaleConfig: ScaleConfig;
   /** La sucursal tiene su formato de etiquetas guardado (no el de fábrica): cuenta como lectura frente a la Systel. */
@@ -81,9 +95,19 @@ export interface SaleTicketDeps {
    * opcional).
    */
   totalNeedsDetail?: boolean;
+  /** Supermercado, fase 2 (migración 261): la clave del supervisor para quitar un producto o cancelar el ticket. Sin
+   * esto (o devolviendo true) se quita como siempre. */
+  guardRemoval?: { line?: (name: string, amount: number) => Promise<boolean>; ticket?: (amount: number, lines: number) => Promise<boolean> };
+  /** Supermercado (migración 265): el cupón cargado en este ticket. Descuenta sobre el total antes de los puntos. */
+  coupon?: CouponDef | null;
+  /**
+   * Sucursal sin formato de balanza: la persona confirmó qué dice una etiqueta y ese formato se guarda para la sucursal
+   * (scale-label-resolver.ts, UNKNOWN_FORMAT_CANDIDATES). Sin esto (Clientes), se cobra lo elegido y no se guarda nada.
+   */
+  onLearnScaleConfig?: (config: ScaleConfig) => void;
 }
 
-export function useSaleTicket({ products, categories, scaleConfig, scaleCalibrated = false, scaleConfigStatus = "ready", accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false, labelProfiles = null, totalNeedsDetail = false }: SaleTicketDeps) {
+export function useSaleTicket({ products, barcodes = null, supermarketKeys = false, promotions = null, promoBranchId = null, loyaltyDiscount = 0, categories, scaleConfig, scaleCalibrated = false, scaleConfigStatus = "ready", accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false, guardRemoval, coupon = null, labelProfiles = null, totalNeedsDetail = false, onLearnScaleConfig }: SaleTicketDeps) {
   const [search, setSearch] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -152,6 +176,7 @@ export function useSaleTicket({ products, categories, scaleConfig, scaleCalibrat
     setLabelChoice(null);
     const option = c?.options[index];
     if (!c || !option) return;
+    if (option.learn && onLearnScaleConfig) onLearnScaleConfig(option.learn);
     if (option.pick.type === "systel") {
       papers.handleScan(c.raw);
       searchInputRef.current?.focus();
@@ -167,7 +192,8 @@ export function useSaleTicket({ products, categories, scaleConfig, scaleCalibrat
   /** Clave del TOTAL de balanza que se está detallando (ticket-detail.ts), o null. */
   const [detailing, setDetailing] = useState<string | null>(null);
   /** Etiquetas de balanza escaneadas en ESTA venta (para avisar si se escanea dos veces la misma). */
-  const scannedLabels = useRef<Set<string>>(new Set());
+  // Código de etiqueta → cuándo se escaneó por última vez en esta venta (para detectar la doble lectura del lector).
+  const scannedLabels = useRef<Map<string, number>>(new Map());
   const { formats: boxFormats } = useBoxLabelFormats(boxLabels);
   // Freezer (migración 214): las etiquetas guardadas en el freezer del local. Primero la última lista guardada (así
   // anda sin conexión), después la de la base: al abrir, cada 2 minutos y cuando se vacía el ticket (después de cobrar).
@@ -244,7 +270,28 @@ export function useSaleTicket({ products, categories, scaleConfig, scaleCalibrat
     if (systelTicketPilot && systelTicketReadConfigured()) void refreshSystelLabelFormat();
     return () => void closeSystelTicketSession();
   }, [systelTicketPilot]);
-  const itemDiscountTotal = cart.reduce((sum, line) => sum + (parseAmount(itemDiscounts[line.key] || "0") || 0), 0);
+  const manualDiscountTotal = cart.reduce((sum, line) => sum + (parseAmount(itemDiscounts[line.key] || "0") || 0), 0);
+  // Promociones (migración 255): descuento de cada renglón (2x1, segunda al 50 %…) y del ticket por medio de pago.
+  const promo = useMemo(() => {
+    if (!promotions || promotions.length === 0) return { lines: {}, ticket: null } as PromoResult;
+    const today = argentinaToday();
+    const lines: PromoLine[] = cart
+      .filter((l) => l.kind === "product" && l.productId && !l.scalePending && !l.detailOf)
+      .map((l) => ({
+        key: l.key,
+        productId: l.productId ?? null,
+        categoryId: (l.productId && productById.get(l.productId)?.categoryId) || null,
+        unit: l.unit,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        manualDiscount: parseAmount(itemDiscounts[l.key] || "0") || 0
+      }));
+    const single = payments.length === 1 ? payments[0]?.accountId ?? null : null;
+    return applyPromotions(lines, promotions, { date: today.date, isoDay: today.isoDay, branchId: promoBranchId, accountId: single || null });
+  }, [promotions, cart, productById, itemDiscounts, payments, promoBranchId]);
+  const promoLineTotal = Object.values(promo.lines).reduce((t, d) => t + d.amount, 0);
+  const promoTicketDiscount = promo.ticket?.amount ?? 0;
+  const itemDiscountTotal = manualDiscountTotal + promoLineTotal;
   const saleSurchargeRaw = parseAmount(saleSurcharge || "0") || 0;
   const saleSurchargeValue = saleSurchargeMode === "percent" ? Math.round((grossTotal * saleSurchargeRaw) / 100) : saleSurchargeRaw;
   const saleDiscountRaw = parseAmount(saleDiscount || "0") || 0;
@@ -262,8 +309,10 @@ export function useSaleTicket({ products, categories, scaleConfig, scaleCalibrat
   // si no se redondea acá el total que se ve en pantalla no coincide con el
   // que exige el servidor al dividir el pago a mano.
   // Mismo redondeo que el servidor (roundToPeso): con Math.round, 1,035 kg × $14.300 quedaba $1 abajo.
-  const total = roundToPeso(Math.max(grossTotal - itemDiscountTotal - saleDiscountValue + saleSurchargeValue, 0));
-  const hasAdjustment = itemDiscountTotal > 0 || saleDiscountValue > 0 || saleSurchargeValue > 0;
+  const totalBeforeLoyalty = roundToPeso(Math.max(grossTotal - itemDiscountTotal - saleDiscountValue - promoTicketDiscount + saleSurchargeValue, 0));
+  const couponDiscountValue = coupon ? couponDiscount(coupon, totalBeforeLoyalty) : 0;
+  const total = Math.max(totalBeforeLoyalty - couponDiscountValue - loyaltyDiscount, 0);
+  const hasAdjustment = itemDiscountTotal > 0 || saleDiscountValue > 0 || saleSurchargeValue > 0 || promoTicketDiscount > 0 || loyaltyDiscount > 0 || couponDiscountValue > 0;
 
   const isSplit = payments.length > 1;
   const singleAccount = !isSplit ? accounts.find((a) => a.id === payments[0]?.accountId) ?? null : null;
@@ -436,11 +485,59 @@ export function useSaleTicket({ products, categories, scaleConfig, scaleCalibrat
       setHighlightedIndex(-1);
       return;
     }
+    // Supermercado: atajos sobre el último renglón con el buscador vacío (la pistola nunca manda "+", "-" ni Supr).
+    if (supermarketKeys && search.trim() === "" && (e.key === "+" || e.key === "-" || e.key === "Delete")) {
+      const last = [...cart].reverse().find((l) => l.kind === "product" && !l.scaleTicket && !l.packageCode);
+      if (!last) return;
+      e.preventDefault();
+      if (e.key === "Delete") {
+        void userRemoveLine(last.key);
+        return;
+      }
+      const step = last.unit === "kg" ? 0 : e.key === "+" ? 1 : -1;
+      if (step === 0) {
+        setMessage(`${last.name} va por kilo: corregí los kilos en el renglón.`);
+        return;
+      }
+      if (last.quantity + step <= 0) {
+        void userRemoveLine(last.key);
+        return;
+      }
+      if (step < 0 && guardRemoval?.line) {
+        // Bajar la cantidad también es sacar un producto del ticket.
+        void guardRemoval.line(`1 ${last.name}`, last.unitPrice).then((ok) => ok && updateCartQuantity(last.key, String(last.quantity - 1)));
+        return;
+      }
+      updateCartQuantity(last.key, String(last.quantity + step));
+      return;
+    }
     if (e.key !== "Enter") return;
     const raw = search.trim();
     if (!raw) return;
     // Una elección pendiente (etiqueta ambigua) se descarta al escanear otra cosa: nunca se elige sola.
     if (labelChoice) setLabelChoice(null);
+
+    // Supermercado (migración 252): "12*código" suma 12 de una vez, y un código de barras cargado (EAN de la unidad, el
+    // pack o la caja) es su producto. Solo si el texto no es el código interno de un producto: eso sigue como siempre.
+    if (barcodes) {
+      const { times, code } = splitQuantityPrefix(raw);
+      const own = products.find((p) => (p.active ?? true) && p.code === code);
+      const hit = own ? null : findByBarcode(code, barcodes, times);
+      const product = own ?? (hit ? productById.get(hit.productId) : undefined);
+      if (product && (product.active ?? true) && (times > 1 || hit)) {
+        if (times > 1 && product.unit === "kg" && !hit) {
+          setMessage(`${product.name} se vende por kilo: escribí los kilos en el renglón en vez de "${times}*".`);
+          return;
+        }
+        quickAdd(product, hit ? hit.quantity : times);
+        return;
+      }
+      if (hit && !product) {
+        setMessage(`El código ${code} es de un producto que no está a la venta en esta sucursal. Revisalo en Stock.`);
+        setSearch("");
+        return;
+      }
+    }
 
     // Paquete envasado en la planta (plan Planta, migración 194): su producto con sus kilos, al precio de hoy.
     if (isPackageCode(raw) && !products.some((p) => p.code === raw)) {
@@ -459,7 +556,7 @@ export function useSaleTicket({ products, categories, scaleConfig, scaleCalibrat
       const product = bag ? products.find((p) => p.id === bag.productId) : undefined;
       if (bag && product) {
         // Si la misma etiqueta se vuelve a escanear y ya no quedan bolsas iguales, el camino común pregunta si va de nuevo.
-        scannedLabels.current.add(raw);
+        scannedLabels.current.set(raw, Date.now());
         setSearch("");
         setHighlightedIndex(-1);
         setCart((current) => [
@@ -635,12 +732,12 @@ export function useSaleTicket({ products, categories, scaleConfig, scaleCalibrat
       return;
     }
     if (resolved.type === "label") {
-      if (scannedLabels.current.has(raw) && !window.confirm(SAME_SALE_LABEL_QUESTION)) {
+      if (sameLabelNeedsQuestion(scannedLabels.current.get(raw), Date.now()) && !window.confirm(SAME_SALE_LABEL_QUESTION)) {
         setMessage("No se agregó: esa etiqueta ya estaba en esta venta.");
         done();
         return;
       }
-      scannedLabels.current.add(raw);
+      scannedLabels.current.set(raw, Date.now());
       if (
         !detailing &&
         cart.some((l) => l.source === "scale_total") &&
@@ -817,6 +914,40 @@ export function useSaleTicket({ products, categories, scaleConfig, scaleCalibrat
       delete next[key];
       return next;
     });
+  }
+
+  /** Quitar un renglón a pedido de la cajera (botón ×, Supr): con la regla de supervisor, pide la clave antes. */
+  async function userRemoveLine(key: string) {
+    const line = cart.find((l) => l.key === key);
+    if (!line) return;
+    if (guardRemoval?.line && !(await guardRemoval.line(line.name, lineGross(line)))) {
+      searchInputRef.current?.focus();
+      return;
+    }
+    removeFromCart(key);
+    setMessage(`Sacado: ${line.name}.`);
+    searchInputRef.current?.focus();
+  }
+
+  /** Con la regla de supervisor, bajar la cantidad a mano también pide la clave (es sacar producto del ticket). */
+  const guardsQuantity = Boolean(guardRemoval?.line);
+  async function userLowerQuantity(key: string, quantity: number) {
+    const line = cart.find((l) => l.key === key);
+    if (!line || !(quantity > 0) || quantity >= line.quantity) return;
+    const qtyText = `${(line.quantity - quantity).toLocaleString("es-AR", { maximumFractionDigits: 3 })}${line.unit === "kg" ? " kg de" : ""} ${line.name}`;
+    if (guardRemoval?.line && !(await guardRemoval.line(qtyText, (line.quantity - quantity) * line.unitPrice))) return;
+    updateCartQuantity(key, String(quantity));
+  }
+
+  /** Cancelar el ticket entero a pedido de la cajera (botón, F12). Después de cobrar se usa clearTicket directo. */
+  async function userCancelTicket(confirmFirst = false) {
+    if (cart.length === 0) return;
+    if (confirmFirst && !window.confirm("¿Cancelar este ticket? Se borran todos los renglones.")) return;
+    if (guardRemoval?.ticket && !(await guardRemoval.ticket(total, cart.length))) {
+      searchInputRef.current?.focus();
+      return;
+    }
+    clearTicket();
   }
 
   function updateCartQuantity(key: string, raw: string) {
@@ -1066,7 +1197,7 @@ ${l.name} ${qty}`);
   function clearTicket() {
     setDetailing(null);
     setLabelChoice(null);
-    scannedLabels.current = new Set();
+    scannedLabels.current = new Map();
     setScaleTicketChoices(null);
     papers.reset();
     setCart([]);
@@ -1144,6 +1275,12 @@ ${l.name} ${qty}`);
         setConfirmCharge(false);
         return;
       }
+      // Supermercado: F12 cancela el ticket (con confirmación).
+      if (supermarketKeys && e.key === "F12" && cart.length > 0 && !busy) {
+        e.preventDefault();
+        void userCancelTicket(true);
+        return;
+      }
       if (isSplit || busy || cart.length === 0 || !shift) return;
       const match = /^F([1-9])$/.exec(e.key);
       if (!match) return;
@@ -1155,11 +1292,11 @@ ${l.name} ${qty}`);
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSplit, busy, cart.length, shift, accounts, confirmCharge]);
+  }, [isSplit, busy, cart.length, shift, accounts, confirmCharge, supermarketKeys]);
 
   /** Lista con la que se muestran los precios al buscar: la elegida o la zona del local. */
   const displayListId = priceListId ?? zoneListId;
-  return { priceListId, setPriceListId: choosePriceList, applyPriceListToAll, setLinePriceList, mixedPrices, displayListId, search, setSearch, highlightedIndex, setHighlightedIndex, showProductTable, setShowProductTable, cart, setCart, itemDiscounts, setItemDiscounts, saleDiscount, setSaleDiscount, saleDiscountMode, setSaleDiscountMode, saleSurcharge, setSaleSurcharge, saleSurchargeMode, setSaleSurchargeMode, showDiscountForm, setShowDiscountForm, showManualForm, setShowManualForm, weighing, setWeighing, manualDesc, setManualDesc, manualPrice, setManualPrice, manualQty, setManualQty, manualUnit, setManualUnit, payments, setPayments, confirmCharge, setConfirmCharge, cashTendered, setCashTendered, focusRowIndex, setFocusRowIndex, searchInputRef, accountSelectRefs, amountInputRefs, cashTenderedRef, chargeButtonRef, grossTotal, itemDiscountTotal, saleSurchargeRaw, saleSurchargeValue, saleDiscountRaw, saleDiscountValue, total, hasAdjustment, isSplit, singleAccount, isSingleCash, tenderedValue, change, splitPaymentsTotal, splitRemaining, filteredProducts, CATEGORY_LESS_LABEL, productGroups, searchMatches, activeMatchIndex, quickAdd, addProductFromSearch, addManualItem, handleSearchKeyDown, removeFromCart, updateCartQuantity, clearTicket, detailing, startTicketDetail, stopTicketDetail, totalNeedsDetail, commitScaleTickets, papers, scaleConfigStatus, labelChoice, pickLabelChoice, dismissLabelChoice, readingScaleTicket, scaleTicketChoices, setScaleTicketChoices, addScaleTicket, addPaymentRow, removePaymentRow, updatePaymentRow, selectSinglePaymentAccount };
+  return { promo, promoTicketDiscount, totalBeforeLoyalty, couponDiscountValue, priceListId, setPriceListId: choosePriceList, applyPriceListToAll, setLinePriceList, mixedPrices, displayListId, search, setSearch, highlightedIndex, setHighlightedIndex, showProductTable, setShowProductTable, cart, setCart, itemDiscounts, setItemDiscounts, saleDiscount, setSaleDiscount, saleDiscountMode, setSaleDiscountMode, saleSurcharge, setSaleSurcharge, saleSurchargeMode, setSaleSurchargeMode, showDiscountForm, setShowDiscountForm, showManualForm, setShowManualForm, weighing, setWeighing, manualDesc, setManualDesc, manualPrice, setManualPrice, manualQty, setManualQty, manualUnit, setManualUnit, payments, setPayments, confirmCharge, setConfirmCharge, cashTendered, setCashTendered, focusRowIndex, setFocusRowIndex, searchInputRef, accountSelectRefs, amountInputRefs, cashTenderedRef, chargeButtonRef, grossTotal, itemDiscountTotal, saleSurchargeRaw, saleSurchargeValue, saleDiscountRaw, saleDiscountValue, total, hasAdjustment, isSplit, singleAccount, isSingleCash, tenderedValue, change, splitPaymentsTotal, splitRemaining, filteredProducts, CATEGORY_LESS_LABEL, productGroups, searchMatches, activeMatchIndex, quickAdd, addProductFromSearch, addManualItem, handleSearchKeyDown, removeFromCart, userRemoveLine, userCancelTicket, guardsQuantity, userLowerQuantity, updateCartQuantity, clearTicket, detailing, startTicketDetail, stopTicketDetail, commitScaleTickets, papers, readingScaleTicket, scaleTicketChoices, setScaleTicketChoices, addScaleTicket, addPaymentRow, removePaymentRow, updatePaymentRow, selectSinglePaymentAccount, totalNeedsDetail, scaleConfigStatus, labelChoice, pickLabelChoice, dismissLabelChoice };
 }
 
 export type SaleTicket = ReturnType<typeof useSaleTicket>;

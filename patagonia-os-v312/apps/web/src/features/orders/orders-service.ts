@@ -7,7 +7,7 @@ import { toError } from "../../lib/supabase-error";
 // Pedidos de clientes (migración 187). Se lee directo de las tablas (RLS: empresa + sucursal + pantalla 'pedidos')
 // y se escribe solo por RPC (migración 175). Sin Supabase (modo demostración) se guarda en este navegador.
 
-interface OrderRow {
+export interface OrderRow {
   id: string;
   branch_id: string;
   customer_id: string | null;
@@ -20,6 +20,23 @@ interface OrderRow {
   deposit: number | string;
   status: OrderStatus;
   created_at: string;
+  online_pay_status?: string | null;
+  public_code?: string | null;
+  delivery?: "retiro" | "envio" | null;
+  delivery_address?: string | null;
+  delivery_fee?: number | string | null;
+  payment_method?: string | null;
+  cash_with?: number | string | null;
+  charged_total?: number | string | null;
+  collect_amount?: number | string | null;
+  delivery_trip_id?: string | null;
+  delivery_result?: "entregado" | "no_estaba" | null;
+  collected_method?: string | null;
+  collected_amount?: number | string | null;
+  delivered_at?: string | null;
+  delivery_notified_trip_id?: string | null;
+  pos_sale_id?: string | null;
+  ready_notified_at?: string | null;
   customer_order_items: Array<{
     product_id: string;
     quantity: number | string;
@@ -33,6 +50,8 @@ interface OrderRow {
 function missingTable(error: { code?: string } | null): boolean {
   return !!error && (error.code === "42P01" || error.code === "PGRST205" || error.code === "PGRST200");
 }
+
+const numOrNull = (v: number | string | null | undefined): number | null => (v === null || v === undefined ? null : Number(v));
 
 function fromRow(r: OrderRow, names: Map<string, ProductNameUnit>): CustomerOrder {
   return {
@@ -48,6 +67,23 @@ function fromRow(r: OrderRow, names: Map<string, ProductNameUnit>): CustomerOrde
     deposit: Number(r.deposit ?? 0),
     status: r.status,
     createdAt: r.created_at,
+    paidOnline: r.online_pay_status === "aprobado",
+    publicCode: r.public_code ?? null,
+    delivery: r.delivery ?? null,
+    deliveryAddress: r.delivery_address ?? null,
+    deliveryFee: numOrNull(r.delivery_fee),
+    paymentMethod: r.payment_method ?? null,
+    cashWith: numOrNull(r.cash_with),
+    chargedTotal: numOrNull(r.charged_total),
+    collectAmount: numOrNull(r.collect_amount),
+    deliveryTripId: r.delivery_trip_id ?? null,
+    deliveryResult: r.delivery_result ?? null,
+    collectedMethod: r.collected_method ?? null,
+    collectedAmount: numOrNull(r.collected_amount),
+    deliveredAt: r.delivered_at ?? null,
+    deliveryNotifiedTripId: r.delivery_notified_trip_id ?? null,
+    posSaleId: r.pos_sale_id ?? null,
+    readyNotifiedAt: r.ready_notified_at ?? null,
     items: [...(r.customer_order_items ?? [])]
       .sort((a, b) => a.position - b.position)
       .map((i) => ({
@@ -60,12 +96,27 @@ function fromRow(r: OrderRow, names: Map<string, ProductNameUnit>): CustomerOrde
   };
 }
 
-const SELECT =
-  "id,branch_id,customer_id,customer_name,customer_phone,pickup_date,pickup_time,notes,total,deposit,status,created_at," +
-  "customer_order_items(product_id,quantity,unit,notes,position)";
+const ITEMS = "customer_order_items(product_id,quantity,unit,notes,position)";
+const BASE_COLUMNS =
+  "id,branch_id,customer_id,customer_name,customer_phone,pickup_date,pickup_time,notes,total,deposit,status,created_at,online_pay_status,public_code,";
+/** Delivery (278). Si la base todavía no tiene la 278 (42703), se lee sin estas columnas. */
+const DELIVERY_COLUMNS =
+  "delivery,delivery_address,delivery_fee,payment_method,cash_with,charged_total,collect_amount,delivery_trip_id,delivery_result," +
+  "collected_method,collected_amount,delivered_at,delivery_notified_trip_id,pos_sale_id,ready_notified_at,";
+let SELECT = BASE_COLUMNS + DELIVERY_COLUMNS + ITEMS;
+
+/** Corre la consulta; si falta una columna de Delivery, la repite sin ellas (y no las vuelve a pedir). */
+export async function withDeliveryFallback<T>(run: (select: string) => PromiseLike<{ data: T | null; error: { code?: string } | null }>) {
+  let result = await run(SELECT);
+  if (result.error?.code === "42703" && SELECT.includes("delivery_trip_id")) {
+    SELECT = BASE_COLUMNS + ITEMS;
+    result = await run(SELECT);
+  }
+  return result;
+}
 
 /** Los nombres van aparte (ver product-names.ts: embeber products(name) daba 403 y la lista no cargaba). */
-async function withNames(rows: OrderRow[]): Promise<CustomerOrder[]> {
+export async function withNames(rows: OrderRow[]): Promise<CustomerOrder[]> {
   const names = await fetchProductNames(rows.flatMap((r) => (r.customer_order_items ?? []).map((i) => i.product_id)));
   return rows.map((r) => fromRow(r, names));
 }
@@ -73,9 +124,12 @@ async function withNames(rows: OrderRow[]): Promise<CustomerOrder[]> {
 /** Pedidos entre dos días (inclusive). branchId null = todas las sucursales que la persona puede ver. */
 export async function listOrders(branchId: string | null, from: string, to: string): Promise<CustomerOrder[]> {
   if (!supabase) return demoList().filter((o) => (!branchId || o.branchId === branchId) && o.pickupDate >= from && o.pickupDate <= to);
-  let query = supabase.from("customer_orders").select(SELECT).gte("pickup_date", from).lte("pickup_date", to).order("pickup_date").limit(2000);
-  if (branchId) query = query.eq("branch_id", branchId);
-  const { data, error } = await query;
+  const client = supabase;
+  const { data, error } = await withDeliveryFallback((select) => {
+    let query = client.from("customer_orders").select(select).gte("pickup_date", from).lte("pickup_date", to).order("pickup_date").limit(2000);
+    if (branchId) query = query.eq("branch_id", branchId);
+    return query;
+  });
   if (missingTable(error)) return [];
   if (error) throw toError(error);
   return withNames((data ?? []) as unknown as OrderRow[]);
@@ -84,9 +138,12 @@ export async function listOrders(branchId: string | null, from: string, to: stri
 /** Pedidos abiertos (pendientes o listos) de días anteriores: los que se quedaron sin entregar. */
 export async function listOverdueBefore(branchId: string | null, before: string): Promise<CustomerOrder[]> {
   if (!supabase) return demoList().filter((o) => (!branchId || o.branchId === branchId) && o.pickupDate < before && (o.status === "pendiente" || o.status === "listo"));
-  let query = supabase.from("customer_orders").select(SELECT).lt("pickup_date", before).in("status", ["pendiente", "listo"]).order("pickup_date").limit(200);
-  if (branchId) query = query.eq("branch_id", branchId);
-  const { data, error } = await query;
+  const client = supabase;
+  const { data, error } = await withDeliveryFallback((select) => {
+    let query = client.from("customer_orders").select(select).lt("pickup_date", before).in("status", ["pendiente", "listo"]).order("pickup_date").limit(200);
+    if (branchId) query = query.eq("branch_id", branchId);
+    return query;
+  });
   if (missingTable(error)) return [];
   if (error) throw toError(error);
   return withNames((data ?? []) as unknown as OrderRow[]);
@@ -149,7 +206,7 @@ export async function deliverOrder(id: string, posSaleId: string | null): Promis
 
 const DEMO_KEY = "patagonia-demo-orders";
 
-function demoList(): CustomerOrder[] {
+export function demoList(): CustomerOrder[] {
   try {
     const raw = localStorage.getItem(DEMO_KEY);
     if (raw) return JSON.parse(raw) as CustomerOrder[];
@@ -162,7 +219,7 @@ function demoList(): CustomerOrder[] {
   }
 }
 
-function demoWrite(orders: CustomerOrder[]): void {
+export function demoWrite(orders: CustomerOrder[]): void {
   try {
     localStorage.setItem(DEMO_KEY, JSON.stringify(orders));
   } catch {

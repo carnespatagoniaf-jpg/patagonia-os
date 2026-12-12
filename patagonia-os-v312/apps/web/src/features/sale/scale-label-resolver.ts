@@ -4,10 +4,10 @@ import { formatMoney } from "../shifts/format";
 import { decodeAcross } from "../scales/sale/multi-decode";
 import { addScannedItem, describeItem, emptyPaper } from "../scales/sale/paper";
 import type { ScaleSetup } from "../scales/sale/scale-sale-service";
-import type { ScaleConfig } from "./scale-barcode";
+import { DEFAULT_SCALE_CONFIG, type ScaleConfig } from "./scale-barcode";
 import { isScaleConfigUnknown, SCALE_CONFIG_LOADING_MESSAGE, SCALE_CONFIG_UNKNOWN_MESSAGE, type ScaleConfigStatus } from "./scale-config-cache";
 import { scanChoiceOptions, type LabelChoiceOption } from "./scale-label-choice";
-import { labelWeightProblem, MAX_COUNTER_SCALE_KG, resolveScan, type ScanChoice, type ScanResolution } from "./scan-resolve";
+import { labelWeightProblem, MAX_COUNTER_SCALE_KG, resolveScan, validEan13, type ScanChoice, type ScanResolution } from "./scan-resolve";
 import { resolveScanByProfiles } from "./scale-profile-scan";
 import type { ScaleLabelProfile } from "../scales/label-spec";
 
@@ -149,8 +149,48 @@ function systelOption(s: Extract<SystelReading, { kind: "item" }>): LabelChoiceO
   };
 }
 
-/** Formato de fábrica de las Systel (20 + producto 4 + gramos 6): solo para la duda E15 de una sucursal sin formato. */
-const SYSTEL_FACTORY_CONFIG: ScaleConfig = { prefixLength: 2, pluLength: 4, weightLength: 6, weightDivisor: 1000, totalLength: 13, payloadType: "weight" };
+/**
+ * Formatos con los que se prueba una etiqueta cuando la sucursal todavía NO tiene el de su balanza (11/12/2026).
+ * Son los que imprimen las balanzas de los clientes de hoy (branch_scale_configs y scale_profiles de producción), en
+ * orden de cuántos locales los usan. Real, Don Roque 09/12: su Systel imprime "20 0005 033150 3" = Cuadril $33.150 y
+ * el de fábrica de Kretz (1-5-5) lo leía 3,315 kg de Cuadril y cobraba $84.532,50 sin avisar: el producto 5 existía y
+ * el peso parecía normal. Por eso ninguna lectura se cobra sola: se muestran las que tienen sentido y la persona elige
+ * mirando el papel; lo que elige queda guardado como el formato de la sucursal (no se vuelve a preguntar).
+ */
+export const UNKNOWN_FORMAT_CANDIDATES: readonly { config: ScaleConfig; name: string }[] = [
+  { name: "Kretz 2-3-7, importe en centavos", config: { prefixLength: 2, pluLength: 3, weightLength: 7, weightDivisor: 100, totalLength: 13, payloadType: "amount" } },
+  { name: "Systel 20 + producto 4 + importe 6", config: { prefixLength: 2, pluLength: 4, weightLength: 6, weightDivisor: 1, totalLength: 13, payloadType: "amount" } },
+  { name: "Systel 20 + producto 4 + gramos 6", config: { prefixLength: 2, pluLength: 4, weightLength: 6, weightDivisor: 1000, totalLength: 13, payloadType: "weight" } },
+  { name: "Kretz 2-5-5, gramos", config: { prefixLength: 2, pluLength: 5, weightLength: 5, weightDivisor: 1000, totalLength: 13, payloadType: "weight" } },
+  { name: "Kretz de fábrica 1-5-5, gramos", config: DEFAULT_SCALE_CONFIG },
+  { name: "1-6-5, importe en pesos", config: { prefixLength: 1, pluLength: 6, weightLength: 5, weightDivisor: 1, totalLength: 13, payloadType: "amount" } },
+  { name: "1-6-5, gramos", config: { prefixLength: 1, pluLength: 6, weightLength: 5, weightDivisor: 1000, totalLength: 13, payloadType: "weight" } },
+  { name: "20 + producto 3 + gramos 7", config: { prefixLength: 2, pluLength: 3, weightLength: 7, weightDivisor: 1000, totalLength: 13, payloadType: "weight" } }
+];
+
+const SCALE_LABEL_SHAPE = /^2\d{12}$/;
+
+/**
+ * Todas las lecturas con sentido de una etiqueta de balanza con los formatos candidatos: producto que existe, cantidad
+ * que puede pesar una balanza de mostrador. Lecturas iguales (mismo producto, kilos e importe) se juntan en una.
+ * `learn` = el primer formato (el más usado) que da esa lectura.
+ */
+export function unknownFormatReadings(raw: string, products: Product[], priceOf: (p: Product) => number = (p) => p.priceRetail): { choice: Extract<ScanChoice, { type: "label" }>; learn: ScaleConfig }[] {
+  if (!SCALE_LABEL_SHAPE.test(raw) || !validEan13(raw)) return [];
+  const out: { choice: Extract<ScanChoice, { type: "label" }>; learn: ScaleConfig }[] = [];
+  for (const { config } of UNKNOWN_FORMAT_CANDIDATES) {
+    const r = resolveScan(raw, products, config);
+    // Solo la lectura con ESTE formato (no las lecturas Kretz de respaldo de resolveScan, que ya están como candidatos).
+    if (r.type !== "label" || r.plu !== String(parseInt(raw.slice(config.prefixLength, config.prefixLength + config.pluLength), 10))) continue;
+    if (labelWeightProblem(r.product.unit, r.quantity) !== null) continue;
+    const amount = r.amount ?? Math.round(r.quantity * priceOf(r.product) * 100) / 100;
+    const same = out.some((o) => o.choice.product.id === r.product.id && Math.abs(o.choice.quantity - r.quantity) < SAME_KG && Math.abs((o.choice.amount ?? Math.round(o.choice.quantity * priceOf(o.choice.product) * 100) / 100) - amount) < 0.01);
+    if (!same) out.push({ choice: r, learn: config });
+  }
+  return out;
+}
+
+export const UNKNOWN_FORMAT_NOTE = "Esta sucursal todavía no tiene guardado el formato de su balanza. Elegí lo que dice el papel: queda guardado y las próximas etiquetas entran solas.";
 
 export function resolveScaleLabel(rawInput: string, ctx: LabelContext): LabelResolution {
   const raw = rawInput.trim();
@@ -164,20 +204,21 @@ export function resolveScaleLabel(rawInput: string, ctx: LabelContext): LabelRes
   const priceOf = (p: Product) => scalePrintedPrice(p, zone);
   const asScan = (): LabelResolution => (scan.type === "ambiguous" ? { type: "ambiguous", options: scanChoiceOptions(scan.options, priceOf), ...(scan.note ? { note: scan.note } : {}) } : { type: "scan", resolution: scan });
   /**
-   * E15 (TripleS 13/10, real): con la sucursal SIN formato guardado y sin balanzas configuradas, la etiqueta se lee con
-   * el formato de fábrica de Kretz (1-5-5). Una Systel imprime 20 + producto 4 + gramos 6: la misma etiqueta de 0,175 kg
-   * entraba como 0,017 kg sin aviso. No se sabe qué balanza hay, así que se lee también con el de fábrica de Systel: si
-   * las dos lecturas encuentran producto y dicen algo distinto, es ambigua (la cajera mira el papel y elige). Si coinciden
-   * o solo una tiene sentido, se cobra como siempre (no frena a los locales Kretz que venden con el de fábrica).
+   * Sucursal SIN formato guardado (ni calibrado, ni balanza que reconozca la etiqueta, ni perfiles v2): NUNCA se cobra
+   * con el formato de fábrica sin preguntar (E15 TripleS 13/10: 0,175 kg entraba como 0,017 kg; Don Roque 09/12: $33.150
+   * se cobraba $84.532,50). Se prueban los formatos de los clientes de hoy y se muestran las lecturas con sentido, aunque
+   * sea una sola: la persona confirma mirando el papel y ese formato queda guardado (`learn`).
    */
-  const factoryDoubt = (): LabelResolution | null => {
-    if (ctx.calibrated || ctx.setups.length > 0 || (lp && lp.profiles.length > 0) || scan.type !== "label") return null;
-    const alt = resolveScan(raw, zone ? scanProducts : ctx.products, SYSTEL_FACTORY_CONFIG);
-    const altScan = zone ? withOriginalProducts(alt, byId) : alt;
-    if (altScan.type !== "label" || labelWeightProblem(altScan.product.unit, altScan.quantity) !== null) return null;
-    const same = altScan.product.id === scan.product.id && Math.abs(altScan.quantity - scan.quantity) < SAME_KG;
-    if (same) return null;
-    return { type: "ambiguous", options: scanChoiceOptions([scan, altScan], priceOf), note: "Esta sucursal no tiene configurado el formato de la balanza: calibralo en el engranaje de Mostrador para que no pregunte más." };
+  const unknownFormat = (): LabelResolution | null => {
+    if (ctx.calibrated || (lp && lp.profiles.length > 0)) return null;
+    if (scan.type === "ticket_total" || scan.type === "product") return null;
+    const readings = unknownFormatReadings(raw, zone ? scanProducts : ctx.products, (p) => p.priceRetail);
+    if (readings.length === 0) return null;
+    const options = readings.map(({ choice, learn }) => {
+      const pick = zone ? original(choice, byId) : choice;
+      return { ...scanChoiceOptions([pick], priceOf)[0], learn };
+    });
+    return { type: "ambiguous", options, note: UNKNOWN_FORMAT_NOTE };
   };
   // Un código idéntico al de un producto gana sobre cualquier lectura de balanza (como siempre).
   if (ctx.products.some((p) => p.code === raw)) return { type: "scan", resolution: scan };
@@ -189,7 +230,7 @@ export function resolveScaleLabel(rawInput: string, ctx: LabelContext): LabelRes
   }
 
   const s = systelReading(raw, ctx.setups, ctx.products);
-  if (s.kind === "not_scale") return factoryDoubt() ?? asScan();
+  if (s.kind === "not_scale") return unknownFormat() ?? asScan();
 
   // Lecturas del formato de la sucursal: sirven de respaldo cuando la Systel no reconoce la etiqueta, y compiten con una
   // lectura Systel válida solo si el local tiene (o puede tener) otra marca de balanza.

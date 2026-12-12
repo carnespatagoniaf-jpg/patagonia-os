@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Product } from "@patagonia/domain";
 import { parseAmount } from "../../lib/money";
+import { goToPage } from "../../lib/navigate";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { listProductsForBranch } from "../inventory/inventory-service";
 import { formatMoney, localDateIso } from "../shifts/format";
 import { errorText, type FrigoData } from "./FrigoShared";
-import { byOldest, findByCode, formatDay, formatKg, inStock, remitoNumber, sumKg, type FrigoSalida, type SalidaKind } from "./frigo-logic";
+import { REC_PREFILL_KEY, byOldest, findByCode, formatDay, formatKg, inStock, recPrefillFromSalida, remitoNumber, sumKg, type FrigoSalida, type SalidaKind } from "./frigo-logic";
 import { createSalida, listActiveCustomers, voidSalida } from "./frigo-service";
 
 // Salidas con tropa, garrón y kilo de cada media: venta a un cliente (va a su
@@ -50,9 +51,21 @@ export function FrigoSalidas({ data, onChanged }: { data: FrigoData; onChanged: 
   const visible = stock.filter((m) => (!camaraFilter || m.camaraId === camaraFilter) && (!tropaFilter || String(m.tropa) === tropaFilter));
   const chosen = data.medias.filter((m) => selected.includes(m.id)).sort(byOldest);
   const totalKg = sumKg(chosen);
+  // Faena a terceros (migración 248): sus medias salen solo hacia el dueño de la hacienda, sin precio obligatorio.
+  const dtById = useMemo(() => new Map(data.dts.map((d) => [d.id, d])), [data.dts]);
+  const chosenOwners = [...new Set(chosen.map((m) => dtById.get(m.dtId)?.ownerCustomerId ?? ""))];
+  const thirdOwner = chosenOwners.length === 1 && chosenOwners[0] !== "" ? chosenOwners[0] : null;
+  const mixedOwners = chosenOwners.length > 1;
+  const thirdOwnerName = thirdOwner ? customers.find((c) => c.id === thirdOwner)?.name ?? "un cliente" : null;
   const priceN = parseAmount(price);
   const total = kind === "cliente" && priceN > 0 ? Math.round(chosen.reduce((t, m) => t + Math.round(m.kg * priceN * 100) / 100, 0)) : 0;
   const viewing = viewId ? data.salidas.find((s) => s.id === viewId) ?? null : null;
+
+  useEffect(() => {
+    if (!thirdOwner) return;
+    setKind("cliente");
+    setCustomerId(thirdOwner);
+  }, [thirdOwner]);
 
   function toggle(id: string) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -73,7 +86,8 @@ export function FrigoSalidas({ data, onChanged }: { data: FrigoData; onChanged: 
     if (!branchId) return setMessage("Elegí una sucursal.");
     if (chosen.length === 0) return setMessage("Elegí al menos una media.");
     if (kind === "cliente" && !customerId) return setMessage("Elegí el cliente.");
-    if (kind === "cliente" && !(priceN > 0)) return setMessage("Poné el precio por kilo.");
+    if (mixedOwners) return setMessage("No mezcles medias propias con medias de terceros (ni de dos dueños) en un remito.");
+    if (kind === "cliente" && !thirdOwner && !(priceN > 0)) return setMessage("Poné el precio por kilo.");
     if (kind === "sucursal" && (!destBranchId || !productId)) return setMessage("Elegí la carnicería y el producto donde entran los kilos.");
     setBusy(true);
     setMessage("");
@@ -83,7 +97,7 @@ export function FrigoSalidas({ data, onChanged }: { data: FrigoData; onChanged: 
         customerId: kind === "cliente" ? customerId : null,
         destBranchId: kind === "sucursal" ? destBranchId : null,
         productId: kind === "sucursal" ? productId : null,
-        pricePerKg: kind === "cliente" ? priceN : null,
+        pricePerKg: kind === "cliente" ? (priceN > 0 ? priceN : 0) : null,
         mediaIds: chosen.map((m) => m.id),
         notes
       });
@@ -168,21 +182,27 @@ export function FrigoSalidas({ data, onChanged }: { data: FrigoData; onChanged: 
 
         <section className="panel" style={{ minWidth: 0 }}>
           <div className="panel-title"><h2>2. A quién va</h2></div>
+          {thirdOwnerName && (
+            <div className="message" style={{ marginTop: 0 }}>
+              Son medias de {thirdOwnerName} (faena a terceros): salen hacia su dueño. El precio es opcional; vacío, se entregan sin cobrar la carne.
+            </div>
+          )}
+          {mixedOwners && <div className="message" style={{ marginTop: 0 }}>Elegiste medias propias y de terceros (o de dos dueños): hacé un remito para cada uno.</div>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-            <button type="button" className={kind === "cliente" ? "" : "secondary"} onClick={() => setKind("cliente")}>Venta a cliente</button>
-            <button type="button" className={kind === "sucursal" ? "" : "secondary"} onClick={() => setKind("sucursal")}>Carnicería propia (ciclo 2)</button>
+            <button type="button" className={kind === "cliente" ? "" : "secondary"} onClick={() => setKind("cliente")}>{thirdOwner ? "Entrega al dueño" : "Venta a cliente"}</button>
+            <button type="button" className={kind === "sucursal" ? "" : "secondary"} onClick={() => setKind("sucursal")} disabled={Boolean(thirdOwner)}>Carnicería propia (ciclo 2)</button>
           </div>
           <div style={{ display: "grid", gap: 12 }}>
             {kind === "cliente" ? (
               <>
                 <label className="field">
                   Cliente (cuenta corriente)
-                  <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                  <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} disabled={Boolean(thirdOwner)}>
                     <option value="">Elegí…</option>
                     {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </label>
-                <label className="field">Precio por kilo<input type="text" inputMode="decimal" value={price} placeholder="6.500" onChange={(e) => setPrice(e.target.value)} /></label>
+                <label className="field">{thirdOwner ? "Precio por kilo (opcional)" : "Precio por kilo"}<input type="text" inputMode="decimal" value={price} placeholder="6.500" onChange={(e) => setPrice(e.target.value)} /></label>
                 {customers.length === 0 && <p className="muted" style={{ margin: 0, fontSize: 13 }}>No hay clientes: dalos de alta en Clientes.</p>}
               </>
             ) : (
@@ -216,7 +236,7 @@ export function FrigoSalidas({ data, onChanged }: { data: FrigoData; onChanged: 
             <p className="muted" style={{ fontSize: 13 }}>{chosen.map((m) => `T${m.tropa} G${m.garron}`).join(" · ")}</p>
           )}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button onClick={() => void confirm()} disabled={busy || chosen.length === 0}>{busy ? "Guardando…" : "Hacer remito"}</button>
+            <button onClick={() => void confirm()} disabled={busy || chosen.length === 0 || mixedOwners}>{busy ? "Guardando…" : "Hacer remito"}</button>
             {chosen.length > 0 && <button className="secondary" onClick={() => setSelected([])} disabled={busy}>Vaciar</button>}
           </div>
         </section>
@@ -236,9 +256,9 @@ export function FrigoSalidas({ data, onChanged }: { data: FrigoData; onChanged: 
                     <td>{remitoNumber(s.number)}</td>
                     <td>{formatDay(s.salidaDate)}</td>
                     <td>{destName(s)}</td>
-                    <td>{s.voidedAt ? "Anulado" : s.kind === "cliente" ? "Venta" : "Carnicería propia"}</td>
+                    <td>{s.voidedAt ? "Anulado" : s.kind === "cliente" ? (s.total > 0 ? "Venta" : "Entrega al dueño") : "Carnicería propia"}</td>
                     <td className="num">{formatKg(s.totalKg)}</td>
-                    <td className="num">{s.kind === "cliente" ? formatMoney(s.total) : "—"}</td>
+                    <td className="num">{s.kind === "cliente" && s.total > 0 ? formatMoney(s.total) : "—"}</td>
                     <td><button className="link-button" onClick={() => setViewId(s.id)}>Ver</button></td>
                   </tr>
                 ))}
@@ -269,6 +289,18 @@ function Remito({ salida, data, onClose, onChanged }: { salida: FrigoSalida; dat
     window.print();
     setPrinting(false);
   }, [printing]);
+
+  // Remito Electrónico Cárnico: Facturas abre el REC ya cargado con el cliente y un renglón por tropa.
+  const recPrefill = recPrefillFromSalida(salida, data.medias);
+  function makeRec() {
+    if (!recPrefill) return;
+    try {
+      sessionStorage.setItem(REC_PREFILL_KEY, JSON.stringify(recPrefill));
+    } catch {
+      return setMessage("No se pudo pasar el remito a Facturas: cargalo a mano en Facturas → Remito electrónico cárnico.");
+    }
+    goToPage("invoicing");
+  }
 
   async function doVoid() {
     if (!reason.trim()) return setMessage("Poné por qué se anula.");
@@ -325,6 +357,7 @@ function Remito({ salida, data, onClose, onChanged }: { salida: FrigoSalida; dat
       {salida.notes && <p className="muted" style={{ marginBottom: 0 }}>{salida.notes}</p>}
       <div className="no-print" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
         {!salida.voidedAt && <button onClick={() => setPrinting(true)}>Imprimir remito</button>}
+        {recPrefill && <button className="secondary" onClick={makeRec}>Hacer el REC (ARCA)</button>}
         {!salida.voidedAt && !voiding && <button className="secondary" onClick={() => setVoiding(true)}>Anular</button>}
         <button className="secondary" onClick={onClose}>Cerrar</button>
       </div>

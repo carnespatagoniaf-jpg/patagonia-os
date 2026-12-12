@@ -3,7 +3,7 @@ import type { Product } from "@patagonia/domain";
 import { CheckCircle2, TriangleAlert } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 import { useScaleLabelProfiles } from "./useScaleLabelProfiles";
-import { SYSTEL_PILOT_COMPANIES } from "../inventory/systel/systel-pilot";
+import { hasScaleFlag, SCALE_FLAG } from "./scale-flags";
 import { DEFAULT_SCALE_CONFIG, type ScaleConfig } from "../sale/scale-barcode";
 import { cachedScaleConfig, scaleConfigLoaded } from "../sale/scale-config-cache";
 import { getBranchScaleConfig } from "../sale/scale-config-service";
@@ -25,7 +25,7 @@ interface Formats {
 export function LabelTestBox({ products, branchId, onDone }: { products: Product[]; branchId: string; onDone: () => void }) {
   const { profile } = useAuth();
   const labelProfiles = useScaleLabelProfiles(branchId, Boolean(profile?.features?.includes("balanzas_v2")));
-  const pilot = SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? "");
+  const pilot = hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features);
   const [formats, setFormats] = useState<Formats | null>(null);
   const [code, setCode] = useState("");
   const [result, setResult] = useState<LabelTestResult | null>(null);

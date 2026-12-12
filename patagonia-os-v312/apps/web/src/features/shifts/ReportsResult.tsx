@@ -101,6 +101,7 @@ export function ReportsResult({ branchId, from, to, runId }: { branchId: string 
                     strong
                     note={[
                       `Mostrador ${formatMoney(result.salesMostrador)}`,
+                      data && data.sales.returnsTotal > 0 ? `devoluciones −${formatMoney(data.sales.returnsTotal)} (ya restadas)` : null,
                       result.salesAccount > 0 ? `a cuenta ${formatMoney(result.salesAccount)}` : null,
                       result.salesTurnos > 0 ? `Turnos ${formatMoney(result.salesTurnos)}` : null
                     ].filter(Boolean).join(" · ")}

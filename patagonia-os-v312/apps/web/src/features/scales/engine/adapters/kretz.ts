@@ -1,6 +1,6 @@
 import { parseAuraPlu } from "../../../inventory/kretz/aura-plu";
 import { AURA_BARCODE_CONFIG, AURA_BARCODE_CONFIG_22, AURA_ITEM_SCALE_CONFIG, auraMaySetBranchConfig, planAuraSync, summarizeAuraPlan, type AuraSyncItem } from "../../../inventory/kretz/aura-sync";
-import { AURA_PREFIX_22_BRANCHES } from "../weight-barcode";
+import { auraPrefix22 } from "../../scale-flags";
 import { kretz1070ForSpec, readKey, specFromKretz1070, specPrefixes, type LabelSpec } from "../../label-spec";
 import type { PrefixAllocation } from "../../label-spec-service";
 import { getStoredModelId, saveModelId } from "../../../inventory/kretz/models";
@@ -249,6 +249,9 @@ export class KretzSession implements ScaleSession {
         throw err;
       }
       const expected = expectedReportProduct(p);
+      // Para soporte: lo que tiene cada número en la balanza antes de tocar nada (real RPX de Darío 02/12, decimales).
+      const seen = ((this.diagnostic.leidos as unknown[] | undefined) ??= []) as unknown[];
+      if (seen.length < 40) seen.push({ plu: p.code, nombre: current?.name ?? null, precio: current?.price ?? null, decimales: current?.decimals ?? null, esperado_decimales: expected.decimals ?? null });
       // Un número con el producto de ejemplo de fábrica ("NOMBRE", o sin nombre) cuenta como libre:
       // una Report LT recién sacada de la caja lo trae así (real: M2 Alimentos, 24/10, PLU 1 "NOMBRE" a $955481 por unidad).
       if (!current || isFactoryPlaceholder(current.name)) create.push(p);
@@ -404,7 +407,7 @@ export class KretzSession implements ScaleSession {
     try {
       // Por red (Report NX/NX2): el formato que traía la balanza (21 + producto de 5 + peso). Con el 2-3-7 la NX2 de
       // Lauda dejó de imprimir el código de barras (real 18/11). Por USB/Bluetooth (Report LT) sigue el 2-3-7, salvo las
-      // empresas que imprimen igual que por red (REPORT_PLU5_WEIGHT_COMPANIES, Oliem).
+      // empresas que imprimen igual que por red (companies.features balanza_report_plu5, Oliem).
       const net = this.plu5();
       const pesos = !net && !this.ctx.weightBarcode && this.ctx.pesosBarcode === true;
       const saveBranch = this.ctx.online && this.ctx.branchId && this.io.saveItemConfig ? this.io.saveItemConfig : null;
@@ -529,7 +532,7 @@ export class KretzSession implements ScaleSession {
   /** Formato del código de barras (1070) que recibe esta Aura: con inicio 22 en los locales que lo tienen. */
   private auraBarcodeConfig(): string {
     if (this.ctx.balanzasV2) return this.v2Code ?? (this.ctx.labelSpec && kretz1070ForSpec(this.ctx.labelSpec)) ?? AURA_BARCODE_CONFIG;
-    return this.ctx.branchId && AURA_PREFIX_22_BRANCHES.has(this.ctx.branchId) ? AURA_BARCODE_CONFIG_22 : AURA_BARCODE_CONFIG;
+    return auraPrefix22(this.ctx.branchId) ? AURA_BARCODE_CONFIG_22 : AURA_BARCODE_CONFIG;
   }
 
   /** Marca "1070 confirmado" de ESTA Aura (misma lista que la Report, con otra clave). */

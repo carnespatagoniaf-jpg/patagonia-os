@@ -9,24 +9,28 @@ import { formatQty } from "../transfers/transfer-logic";
 import { listTransferBranches, type TransferBranch } from "../transfers/transfers-service";
 import { PackageLabels, type LabelData } from "./PackageLabels";
 import {
+  EXPIRY_GROUP_LABELS,
   STATUS_LABELS,
   addDays,
+  expiryGroups,
   daysToExpire,
   isPackageCode,
   normalizePackageCode,
   parseQuantities,
   shipScanProblem,
   totalsByProduct,
+  type ExpiryGroup,
   type PackageStatus,
   type PlantaPackage
 } from "./planta-logic";
-import { findPackage, listBranchPackages, packProduct, shipPackages, voidPackage } from "./planta-service";
+import { discardPackages, findPackage, listBranchPackages, packProduct, shipPackages, voidPackage } from "./planta-service";
 
 // Planta (migración 194, plan Planta). Se trabaja desde el local activo (el selector de arriba), normalmente la
 // planta: envasar con etiqueta, ver los paquetes y despacharlos a un local escaneándolos. El local los recibe en
 // "Entre locales" (o Sucursales → Mercadería entre locales) como cualquier envío, y la caja los cobra escaneando.
 
-type Tab = "envasar" | "paquetes" | "mandar";
+// vencimientos (migración 249): lo que se vence en este local y darlo de baja como decomiso.
+type Tab = "envasar" | "paquetes" | "vencimientos" | "mandar";
 
 const EXPIRY_KEY = "patagonia-planta-expiry-days";
 
@@ -110,15 +114,20 @@ export function Planta() {
   }, [productById, batchLabel]);
 
   const inPlant = packages.filter((p) => p.status === "en_planta").length;
+  const expiring = useMemo(() => {
+    const g = expiryGroups(packages, todayIso(), 0);
+    return g.vencido.length + g.hoy.length;
+  }, [packages]);
 
   return (
     <div className="planta">
       <div className="transfers-top">
         <div className="ws-seg">
-          {([["envasar", "Envasar"], ["paquetes", "Paquetes"], ["mandar", "Mandar a un local"]] as Array<[Tab, string]>).map(([key, label]) => (
+          {([["envasar", "Envasar"], ["paquetes", "Paquetes"], ["vencimientos", "Vencimientos"], ["mandar", "Mandar a un local"]] as Array<[Tab, string]>).map(([key, label]) => (
             <button key={key} type="button" className={tab === key ? "active" : ""} onClick={() => { setTab(key); setMessage(""); setLabels(null); }}>
               {label}
               {key === "mandar" && inPlant > 0 && <span className="nav-count">{inPlant}</span>}
+              {key === "vencimientos" && expiring > 0 && <span className="nav-count">{expiring}</span>}
             </button>
           ))}
         </div>
@@ -158,6 +167,17 @@ export function Planta() {
                 } catch (err) {
                   setMessage(errorText(err, "No se pudo anular."));
                 }
+              }}
+            />
+          )}
+          {tab === "vencimientos" && (
+            <ExpiryTab
+              branchId={branchId}
+              packages={packages}
+              productById={productById}
+              onDiscarded={async (text) => {
+                setMessage(text);
+                await reloadPackages();
               }}
             />
           )}
@@ -302,6 +322,7 @@ const STATUS_FILTERS: Array<[PackageStatus | "todos", string]> = [
   ["en_local", "En el local"],
   ["vendido", "Vendidos"],
   ["anulado", "Anulados"],
+  ["decomisado", "Dados de baja"],
   ["todos", "Todos"]
 ];
 
@@ -504,6 +525,127 @@ function ShipTab({ branchId, branches, packages, productById, onShipped }: {
               {busy ? "Despachando…" : `Despachar ${scanned.length} paquete${scanned.length === 1 ? "" : "s"}`}
             </button>
             {!toBranchId && <span className="muted">Elegí a qué local va.</span>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+const DISCARD_REASONS: Array<["vencido" | "mal_estado" | "roto" | "otro", string]> = [
+  ["vencido", "Vencido"],
+  ["mal_estado", "En mal estado"],
+  ["roto", "Se rompió el vacío"],
+  ["otro", "Otro"]
+];
+
+/** Vencimientos (migración 249): lo que se vence en este local, para venderlo primero o darlo de baja. */
+function ExpiryTab({ branchId, packages, productById, onDiscarded }: {
+  branchId: string;
+  packages: PlantaPackage[];
+  productById: Map<string, Product>;
+  onDiscarded: (text: string) => Promise<void>;
+}) {
+  const [days, setDays] = useState(3);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [reason, setReason] = useState<"vencido" | "mal_estado" | "roto" | "otro">("vencido");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const today = todayIso();
+  const groups = expiryGroups(packages, today, days);
+  const all = [...groups.vencido, ...groups.hoy, ...groups.pronto];
+  const chosen = all.filter((p) => selected.includes(p.id));
+  const toggle = (id: string) => setSelected((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+
+  async function discard() {
+    if (chosen.length === 0) return;
+    if (reason === "otro" && !notes.trim()) return setProblem("Contá qué pasó.");
+    setBusy(true);
+    setProblem("");
+    try {
+      const r = await discardPackages(branchId, chosen.map((p) => p.id), reason, notes.trim());
+      setSelected([]);
+      setNotes("");
+      await onDiscarded(`Listo: ${r.packages === 1 ? "1 paquete dado de baja" : `${r.packages} paquetes dados de baja`}. Se descontaron del stock y quedan en Reportes → Merma.`);
+    } catch (err) {
+      setProblem(errorText(err, "No se pudieron dar de baja."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="panel">
+      <div className="form-grid no-stack" style={{ marginBottom: 12 }}>
+        <label>
+          Mostrar los que vencen
+          <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            <option value={0}>Hoy o antes</option>
+            <option value={1}>Hasta mañana</option>
+            <option value={3}>En los próximos 3 días</option>
+            <option value={7}>En la próxima semana</option>
+          </select>
+        </label>
+      </div>
+      {all.length === 0 ? (
+        <p className="muted">No hay paquetes por vencer en este local. Para ver otro local, cambialo arriba.</p>
+      ) : (
+        <>
+          {(Object.keys(EXPIRY_GROUP_LABELS) as ExpiryGroup[]).filter((g) => groups[g].length > 0).map((g) => {
+            const totals = totalsByProduct(groups[g]);
+            return (
+              <div key={g} style={{ marginBottom: 16 }}>
+                <h3 style={{ marginBottom: 4 }}>
+                  {EXPIRY_GROUP_LABELS[g]} · {groups[g].length}
+                  <button type="button" className="link-button" style={{ marginLeft: 10, fontSize: 13 }} onClick={() => setSelected((list) => [...new Set([...list, ...groups[g].map((p) => p.id)])])}>
+                    Elegir todos
+                  </button>
+                </h3>
+                <p className="muted" style={{ marginTop: 0 }}>
+                  {[...totals.entries()].map(([id, t]) => `${productById.get(id)?.name ?? "Producto"}: ${t.count} (${formatQty(t.quantity, productById.get(id)?.unit)})`).join(" · ")}
+                </p>
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <thead><tr><th></th><th>Código</th><th>Producto</th><th>Cantidad</th><th>Vence</th><th>Dónde</th></tr></thead>
+                    <tbody>
+                      {groups[g].map((p) => {
+                        const product = productById.get(p.productId);
+                        return (
+                          <tr key={p.id} onClick={() => toggle(p.id)} style={{ cursor: "pointer", background: selected.includes(p.id) ? "#fff1f1" : undefined }}>
+                            <td><input type="checkbox" checked={selected.includes(p.id)} onChange={() => toggle(p.id)} onClick={(e) => e.stopPropagation()} aria-label={`Elegir ${p.code}`} /></td>
+                            <td>{p.code}</td>
+                            <td>{product?.name ?? "Producto"}</td>
+                            <td>{formatQty(p.quantity, product?.unit)}</td>
+                            <td>{p.expiresOn ? day(p.expiresOn) : "—"}</td>
+                            <td>{STATUS_LABELS[p.status]}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
+          <div className="form-grid no-stack" style={{ alignItems: "end" }}>
+            <label>
+              Motivo
+              <select value={reason} onChange={(e) => setReason(e.target.value as typeof reason)}>
+                {DISCARD_REASONS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+            <label>
+              Nota {reason === "otro" ? "" : "(opcional)"}
+              <input value={notes} maxLength={150} onChange={(e) => setNotes(e.target.value)} />
+            </label>
+          </div>
+          {problem && <div className="message warning">{problem}</div>}
+          <div className="form-actions">
+            <button type="button" className="danger" disabled={busy || chosen.length === 0} onClick={() => void discard()}>
+              {busy ? "Dando de baja…" : `Dar de baja ${chosen.length} paquete${chosen.length === 1 ? "" : "s"}`}
+            </button>
+            <span className="muted">Se descuentan del stock y quedan como decomiso en Reportes → Merma.</span>
           </div>
         </>
       )}

@@ -47,3 +47,17 @@ export function applySoldToStock(products: Product[], sold: { productId?: string
 function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
+
+/** Catálogo grande (súper): desde cuántos productos la caja deja de bajar todo después de cada venta. */
+export const BIG_CATALOG = 3000;
+/** Con catálogo grande, cada cuánto se vuelve a bajar entero (precios y stock de otras cajas). */
+export const BIG_CATALOG_REFRESH_MS = 10 * 60_000;
+
+/**
+ * ¿Bajar el catálogo entero después de esta venta? Con pocos productos, siempre (como siempre). Con muchos (30.000 en
+ * un súper son 30 consultas por venta y por caja), solo si pasaron 10 minutos desde la última vez: mientras tanto el
+ * stock de esta caja se descuenta en pantalla (applySoldToStock).
+ */
+export function shouldReloadCatalog(productCount: number, lastLoadMs: number, nowMs: number): boolean {
+  return productCount < BIG_CATALOG || nowMs - lastLoadMs >= BIG_CATALOG_REFRESH_MS;
+}

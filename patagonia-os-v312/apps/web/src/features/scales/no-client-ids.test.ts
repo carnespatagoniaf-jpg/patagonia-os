@@ -12,11 +12,9 @@ import { describe, it } from "node:test";
  * Las pruebas (*.test.ts) quedan afuera: usan UUID como datos de prueba (productos reales de un banco), no deciden nada.
  * Un dato por cliente va en una migración (como la 223), nunca en el código.
  */
-const EXCEPCIONES_TEMPORALES: Record<string, string> = {
-  // Las 4 listas por cliente de hoy. Se BORRA (archivo y excepción) cuando 'balanzas_v2' esté encendido para todos y
-  // la equivalencia de dos semanas con los pilotos dé igual (plan §3.3). La migración 223 ya las tiene como dato.
-  "scales/engine/weight-barcode.ts": "listas por cliente previas a balanzas_v2"
-};
+// Vacía desde el 11/12/2026: main pasó las 4 listas por cliente de engine/weight-barcode.ts a companies.features
+// (auditoría 02/12, migración 276) y borró el archivo. Un dato por cliente va en la base, nunca en el código.
+const EXCEPCIONES_TEMPORALES: Record<string, string> = {};
 
 const features = fileURLToPath(new URL("..", import.meta.url));
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;

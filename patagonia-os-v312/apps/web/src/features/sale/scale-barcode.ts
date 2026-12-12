@@ -10,7 +10,7 @@ export interface ScaleConfig {
   weightDivisor: number;
   totalLength: number;
   payloadType: ScalePayloadType;
-  /** Solo en el navegador (no se guarda): la sucursal tiene una Aura con inicio "22" además de su formato (AURA_PREFIX_22_BRANCHES). */
+  /** Solo en el navegador (no se guarda): la sucursal tiene una Aura con inicio "22" además de su formato (companies.features balanza_aura_22@<sucursal>). */
   auraPrefix22?: boolean;
   /**
    * Solo en el navegador (sale del perfil de la balanza, scales/label-spec.ts): inicio propio 22-29 de una Kretz con

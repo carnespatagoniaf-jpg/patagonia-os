@@ -1,6 +1,7 @@
 import type { CarcassBatch, CarcassCut, CarcassFillSource } from "@patagonia/domain";
 import { supabase } from "../../lib/supabase";
 import { toError } from "../../lib/supabase-error";
+import type { CutFlowRow } from "./carcass-control";
 
 interface CarcassBatchRow {
   id: string;
@@ -13,11 +14,11 @@ interface CarcassBatchRow {
   notes: string | null;
   created_at: string;
   purchase_item_id?: string | null;
-  fill_source?: { kind: string; batches?: number; min?: number; max?: number } | null;
+  fill_source?: { kind: string; batches?: number; min?: number; max?: number; any?: boolean } | null;
 }
 
 function mapFillSource(raw: CarcassBatchRow["fill_source"]): CarcassFillSource | undefined {
-  if (raw?.kind === "learned") return { kind: "learned", batches: Number(raw.batches ?? 0), min: Number(raw.min ?? 0), max: Number(raw.max ?? 0) };
+  if (raw?.kind === "learned") return { kind: "learned", batches: Number(raw.batches ?? 0), min: Number(raw.min ?? 0), max: Number(raw.max ?? 0), any: raw.any === true };
   if (raw?.kind === "template") return { kind: "template" };
   return undefined;
 }
@@ -166,6 +167,8 @@ export interface CarcassBatchTotals {
   unpriced: number;
   /** Cortes que repartió el sistema y nadie corrigió (0 con cortes = pesada de verdad). */
   estimated: number;
+  /** Kilos de cortes con precio: la carne que se vende (sin hueso ni grasa). */
+  sellableWeight: number;
 }
 
 /** Totales de los cortes de varias reses a la vez, para la lista (ganás $… sin abrir cada una). */
@@ -180,26 +183,43 @@ export async function listCarcassBatchTotals(batchIds: string[]): Promise<Map<st
 
   if (error) throw toError(error);
   for (const row of (data ?? []) as Array<{ batch_id: string; weight: number; unit_price: number; line_total: number; from_template: boolean }>) {
-    const prev = totals.get(row.batch_id) ?? { value: 0, weight: 0, cuts: 0, unpriced: 0, estimated: 0 };
+    const prev = totals.get(row.batch_id) ?? { value: 0, weight: 0, cuts: 0, unpriced: 0, estimated: 0, sellableWeight: 0 };
     const weight = Number(row.weight);
     totals.set(row.batch_id, {
       value: prev.value + Number(row.line_total),
       weight: prev.weight + weight,
       cuts: prev.cuts + 1,
       unpriced: prev.unpriced + (Number(row.unit_price) <= 0 && weight > 0 ? 1 : 0),
-      estimated: prev.estimated + (row.from_template ? 1 : 0)
+      estimated: prev.estimated + (row.from_template ? 1 : 0),
+      sellableWeight: prev.sellableWeight + (Number(row.unit_price) > 0 ? weight : 0)
     });
   }
   return totals;
 }
 
 /** Reparte una res sin cortes: con el promedio de las pesadas de verdad parecidas o con los cortes de siempre (mig 163). */
-export async function fillCarcassBatch(batchId: string, useDefaults: boolean): Promise<{ cuts: number; source?: CarcassFillSource }> {
+export async function fillCarcassBatch(batchId: string, useDefaults: boolean): Promise<CarcassFillResult> {
   if (!supabase) throw new Error("Supabase no está configurado.");
 
   const { data, error } = await supabase.rpc("fill_carcass_batch", { p_batch_id: batchId, p_use_defaults: useDefaults });
   if (error) throw toError(error);
-  return { cuts: Number(data?.cuts ?? 0), source: mapFillSource(data?.source ?? null) };
+  const problem = data?.problem?.kind === "over"
+    ? { kind: "over" as const, pct: Number(data.problem.pct ?? 0), repeated: Array.isArray(data.problem.repeated) ? data.problem.repeated.map(String) : [] }
+    : undefined;
+  return { cuts: Number(data?.cuts ?? 0), source: mapFillSource(data?.source ?? null), problem };
+}
+
+/** Por qué no se repartió (287): los cortes de siempre pasan del 100 %. */
+export type CarcassFillProblem = { kind: "over"; pct: number; repeated: string[] };
+export interface CarcassFillResult { cuts: number; source?: CarcassFillSource; problem?: CarcassFillProblem }
+
+/** "Usar esta res como mis cortes de siempre" (287): reemplaza los de ese animal. Devuelve cuántos quedaron. */
+export async function saveCarcassBatchAsTemplates(batchId: string): Promise<number> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+
+  const { data, error } = await supabase.rpc("save_carcass_batch_as_templates", { p_batch_id: batchId });
+  if (error) throw toError(error);
+  return Number(data ?? 0);
 }
 
 /** "Listo, la pesé": todos los cortes de la res pasan a ser pesados de verdad. */
@@ -218,4 +238,50 @@ export async function applyCarcassCosts(batchId: string): Promise<{ updated: num
   if (error) throw toError(error);
   // 176: si la res vale vendida mucho menos de lo que se pagó (faltan precios), no se escribe ningún costo.
   return { updated: Array.isArray(data?.updated) ? data.updated.length : 0, blocked: typeof data?.blocked === "string" ? data.blocked : null };
+}
+
+/** "Pasar los sugeridos a Stock" (Etapa 3): cambia solo el precio de venta, con la actualización masiva de precios
+ * (095: dueño, administrador o encargado; deja un registro de auditoría con antes y después). */
+export async function applySuggestedPrices(items: { productId: string; price: number }[]): Promise<number> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { data, error } = await supabase.rpc("bulk_update_product_prices", {
+    p_items: items.map((i) => ({ product_id: i.productId, price_retail: i.price }))
+  });
+  if (error) throw toError(error);
+  return Number((data as { updated?: number } | null)?.updated ?? 0);
+}
+
+/** "¿Dónde está la carne?" (Etapa 4, migración 291): entradas, ventas, decomisos y faltantes de cada corte en el local. */
+export async function listCutControl(branchId: string, typeKey: string, days: number): Promise<CutFlowRow[]> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { data, error } = await supabase.rpc("carcass_cut_control", { p_branch_id: branchId, p_type_key: typeKey, p_days: days });
+  if (error) throw toError(error);
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    productId: String(r.product_id),
+    name: String(r.name ?? ""),
+    unit: String(r.unit ?? "kg"),
+    price: Number(r.price ?? 0),
+    cost: r.cost === null || r.cost === undefined ? null : Number(r.cost),
+    stock: Number(r.stock ?? 0),
+    carcass: Number(r.carcass ?? 0),
+    otherIn: Number(r.other_in ?? 0),
+    sold: Number(r.sold ?? 0),
+    wasted: Number(r.wasted ?? 0),
+    otherOut: Number(r.other_out ?? 0),
+    missing: Number(r.missing ?? 0),
+    extra: Number(r.extra ?? 0),
+    lastCount: r.last_count ? String(r.last_count) : null
+  }));
+}
+
+/** Guarda lo que se contó en la heladera: el stock queda en lo contado y la diferencia queda como ajuste (256). */
+export async function saveCutCount(branchId: string, items: { productId: string; counted: number }[]): Promise<number> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { data, error } = await supabase.rpc("adjust_stock_counts", {
+    p_branch_id: branchId,
+    p_items: items.map((i) => ({ product_id: i.productId, counted: i.counted })),
+    p_reason: "Control del despiece"
+  });
+  if (error) throw toError(error);
+  return Number((data as { changed?: number } | null)?.changed ?? 0);
 }

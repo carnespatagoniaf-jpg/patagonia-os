@@ -7,6 +7,8 @@ export interface ProductPriceRow {
   name: string;
   unit: "kg" | "unit" | "box";
   priceRetail: number;
+  /** null = sin categoría (o una base sin la migración 292). */
+  categoryId?: string | null;
 }
 
 /** Orden numérico por código cuando los dos son puramente numéricos (ej.
@@ -19,25 +21,40 @@ export function compareByCode(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
-/** Solo nombre/precio de venta -- nunca cost/margen, esta pantalla la ve el cajero. */
-export async function listProductPrices(): Promise<ProductPriceRow[]> {
+/** Solo nombre/precio de venta -- nunca cost/margen, esta pantalla la ve el cajero.
+ * Con branchId: los de todos los locales y los propios de ese local (productos por local, migración 244). */
+export async function listProductPrices(branchId?: string | null): Promise<ProductPriceRow[]> {
   if (!supabase) return [];
 
-  const { data, error } = await supabase
-    .from("products_price_list")
-    .select("id,code,name,unit,price_retail")
-    .eq("active", true);
+  // category_id llegó con la migración 292: si la base todavía no la tiene (42703), se pide sin ella y la
+  // lista sale igual, toda en "Sin categoría", en vez de quedar vacía.
+  const load = (columns: string) => {
+    let query = supabase!.from("products_price_list").select(columns).eq("active", true);
+    if (branchId) query = query.or(`branch_id.is.null,branch_id.eq.${branchId}`);
+    return query;
+  };
+  let { data, error } = await load("id,code,name,unit,price_retail,category_id");
+  if (error && error.code === "42703") ({ data, error } = await load("id,code,name,unit,price_retail"));
 
   if (error) throw toError(error);
-  return (data ?? [])
+  return ((data ?? []) as unknown as Array<{ id: string; code: string; name: string; unit: ProductPriceRow["unit"]; price_retail: number; category_id?: string | null }>)
     .map((row) => ({
       id: row.id,
       code: row.code,
       name: row.name,
       unit: row.unit,
-      priceRetail: Number(row.price_retail)
+      priceRetail: Number(row.price_retail),
+      categoryId: row.category_id ?? null
     }))
     .sort((a, b) => compareByCode(a.code, b.code));
+}
+
+/** Categorías de la empresa en su orden (las lee cualquier usuario, 045). Si falla, sin categorías: la lista sale igual. */
+export async function listCategoriesForLookup(): Promise<Array<{ id: string; name: string }>> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from("product_categories").select("id,name,sort_order").order("sort_order");
+  if (error) return [];
+  return (data ?? []).map((row) => ({ id: String(row.id), name: String(row.name) }));
 }
 
 /** Nombre del negocio, para el pie de los carteles. Vacío si no se puede leer. */

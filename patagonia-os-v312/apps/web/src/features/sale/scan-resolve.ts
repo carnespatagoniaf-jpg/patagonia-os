@@ -247,7 +247,7 @@ function resolveScanCore(rawInput: string, products: Product[], config: ScaleCon
   const exact = active.find((p) => p.code === raw);
   if (exact) return { type: "product", product: exact };
 
-  // Aura con inicio "22" en un local que tiene además otra balanza (AURA_PREFIX_22_BRANCHES, El Abastero 25/11/2026).
+  // Aura con inicio "22" en un local que tiene además otra balanza (companies.features balanza_aura_22@<sucursal>, El Abastero 25/11/2026).
   if (config.auraPrefix22 && !ignoreSums && /^22\d{11}$/.test(raw) && validEan13(raw)) return resolveAura22(raw, products);
   // Kretz con inicio propio 22-29 (perfil de la balanza, 'balanzas_v2'): igual que la Aura con inicio 22.
   if (config.ownPrefix && !ignoreSums && raw.startsWith(config.ownPrefix) && /^\d{13}$/.test(raw) && validEan13(raw)) {

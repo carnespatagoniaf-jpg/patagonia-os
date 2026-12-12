@@ -24,6 +24,8 @@ export interface PricePlanOptions {
   alsoCost: boolean;
   /** "" = todos los productos activos. */
   categoryId: string;
+  /** Solo estos productos (los que se le compraron a un proveedor, migración 255). null = sin filtro. */
+  productIds?: ReadonlySet<string> | null;
 }
 
 export interface PricePlanRow {
@@ -77,6 +79,7 @@ export function buildPricePlan(products: PlanProduct[], options: PricePlanOption
   for (const product of products) {
     if (product.active === false) continue;
     if (options.categoryId && product.categoryId !== options.categoryId) continue;
+    if (options.productIds && !options.productIds.has(product.id)) continue;
 
     const oldPrice = product.priceRetail;
     const oldCost = product.cost;

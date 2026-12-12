@@ -53,7 +53,7 @@ class FakeAura {
           } catch {
             // cerrado
           }
-        }, 2);
+        }, self.delayMs);
       }
     });
   }
@@ -176,7 +176,7 @@ class FakeReport {
   readable: ReadableStream<Uint8Array> | null = null;
   writable: WritableStream<Uint8Array> | null = null;
   opens = 0;
-  constructor(private equipment: string, private baud: number, private stop: 1 | 2 = 1) {}
+  constructor(private equipment: string, private baud: number, private stop: 1 | 2 = 1, private delayMs = 2) {}
   getInfo() {
     return { usbVendorId: 0x1a86, usbProductId: 0x7523 };
   }
@@ -234,6 +234,13 @@ describe("Report NX con otro número de balanza", () => {
     const record = await runKretzDiscovery(port as unknown as SerialPort, "prueba", report, quick);
     assert.equal(record.responder?.equipmentId, "05");
     assert.equal(record.responder?.link.baudRate, 9600);
+  });
+
+  it("Report vieja con DB9 (RPX, real Darío 02/12): 9600 y contesta en más de un segundo", async () => {
+    const port = new FakeReport("01", 9600, 1, 1100);
+    const record = await runKretzDiscovery(port as unknown as SerialPort, "prueba", report, quick);
+    assert.equal(record.verdict, "datos");
+    assert.deepEqual(record.responder, { link: { baudRate: 9600, stopBits: 1 }, deviceType: "C", equipmentId: "01" });
   });
 
   it("Report por adaptador USB a serie (CH340): activa DTR y RTS al abrir; una Report sin USB (Bluetooth) no", async () => {

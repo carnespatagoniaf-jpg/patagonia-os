@@ -24,6 +24,10 @@ export interface PendingSale {
   note?: string;
   /** Turno donde se cobró, si se subió a otro porque ese ya estaba cerrado (migración 184). */
   originalShiftId?: string;
+  /** Supermercado: pidió Remito X sin conexión; el número se saca al subirla (migración 259). */
+  remito?: { name: string; doc: string };
+  /** Supermercado: promociones aplicadas, se guardan al subirla (migración 260). */
+  promos?: Array<{ promotionId: string; amount: number }>;
 }
 
 const QUEUE_KEY = "patagonia-pos-offline-queue";
@@ -46,7 +50,7 @@ function saveQueue(queue: PendingSale[]): void {
   }
 }
 
-export function addPendingSale(input: CreatePosSaleInput, extra: { companyId?: string; total?: number } = {}): PendingSale {
+export function addPendingSale(input: CreatePosSaleInput, extra: Pick<PendingSale, "companyId" | "total" | "remito" | "promos"> = {}): PendingSale {
   const sale: PendingSale = {
     localId: `offline-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     createdAt: new Date().toISOString(),

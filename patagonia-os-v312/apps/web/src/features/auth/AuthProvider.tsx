@@ -1,9 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { isNetworkError, isOfflineCaja, readSnapshot, saveSnapshot } from "../../lib/offline-caja";
 import type { Session, User } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabase } from "../../lib/supabase";
 import { clearStoredPosReceipt } from "../../lib/pos-receipt-storage";
 import { toError } from "../../lib/supabase-error";
 import { setCompanyProvince } from "../../lib/consumer-legend";
+import { setScaleFeatures } from "../scales/scale-flags";
 
 // Salir cierra la sesión SOLO en este navegador. El signOut() de Supabase por defecto es "global": revoca la
 // sesión de esa cuenta en todos los equipos. Como en los locales varias cajas/PC/celulares comparten el mismo
@@ -43,9 +45,11 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 // Modo demostración (sin base). Una compilación de prueba puede entrar con otro rol y pantallas a pedido
-// (VITE_DEMO_ROLE / VITE_DEMO_FEATURES, ej. la vista previa de un cambio para mostrarlo como lo ve la cajera).
+// (VITE_DEMO_ROLE / VITE_DEMO_FEATURES / VITE_DEMO_PLAN, ej. la vista previa de un cambio para mostrarlo como lo ve
+// la cajera, o una empresa de plan Planta). Sin VITE_DEMO_PLAN cuenta como Full, como siempre.
 const DEMO_ROLE = (import.meta.env.VITE_DEMO_ROLE as UserProfile["role"] | undefined) || "owner";
 const DEMO_FEATURES = ((import.meta.env.VITE_DEMO_FEATURES as string | undefined) ?? "").split(",").map((f) => f.trim()).filter(Boolean);
+const DEMO_PLAN = (import.meta.env.VITE_DEMO_PLAN as UserProfile["plan"] | undefined) || undefined;
 const DEMO_PROFILE: UserProfile = {
   id: "demo-user",
   company_id: "demo-company",
@@ -53,7 +57,8 @@ const DEMO_PROFILE: UserProfile = {
   full_name: DEMO_ROLE === "owner" ? "Demo" : "Demo cajera",
   role: DEMO_ROLE,
   active: true,
-  features: DEMO_FEATURES
+  features: DEMO_FEATURES,
+  ...(DEMO_PLAN && { plan: DEMO_PLAN })
 };
 
 /** El perfil se cargó bien y dice que este usuario NO puede entrar
@@ -66,7 +71,12 @@ class DefinitiveProfileError extends Error {}
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<UserProfile | null>(isSupabaseConfigured ? null : DEMO_PROFILE);
+  const [profile, setProfileState] = useState<UserProfile | null>(isSupabaseConfigured ? null : DEMO_PROFILE);
+  // Los ajustes de balanza de la empresa (scale-flags.ts) quedan cargados en el mismo momento que el perfil.
+  const setProfile = (next: UserProfile | null) => {
+    setScaleFeatures(next?.features);
+    setProfileState(next);
+  };
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   // signIn() ya llama a loadProfile() directamente; sin esto, el evento
@@ -112,6 +122,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .maybeSingle());
     }
 
+    // Caja sin internet (etapa 5a): sin red, el último perfil guardado en esta PC (solo si la PC lo tiene prendido).
+    if (error && isOfflineCaja() && isNetworkError(error)) {
+      const snap = await readSnapshot<{ profile: UserProfile; province?: string | null }>(`profile:${userId}`);
+      if (snap) {
+        setIsPlatformAdmin(false);
+        setCompanyProvince(snap.value.province ?? undefined);
+        setProfile(snap.value.profile);
+        loadedProfileUserIdRef.current = userId;
+        return;
+      }
+    }
+
     if (error) throw toError(error);
 
     if (!data) {
@@ -151,8 +173,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { data: extra } = await supabase.from("profile_branches").select("branch_id").eq("profile_id", userId);
       extraBranchIds = ((extra ?? []) as Array<{ branch_id: string }>).map((r) => r.branch_id).filter((id) => id !== data.branch_id);
     }
-    setProfile({ ...(data as unknown as UserProfile), plan: company?.plan, features: company?.features ?? [], extra_branch_ids: extraBranchIds });
+    const loaded: UserProfile = { ...(data as unknown as UserProfile), plan: company?.plan, features: company?.features ?? [], extra_branch_ids: extraBranchIds };
+    setProfile(loaded);
     loadedProfileUserIdRef.current = userId;
+    if (isOfflineCaja()) void saveSnapshot(`profile:${userId}`, { profile: loaded, province: company?.province ?? null });
   }
 
   useEffect(() => {

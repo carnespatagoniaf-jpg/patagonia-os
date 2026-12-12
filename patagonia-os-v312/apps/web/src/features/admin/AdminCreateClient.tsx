@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, KeyRound, LayoutDashboard, LogOut, MapPin, MessageCircle, Plus, Scale, Trash2, TrendingUp, Users, Wallet } from "lucide-react";
+import { Building2, CalendarClock, KeyRound, LayoutDashboard, LifeBuoy, LogOut, MapPin, MessageCircle, Plus, Scale, Trash2, TrendingUp, Users, Wallet } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 import {
   COMPANY_FEATURES, PROVINCES, createClient, deleteClient, deleteCompanyPayment, listCompanies, listCompanyFeatures, listCompanyPayments, listCompanyPlans, registerCompanyPayment,
   setCompanyActive, setCompanyFeature, setCompanyLocation, setCompanyPaidUntil, setCompanyPlan, setCompanyTrial, listSalesPipeline,
   listScaleSupportReports, resetUserPassword, saveLead, type CompanyPayment, type CompanyPlanInfo, type CompanySummary, type CreateClientResult
 } from "./admin-service";
-import { PLAN_LABELS, PLAN_LIMITS, type Plan } from "../auth/permissions";
+import { PLAN_LABELS, PLAN_LIMITS, type CompanySystem, type Plan } from "../auth/permissions";
+import { SYSTEM_DESCRIPTIONS, SYSTEM_LABELS, SYSTEM_PLAN, systemFeatureSteps, systemOfFeatures } from "./company-system";
 import { billingLabel, billingReminderMessage, billingStatus, formatDayMonth, revenueSummary, matchesBillingFilter, matchesCompanySearch, STATUS_ORDER, type BillingStatus } from "./company-billing";
 import type { CompanyUsage } from "./sales-pipeline";
 import { HEALTH_LABEL, HEALTH_RANK, clientHealth, healthMessage, upsellCandidates, type Health, type HealthLevel } from "./client-health";
@@ -20,6 +21,7 @@ import { todayIso } from "../shifts/format";
 import { grantScaleSupportAccess, listScaleSupportAccess, revokeScaleSupportAccess } from "../scales/support-access";
 import { parseAmount } from "../../lib/money";
 import { AdminSalesPipeline } from "./AdminSalesPipeline";
+import { AdminMeetings } from "./AdminMeetings";
 import { whatsappLink, type Lead } from "./sales-pipeline";
 import { AdminScaleCenter } from "./AdminScaleCenter";
 import { AdminMercadoPago } from "./AdminMercadoPago";
@@ -48,7 +50,7 @@ const BILLING_TONE: Record<BillingStatus, Tone> = {
   none: "neutral"
 };
 
-type AdminTab = "resumen" | "clientes" | "ventas" | "contactos" | "finanzas" | "soporte";
+type AdminTab = "resumen" | "clientes" | "ventas" | "reuniones" | "contactos" | "finanzas" | "soporte";
 
 function formatMoney(value: number) {
   return new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(value);
@@ -92,10 +94,12 @@ interface Draft {
   province: string;
   city: string;
   plan: Plan;
+  /** Sistema de Reparto (246) o Frigorífico (247): otro producto, con su propio menú. */
+  system: CompanySystem;
 }
 
 function emptyDraft(): Draft {
-  return { companyName: "", branchName: "", ownerFullName: "", ownerEmail: "", contactPhone: "", province: "", city: "", plan: "estandar" };
+  return { companyName: "", branchName: "", ownerFullName: "", ownerEmail: "", contactPhone: "", province: "", city: "", plan: "estandar", system: "comercial" };
 }
 
 const TRIAL_DAYS = 7;
@@ -274,6 +278,34 @@ export function AdminCreateClient() {
       setFeatures((prev) => ({ ...prev, [company.id]: next }));
     } catch (error) {
       setMessage((error as { message?: string } | null)?.message ?? "No se pudo cambiar la pantalla.");
+    } finally {
+      setFeatureBusyId(null);
+    }
+  }
+
+  async function changeSystem(company: CompanySummary, target: CompanySystem) {
+    const ok = await ask({
+      title: target === "comercial" ? `¿Volver ${company.name} al sistema Comercial?` : `¿Pasar a ${company.name} al sistema ${SYSTEM_LABELS[target]}?`,
+      message: SYSTEM_DESCRIPTIONS[target],
+      confirmLabel: target === "comercial" ? "Volver a Comercial" : `Pasar a ${SYSTEM_LABELS[target]}`
+    });
+    if (!ok) return;
+    setFeatureBusyId(company.id);
+    setMessage("");
+    try {
+      for (const step of systemFeatureSteps(features[company.id] ?? [], target)) {
+        const next = await setCompanyFeature(company.id, step.feature, step.enabled);
+        setFeatures((prev) => ({ ...prev, [company.id]: next }));
+      }
+      // Envasado (249) va con el plan Planta: trae la pantalla Planta y los envíos entre locales.
+      const plan = SYSTEM_PLAN[target];
+      if (plan && plans[company.id]?.plan !== plan) {
+        await setCompanyPlan(company.id, plan);
+        await reloadCompanies();
+      }
+      if (target === "reparto" && plans[company.id]?.plan === "basico") setMessage("Ojo: Reparto necesita el plan Estándar o más para la venta en ruta. Cambiale el plan.");
+    } catch (error) {
+      setMessage((error as { message?: string } | null)?.message ?? "No se pudo cambiar el sistema.");
     } finally {
       setFeatureBusyId(null);
     }
@@ -488,7 +520,9 @@ export function AdminCreateClient() {
         contactPhone: draft.contactPhone.trim() || undefined
       });
       try {
-        await setCompanyPlan(created.companyId, draft.plan);
+        // Reparto usa la venta en ruta, que pide el plan Estándar o más.
+        // Reparto usa la venta en ruta (Estándar o más); Envasado va con el plan Planta.
+        await setCompanyPlan(created.companyId, SYSTEM_PLAN[draft.system] ?? (draft.system === "reparto" && draft.plan === "basico" ? "estandar" : draft.plan));
       } catch {
         setMessage("El cliente se creó, pero no se pudo guardar el plan. Elegilo desde su tarjeta.");
       }
@@ -497,6 +531,13 @@ export function AdminCreateClient() {
           await setCompanyLocation(created.companyId, draft.province, draft.city);
         } catch {
           setMessage("El cliente se creó, pero no se pudo guardar la ubicación. Cargala desde la lista.");
+        }
+      }
+      if (draft.system !== "comercial") {
+        try {
+          for (const step of systemFeatureSteps([], draft.system)) await setCompanyFeature(created.companyId, step.feature, step.enabled);
+        } catch {
+          setMessage(`El cliente se creó, pero no se pudo marcar como ${SYSTEM_LABELS[draft.system]}. Elegilo desde su tarjeta (Sistema).`);
         }
       }
       if (leadForForm) {
@@ -830,6 +871,22 @@ export function AdminCreateClient() {
           return (
             <section className="pa-section">
               <h3 className="pa-section-title">Plan y pantallas</h3>
+              {features[company.id] && (
+                <div className="pa-row" style={{ alignItems: "flex-end" }}>
+                  <Field label="Sistema" hint="Cada sistema tiene su propio menú: Reparto y Frigorífico sin Mostrador; Envasado arranca por la Planta">
+                    {(id) => (
+                      <Select id={id} value={systemOfFeatures(features[company.id])} disabled={featureBusyId === company.id} onChange={(e) => void changeSystem(company, e.target.value as CompanySystem)}>
+                        <option value="comercial">Comercial</option>
+                        <option value="reparto">Reparto</option>
+                        <option value="frigorifico">Frigorífico</option>
+                        <option value="envasado">Envasado</option>
+                        <option value="fiambreria">Fiambrería</option>
+                        <option value="supermercado">Supermercado</option>
+                      </Select>
+                    )}
+                  </Field>
+                </div>
+              )}
               <div className="pa-row" style={{ alignItems: "flex-end" }}>
                 <Field label="Plan" hint={`Todos cuestan ${PRICE_PER_LOCAL}; cambian las pantallas que incluyen`}>
                   {(id) => (
@@ -945,7 +1002,7 @@ export function AdminCreateClient() {
   }
 
   const detailCompany = detailId ? companies.find((c) => c.id === detailId) ?? null : null;
-  const tabTitles: Record<AdminTab, string> = { resumen: "Resumen", clientes: "Clientes", ventas: "Ventas", contactos: "Contactos", finanzas: "Finanzas", soporte: "Balanzas" };
+  const tabTitles: Record<AdminTab, string> = { resumen: "Resumen", clientes: "Clientes", ventas: "Ventas", reuniones: "Reuniones", contactos: "Contactos", finanzas: "Finanzas", soporte: "Soporte" };
   return (
     <AdminThemeRoot className="pa-shell">
       <div className="pa-container">
@@ -971,6 +1028,7 @@ export function AdminCreateClient() {
             { key: "resumen", label: "Resumen", icon: LayoutDashboard },
             { key: "clientes", label: "Clientes", icon: Building2 },
             { key: "ventas", label: "Ventas", icon: TrendingUp },
+            { key: "reuniones", label: "Reuniones", icon: CalendarClock },
             { key: "contactos", label: "Contactos", icon: Users },
             { key: "finanzas", label: "Finanzas", icon: Wallet },
             { key: "soporte", label: "Balanzas", icon: Scale, count: pendingReports }
@@ -1016,6 +1074,8 @@ export function AdminCreateClient() {
           )}
 
           {tab === "contactos" && <AdminContacts onScheduled={() => setPipelineReloadKey((k) => k + 1)} />}
+
+          {tab === "reuniones" && <AdminMeetings onChanged={() => setPipelineReloadKey((k) => k + 1)} />}
 
           {tab === "ventas" && <AdminSalesPipeline companies={companies} onCreateFromLead={createFromLead} reloadKey={pipelineReloadKey} />}
         </div>
@@ -1127,6 +1187,18 @@ export function AdminCreateClient() {
               <Field label="Nombre del dueño">{(id) => <Input id={id} value={draft.ownerFullName} onChange={(e) => setDraft({ ...draft, ownerFullName: e.target.value })} required />}</Field>
               <Field label="Email del dueño">{(id) => <Input id={id} type="email" value={draft.ownerEmail} onChange={(e) => setDraft({ ...draft, ownerEmail: e.target.value })} required />}</Field>
               <Field label="Teléfono" hint="Uso interno, para escribirle por WhatsApp">{(id) => <Input id={id} inputMode="tel" value={draft.contactPhone} onChange={(e) => setDraft({ ...draft, contactPhone: e.target.value })} />}</Field>
+              <Field label="Sistema" hint="Reparto: achureros, polleros, cerdo. Frigorífico: faena, cámaras y medias reses (menú propio, sin Mostrador)">
+                {(id) => (
+                  <Select id={id} value={draft.system} onChange={(e) => setDraft({ ...draft, system: e.target.value as Draft["system"] })}>
+                    <option value="comercial">Comercial (carnicería, comercio)</option>
+                    <option value="reparto">Reparto</option>
+                    <option value="frigorifico">Frigorífico</option>
+                    <option value="envasado">Envasado al vacío (plan Planta)</option>
+                    <option value="fiambreria">Fiambrería, quesería</option>
+                    <option value="supermercado">Supermercado, autoservicio</option>
+                  </Select>
+                )}
+              </Field>
               <Field label="Plan" hint={`Todos cuestan ${PRICE_PER_LOCAL}`}>
                 {(id) => (
                   <Select id={id} value={draft.plan} onChange={(e) => setDraft({ ...draft, plan: e.target.value as Plan })}>

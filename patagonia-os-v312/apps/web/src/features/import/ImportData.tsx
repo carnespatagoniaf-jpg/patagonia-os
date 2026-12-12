@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
-import { can } from "../auth/permissions";
+import { FIAMBRERIA_PRODUCTS_TEMPLATE } from "../products/fiambreria";
+import { can, isFiambreria, isSupermercado } from "../auth/permissions";
+import { listBarcodes } from "../products/barcodes-service";
 import { downloadCsv, toCsv } from "../../lib/csv";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { listProductsForBranch, setProductsVatRate } from "../inventory/inventory-service";
 import { listSuppliers } from "../purchases/suppliers-service";
 import { listCustomers } from "../customers/customers-service";
 import { importCustomers, importProducts, importSuppliers, type ImportCounts } from "./import-service";
+import { chunks, IMPORT_CHUNK } from "./import-chunks";
+import { buildPriceListTable, type ReadPriceItem } from "./price-list-photo";
+import { readPriceListFile } from "./price-list-reader-service";
 import {
+  mapBarcodesToCodes,
   FIELD_LABELS,
   TEMPLATES,
   buildCustomerRows,
@@ -32,8 +38,11 @@ const STATUS_LABELS: Record<RowStatus, string> = { new: "Nuevo", update: "Actual
 const PREVIEW_LIMIT = 300;
 
 export function ImportData() {
-  const { branchId } = useActiveBranch();
+  const { branchId, activeBranch } = useActiveBranch();
   const { profile } = useAuth();
+  const [barcodeToCode, setBarcodeToCode] = useState<Map<string, string>>(new Map());
+  /** Productos propios de cada local (migración 244): lo importado queda solo para el local activo. */
+  const perBranchProducts = Boolean(profile?.features?.includes("productos_por_local"));
   const [kind, setKind] = useState<ImportKind>("products");
   const [table, setTable] = useState<Table | null>(null);
   const [fileName, setFileName] = useState("");
@@ -45,13 +54,25 @@ export function ImportData() {
   const [result, setResult] = useState<{ counts: ImportCounts; kind: ImportKind } | null>(null);
   /** Si el archivo vino de un programa de balanza (sin encabezados), cuál. */
   const [scaleSource, setScaleSource] = useState<string | null>(null);
+  /** Importaciones grandes (se mandan en tandas): cuántas filas van. */
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  /** Lo que avisó la lectura de la foto de la lista de precios (si los datos vinieron de ahí). */
+  const [photoNotes, setPhotoNotes] = useState<string[] | null>(null);
+  const [photoProgress, setPhotoProgress] = useState("");
 
   async function loadExisting(target: ImportKind) {
     if (!isSupabaseConfigured) return setExisting(new Set());
     try {
       if (target === "products") {
         if (!branchId) return;
-        setExisting(new Set((await listProductsForBranch(branchId, true)).map((p) => p.code.toLowerCase())));
+        const list = await listProductsForBranch(branchId, true);
+        setExisting(new Set(list.map((p) => p.code.toLowerCase())));
+        // Supermercado (255): la lista del proveedor suele venir con el código de barras: se traduce al código interno.
+        if (isSupermercado(profile)) {
+          const codeById = new Map(list.map((p) => [p.id, p.code]));
+          const barcodes = await listBarcodes().catch(() => []);
+          setBarcodeToCode(new Map(barcodes.filter((b) => codeById.has(b.productId)).map((b) => [b.barcode, codeById.get(b.productId) as string])));
+        }
       } else if (target === "suppliers") {
         setExisting(new Set((await listSuppliers(true)).map((s) => s.name.trim().toLowerCase())));
       } else {
@@ -70,6 +91,7 @@ export function ImportData() {
   function reset(nextKind?: ImportKind) {
     setTable(null);
     setScaleSource(null);
+    setPhotoNotes(null);
     setFileName("");
     setPasteText("");
     setError("");
@@ -79,7 +101,9 @@ export function ImportData() {
 
   function downloadTemplate() {
     const t = TEMPLATES[kind];
-    downloadCsv(`plantilla-${kind}.csv`, toCsv(t.headers, t.rows));
+    // Sistema Fiambrería (250): la plantilla de productos viene con fiambres, quesos y almacén.
+    const fiambreria = kind === "products" && isFiambreria(profile);
+    downloadCsv(fiambreria ? "plantilla-productos-fiambreria.csv" : `plantilla-${kind}.csv`, toCsv(t.headers, fiambreria ? FIAMBRERIA_PRODUCTS_TEMPLATE : t.rows));
   }
 
   async function handleFile(file: File) {
@@ -98,12 +122,51 @@ export function ImportData() {
       const scale = kind === "products" ? convertScaleExport(data) : null;
       if (scale) data = scale.table;
       setScaleSource(scale?.source ?? null);
+      setPhotoNotes(null);
       if (data.length < 2) throw new Error("El archivo no tiene filas de datos (tiene que haber una fila de encabezados y al menos una fila más).");
       setFileName(file.name);
       setTable(data);
     } catch (err) {
       setTable(null);
       setError(err instanceof Error ? err.message : "No se pudo leer el archivo.");
+    }
+  }
+
+  /** Fotos (o PDF) de la lista de precios: la misma vista previa que un Excel. */
+  async function handlePhotos(files: File[]) {
+    if (files.length === 0 || photoProgress) return;
+    setError("");
+    setResult(null);
+    setTable(null);
+    setScaleSource(null);
+    setPhotoNotes(null);
+    try {
+      if (!branchId) throw new Error("Elegí una sucursal primero.");
+      const items: ReadPriceItem[] = [];
+      const notes: string[] = [];
+      const prefix = (i: number) => (files.length > 1 ? `Foto ${i + 1}: ` : "");
+      for (const [i, file] of files.entries()) {
+        setPhotoProgress(files.length > 1 ? `Leyendo la foto ${i + 1} de ${files.length}…` : "Leyendo la foto…");
+        const list = await readPriceListFile(file);
+        items.push(...list.items);
+        notes.push(...list.warnings.map((w) => prefix(i) + w));
+        if (list.items.length === 0 && list.warnings.length === 0) notes.push(`${prefix(i)}no se encontraron productos con precio.`);
+      }
+      if (items.length === 0) throw new Error(["No se encontraron productos con precio en la foto.", ...notes].join(" "));
+      const current = (await listProductsForBranch(branchId, true)).map((p) => ({ code: p.code, name: p.name }));
+      const built = buildPriceListTable(items, current);
+      if (built.duplicates > 0) notes.push(`${built.duplicates} repetido(s) entre las fotos: quedó el primero.`);
+      if (built.matchedExisting > 0) {
+        notes.push(`${built.matchedExisting} ya estaba(n) cargado(s) con el mismo nombre: se les actualiza el precio.`);
+        setUpdateExisting(true);
+      }
+      setPhotoNotes(notes);
+      setFileName(files.length > 1 ? `${files.length} fotos de la lista de precios` : "foto de la lista de precios");
+      setTable(built.table);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo leer la foto.");
+    } finally {
+      setPhotoProgress("");
     }
   }
 
@@ -114,6 +177,7 @@ export function ImportData() {
     const scale = kind === "products" ? convertScaleExport(data) : null;
     if (scale) data = scale.table;
     setScaleSource(scale?.source ?? null);
+    setPhotoNotes(null);
     if (data.length < 2) {
       setTable(null);
       setError("Pegá la fila de encabezados y al menos una fila de datos, copiadas desde Excel.");
@@ -125,12 +189,16 @@ export function ImportData() {
 
   const mapping = useMemo(() => (table ? mapColumns(kind, table[0]) : null), [table, kind]);
 
+  const barcodeMapping = useMemo(
+    () => (table && mapping && kind === "products" ? mapBarcodesToCodes(table, mapping, barcodeToCode, existing) : null),
+    [table, mapping, kind, barcodeToCode, existing]
+  );
   const rows = useMemo((): ImportRow<unknown>[] => {
     if (!table || !mapping || mapping.missingRequired.length > 0) return [];
-    if (kind === "products") return buildProductRows(table, mapping, existing, updateExisting);
+    if (kind === "products") return buildProductRows(barcodeMapping?.table ?? table, mapping, existing, updateExisting);
     if (kind === "suppliers") return buildSupplierRows(table, mapping, existing);
     return buildCustomerRows(table, mapping, existing);
-  }, [table, mapping, kind, existing, updateExisting]);
+  }, [table, mapping, kind, existing, updateExisting, barcodeMapping]);
 
   const summary = summarize(rows);
   const sendable = rows.filter((r) => r.status === "new" || r.status === "update");
@@ -142,22 +210,25 @@ export function ImportData() {
     setError("");
     try {
       const payloads = sendable.map((r) => r.payload);
+      const onProgress = (done: number, total: number) => setProgress(total > IMPORT_CHUNK ? { done, total } : null);
       let counts: ImportCounts;
       if (kind === "products") {
         if (!branchId) throw new Error("Elegí una sucursal primero.");
-        counts = await importProducts(branchId, payloads as never, updateExisting);
+        counts = await importProducts(branchId, payloads as never, updateExisting, onProgress);
         // IVA por producto (columna "IVA", opcional): se pone por código, una llamada por alícuota.
         const byRate = new Map<number, string[]>();
         for (const p of payloads as ProductPayload[]) {
           if (p.vat_rate === null) continue;
           byRate.set(p.vat_rate, [...(byRate.get(p.vat_rate) ?? []), p.code]);
         }
-        for (const [rate, codes] of byRate) await setProductsVatRate({ codes, rate });
+        for (const [rate, codes] of byRate) {
+          for (const part of chunks(codes, 5000)) await setProductsVatRate({ codes: part, rate, branchId: perBranchProducts ? branchId : null });
+        }
       } else if (kind === "suppliers") {
-        counts = await importSuppliers(payloads as never);
+        counts = await importSuppliers(payloads as never, onProgress);
       } else {
         if (!branchId) throw new Error("Elegí una sucursal primero.");
-        counts = await importCustomers(branchId, payloads as never);
+        counts = await importCustomers(branchId, payloads as never, onProgress);
       }
       setResult({ counts, kind });
       setTable(null);
@@ -168,6 +239,7 @@ export function ImportData() {
       setError(err instanceof Error ? err.message : "No se pudo importar.");
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   }
 
@@ -187,6 +259,28 @@ export function ImportData() {
             <button key={k} className={k === kind ? "" : "secondary"} onClick={() => reset(k)}>{KIND_LABELS[k]}</button>
           ))}
         </div>
+
+        {kind === "products" && (
+          <div className="import-photo">
+            <p style={{ margin: "0 0 6px" }}>
+              <strong>¿No tenés Excel?</strong> Sacale una foto a la lista de precios (impresa, escrita a mano o la pizarra) y el sistema arma los productos solo.
+              Si son varias hojas, elegí todas las fotos juntas.
+            </p>
+            <label className="import-file">
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                multiple
+                disabled={Boolean(photoProgress)}
+                onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; void handlePhotos(f); }}
+              />
+            </label>
+            {photoProgress && <p className="muted" style={{ margin: "6px 0 0" }}>{photoProgress} (tarda unos segundos por foto)</p>}
+            <p className="muted" style={{ margin: "8px 0 0", fontSize: 13 }}>
+              ¿Ya los tenés cargados en la balanza (Kretz o Systel)? Conectala en <strong>Stock → Mis balanzas</strong> y tocá <strong>Traer productos a Patagonia</strong>: entran con el mismo número, nombre y precio.
+            </p>
+          </div>
+        )}
 
         <ol className="import-steps">
           <li>
@@ -216,7 +310,8 @@ export function ImportData() {
           <p className="message">
             Listo. {KIND_LABELS[result.kind]}: {result.counts.created} creados
             {result.kind === "products" ? `, ${result.counts.updated} actualizados` : ""}, {result.counts.skipped} ya existían y se saltearon
-            {result.kind === "products" && result.counts.stockAdjusted > 0 ? `; stock inicial cargado en ${result.counts.stockAdjusted}` : ""}.
+            {result.kind === "products" && result.counts.stockAdjusted > 0 ? `; stock inicial cargado en ${result.counts.stockAdjusted}` : ""}
+            {result.counts.barcodes ? `; códigos de barras: ${result.counts.barcodes.added} nuevos${result.counts.barcodes.taken ? `, ${result.counts.barcodes.taken} ya eran de otro producto (no se tocaron)` : ""}${result.counts.barcodes.invalid ? `, ${result.counts.barcodes.invalid} no se pudieron cargar` : ""}` : ""}.
           </p>
         )}
       </section>
@@ -228,6 +323,12 @@ export function ImportData() {
             <button className="secondary" onClick={() => reset()}>Empezar de nuevo</button>
           </div>
 
+          {photoNotes && (
+            <div className="message" style={{ margin: "0 0 8px" }}>
+              <strong>Leído de la foto.</strong> Revisá los precios y si cada producto va por kg o por unidad antes de importar; después se pueden cambiar en Stock.
+              {photoNotes.length > 0 && <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{photoNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+            </div>
+          )}
           {scaleSource && (
             <p className="message" style={{ margin: "0 0 8px" }}>
               Archivo del {scaleSource}: se tomaron la sección (como categoría), el código PLU, el nombre, el precio y si va por peso o por unidad.
@@ -245,6 +346,11 @@ export function ImportData() {
             </p>
           ) : (
             <>
+              {kind === "products" && perBranchProducts && (
+                <p className="muted" style={{ margin: "6px 0", fontSize: 13 }}>
+                  Los productos nuevos quedan solo para <strong>{activeBranch?.name ?? "este local"}</strong>. Los otros locales tienen su propia lista, aunque usen los mismos códigos.
+                </p>
+              )}
               {kind === "products" && (
                 <label className="price-tools-check" style={{ margin: "6px 0" }}>
                   <input type="checkbox" checked={updateExisting} onChange={(e) => setUpdateExisting(e.target.checked)} />
@@ -258,6 +364,7 @@ export function ImportData() {
               )}
 
               <div className="import-summary">
+                {barcodeMapping && barcodeMapping.mapped > 0 && <span className="import-chip import-update">{barcodeMapping.mapped} por código de barras</span>}
                 <span className="import-chip import-new">{summary.created} nuevos</span>
                 {kind === "products" && <span className="import-chip import-update">{summary.updated} se actualizan</span>}
                 <span className="import-chip import-skip">{summary.skipped} ya existen</span>
@@ -267,13 +374,14 @@ export function ImportData() {
               <div className="import-preview">
                 <table className="data-table">
                   <thead>
-                    <tr><th>Fila</th><th>Dato</th><th>Estado</th><th>Detalle</th></tr>
+                    <tr><th>Fila</th><th>Dato</th>{kind === "products" && <th>Precio</th>}<th>Estado</th><th>Detalle</th></tr>
                   </thead>
                   <tbody>
                     {rows.slice(0, PREVIEW_LIMIT).map((r) => (
                       <tr key={r.row}>
                         <td>{r.row}</td>
                         <td>{r.label}</td>
+                        {kind === "products" && <td>{productPriceText(r.payload as ProductPayload | undefined)}</td>}
                         <td><span className={`import-chip import-${r.status}`}>{STATUS_LABELS[r.status]}</span></td>
                         <td className="muted" style={{ fontSize: 12 }}>{[...r.errors, ...r.warnings].join(" · ")}</td>
                       </tr>
@@ -286,7 +394,7 @@ export function ImportData() {
               {summary.errors > 0 && <p className="muted" style={{ fontSize: 13 }}>Las filas con error no se importan. Corregilas en el archivo y subilo de nuevo cuando quieras.</p>}
 
               <button className="price-tools-apply" disabled={busy || sendable.length === 0} onClick={() => void handleImport()}>
-                {busy ? "Importando…" : sendable.length > 0 ? `Importar ${sendable.length} ${KIND_LABELS[kind].toLowerCase()}` : "No hay filas para importar"}
+                {busy ? (progress ? `Importando ${progress.done.toLocaleString("es-AR")} de ${progress.total.toLocaleString("es-AR")}…` : "Importando…") : sendable.length > 0 ? `Importar ${sendable.length} ${KIND_LABELS[kind].toLowerCase()}` : "No hay filas para importar"}
               </button>
             </>
           )}
@@ -294,4 +402,11 @@ export function ImportData() {
       )}
     </>
   );
+}
+
+/** "$12.500 / kg" para la vista previa de productos. */
+function productPriceText(p: ProductPayload | undefined): string {
+  if (!p || p.price_retail === null) return "";
+  const unit = p.unit === "kg" ? "kg" : p.unit === "box" ? "caja" : "unidad";
+  return `$${p.price_retail.toLocaleString("es-AR", { maximumFractionDigits: 2 })} / ${unit}`;
 }

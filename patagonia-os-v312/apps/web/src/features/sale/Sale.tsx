@@ -7,8 +7,20 @@ import { demoProducts } from "../../lib/demo-data";
 import { isSupabaseConfigured, supabase } from "../../lib/supabase";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
-import { SYSTEL_PILOT_COMPANIES } from "../inventory/systel/systel-pilot";
-import { can, planAllows } from "../auth/permissions";
+import { hasScaleFlag, SCALE_FLAG } from "../scales/scale-flags";
+import { can, deliveryEnabled, isSupermercado, planAllows } from "../auth/permissions";
+import { barcodeMap, type ProductBarcode } from "../products/barcode-scan";
+import { listBarcodes } from "../products/barcodes-service";
+import { readRegisterNo, saveRegisterNo } from "./register-no";
+import { listPromotions } from "../pricing/promotions-service";
+import type { Promotion } from "../pricing/promo-engine";
+import { ReturnPanel } from "./ReturnPanel";
+import { OfflineCajaPanel } from "./OfflineCajaPanel";
+import { LoyaltyCajaPanel, type LoyaltySelection } from "../loyalty/LoyaltyCajaPanel";
+import { CouponCajaPanel } from "../pricing/CouponCajaPanel";
+import { confirmCouponUse, releaseCouponUse, type ReservedCoupon } from "../pricing/coupons-service";
+import { DEFAULT_LOYALTY, maxRedeem, pointsEarned, redeemValue, type LoyaltySettings } from "../loyalty/loyalty";
+import { getLoyaltySettings, loyaltyApply } from "../loyalty/loyalty-service";
 import { getScaleControl, type ScaleControlState } from "./scale-control-service";
 import { listProductsForBranch } from "../inventory/inventory-service";
 import { listProductCategories, type ProductCategory } from "../inventory/product-categories-service";
@@ -26,20 +38,32 @@ import { addPendingSale, getPendingSales, isRetryableError, isShiftClosedError, 
 import { closePosShift, deletePosShiftAdjustment, getOpenPosShift, listPosCashiers, listPosShiftAdjustments, listPosShiftSupplierPayments, type PosShiftSupplierPayment, listPosShiftSales, openPosShift, voidPosSale, hasPosVoidPin, type CloseShiftResult, type PosCashier, type PosShift, type PosShiftAdjustment, type PosShiftSale, type SafeDepositResult } from "./pos-shift-service";
 import { CashControlPanel } from "./CashControlPanel";
 import { formatMoney } from "../shifts/format";
-import { parseAmount } from "../../lib/money";
-import { matchOrderItems, takeOrderToCharge, type OrderToCharge } from "../orders/order-to-charge";
+import { amountInputText, parseAmount } from "../../lib/money";
+import { deliveryFeeLine, matchOrderItems, onlineDepositAccount, takeOrderToCharge, type OrderToCharge } from "../orders/order-to-charge";
 import { deliverOrder } from "../orders/orders-service";
+import { deliveryOrderCharged, loadDeliveryBoard } from "../orders/delivery-service";
+import { cashOnStreet, cashOnStreetWarning, weightWarnings } from "../orders/delivery-logic";
 import { notifyOrdersChanged } from "../orders/useOrdersToday";
 import { buildTestTicket, getThermalPrintSettings, isThermalPrinterPaired, printBytes } from "./thermal-printer";
 import { pingPrintAgent } from "./printer-agent";
-import { DEFAULT_SCALE_CONFIG, getBranchScaleConfig, type ScaleConfig } from "./scale-config-service";
+import { DEFAULT_SCALE_CONFIG, getBranchScaleConfig, saveBranchScaleConfig, type ScaleConfig } from "./scale-config-service";
 import { useScaleLabelProfiles } from "../scales/useScaleLabelProfiles";
 import { CloseSummaryView, MovementReceiptView, ReceiptView } from "./SaleReceipts";
+import { useSupervisor } from "./useSupervisor";
+import { usePointCharge } from "./usePointCharge";
+import { chargeTerminalFor, pointReference } from "./point";
+import { linkTerminalOrderSale, listPaymentTerminals, type PaymentTerminal, type PointOrder } from "./point-service";
+import { discountNeedsPin, manualDiscountPct, NO_SUPERVISOR_RULES } from "./supervisor";
 import { ShiftPanel } from "./ShiftPanel";
 import { SaleConfigPanel } from "./SaleConfigPanel";
 import { SaleTicketPanel } from "./SaleTicketPanel";
 import { useSaleTicket } from "./useSaleTicket";
-import { applySoldToStock } from "./sale-stock";
+import { applySoldToStock, shouldReloadCatalog } from "./sale-stock";
+import { emptyRemitoX, remitoRef, remitoXError, type RemitoXDraft } from "./remito-x";
+import { RemitoXFields } from "./RemitoXFields";
+import { issueRemitoX } from "./remito-x-service";
+import { promoUsage } from "../pricing/promo-engine";
+import { recordSalePromotions } from "../pricing/promotions-service";
 import { gramsToKg, suspiciousKgLines, suspiciousKgQuestion } from "./kilos-check";
 import { getMostradorPin } from "./company-settings-service";
 import { PriceListToggle } from "../pricing/PriceListToggle";
@@ -83,6 +107,72 @@ export function Sale() {
   const canSeeShiftTotals = can(profile, "treasury.manage");
 
   const [products, setProducts] = useState<Product[]>(isSupabaseConfigured ? [] : demoProducts);
+  // Sistema Supermercado (migración 252): los códigos de barras de cada producto, guardados también para leerlos sin internet.
+  const supermercado = isSupermercado(profile);
+  const [barcodeList, setBarcodeList] = useState<ProductBarcode[]>([]);
+  useEffect(() => {
+    if (!supermercado) return;
+    listBarcodes().then(setBarcodeList).catch(() => undefined);
+  }, [supermercado, branchId]);
+  const barcodes = useMemo(() => (supermercado ? barcodeMap(barcodeList) : null), [supermercado, barcodeList]);
+  // Clave del supervisor (Supermercado, fase 2, migración 261). Las reglas valen solo con el PIN para anular cargado
+  // (es la misma clave): si el dueño la saca, la caja sigue como antes en vez de quedar trabada.
+  const supervisor = useSupervisor(supermercado);
+  // Promociones (migración 255): la caja las aplica sola; la lista queda guardada para usarla sin internet.
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  useEffect(() => {
+    if (!supermercado) return;
+    listPromotions().then(setPromotions).catch(() => undefined);
+  }, [supermercado, branchId]);
+  // Varias cajas por sucursal (migración 253): el número de caja de esta PC, guardado en el navegador. Solo Supermercado.
+  const [registerNo, setRegisterNoState] = useState<number>(() => (branchId ? readRegisterNo(branchId) : 1));
+  useEffect(() => {
+    if (branchId) setRegisterNoState(readRegisterNo(branchId));
+  }, [branchId]);
+  const shiftRegister = supermercado ? registerNo : null;
+  /** Número de caja para el cobro integrado: sin Supermercado hay una sola caja por sucursal (la 1). */
+  const chargeRegister = supermercado ? registerNo : 1;
+  // Cobro integrado con Mercado Pago de ESTA caja (sucursal + número de caja): el posnet Point (Supermercado, 261) y
+  // el QR con el importe en pantalla (286, todas las empresas).
+  const [terminals, setTerminals] = useState<PaymentTerminal[]>([]);
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    listPaymentTerminals().then(setTerminals).catch(() => setTerminals([]));
+  }, [branchId]);
+  const myTerminal = useMemo(
+    () => (supermercado ? terminals.find((t) => t.active && t.provider === "mp_point" && t.branchId === branchId && t.registerNo === registerNo) ?? null : null),
+    [terminals, branchId, registerNo, supermercado]
+  );
+  /** QR de Mercado Pago (286): a pedido, con companies.features 'qr_mercado_pago' (primero Carnes Patagonia). */
+  const qrEnabled = profile?.features?.includes("qr_mercado_pago") ?? false;
+  const qrTerminals = useMemo(() => (qrEnabled ? terminals : terminals.filter((t) => t.provider !== "mp_qr")), [terminals, qrEnabled]);
+  const myQr = useMemo(
+    () => qrTerminals.find((t) => t.active && t.provider === "mp_qr" && t.branchId === branchId && t.registerNo === chargeRegister) ?? null,
+    [qrTerminals, branchId, chargeRegister]
+  );
+  const point = usePointCharge();
+  /** Cobro aprobado en el posnet cuya venta todavía no se guardó (si falla el guardado, reintentar no cobra de nuevo). */
+  const pointPaidRef = useRef<{ fingerprint: string; order: PointOrder; amount: number } | null>(null);
+  const stockById = useMemo(() => (supermercado ? new Map(products.map((p) => [p.id, p.stock])) : null), [supermercado, products]);
+  const [showReturn, setShowReturn] = useState(false);
+  // Puntos (etapa 7, migración 258): el cliente que se identificó en esta venta y cuántos canjea.
+  const [loyaltySettings, setLoyaltySettings] = useState<LoyaltySettings>(DEFAULT_LOYALTY);
+  useEffect(() => {
+    if (!supermercado) return;
+    getLoyaltySettings().then(setLoyaltySettings).catch(() => undefined);
+  }, [supermercado]);
+  const [loyalty, setLoyalty] = useState<LoyaltySelection | null>(null);
+  const loyaltyOn = supermercado && loyaltySettings.active;
+  const loyaltyDiscount = loyaltyOn && loyalty ? redeemValue(loyalty.redeem, loyaltySettings) : 0;
+  // Cupón (migración 265): reservado en la base para este ticket; se confirma al cobrar y se libera si se saca.
+  const [coupon, setCouponState] = useState<ReservedCoupon | null>(null);
+  const couponRef = useRef<ReservedCoupon | null>(null);
+  couponRef.current = coupon;
+  function setCoupon(next: ReservedCoupon | null) {
+    const prev = couponRef.current;
+    if (prev && prev.useId !== next?.useId) void releaseCouponUse(prev.useId).catch(() => undefined);
+    setCouponState(next);
+  }
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [message, setMessage] = useState("");
@@ -97,6 +187,23 @@ export function Sale() {
   // ninguno configurado (en ese caso no se pide nada, como antes).
   const [mostradorPin, setMostradorPinValue] = useState<string | null>(null);
   const [voidPinRequired, setVoidPinRequired] = useState(false);
+  const [voidPinKnown, setVoidPinKnown] = useState(false);
+  const supRules = voidPinRequired ? supervisor.rules : NO_SUPERVISOR_RULES;
+  const strictBlindClose = supRules.strictBlindClose;
+  const { authorize } = supervisor;
+  const guardRemoval = useMemo(() => ({
+    line: supRules.removeLine
+      ? (name: string, amount: number) => authorize("quitar_producto", `Quitar ${name} (${formatMoney(amount)}) del ticket.`, { producto: name, importe: Math.round(amount * 100) / 100 })
+      : undefined,
+    ticket: supRules.cancelTicket
+      ? (amount: number, lines: number) => authorize("cancelar_ticket", `Cancelar el ticket de ${formatMoney(amount)} (${lines} renglón${lines === 1 ? "" : "es"}).`, { importe: amount, renglones: lines })
+      : undefined
+  }), [supRules.removeLine, supRules.cancelTicket, authorize]);
+  /** Descuento a mano que ya autorizó el supervisor en este ticket (si lo agrandan, la pide de nuevo). */
+  const discountAuthRef = useRef(0);
+  // Caja a ciegas estricta: el resultado del cierre se ve recién con la clave.
+  const [closeRevealed, setCloseRevealed] = useState(false);
+  const pendingClosePrintRef = useRef<Uint8Array | null>(null);
   const [pinUnlocked, setPinUnlocked] = useState(false);
   const [pinPromptFor, setPinPromptFor] = useState<null | "movements" | "caja">(null);
   // Arranca siempre oculto, incluso para quien SÍ puede verlo -- la idea no
@@ -107,10 +214,28 @@ export function Sale() {
   const [showShiftTotals, setShowShiftTotals] = useState(false);
   const [openingCashInput, setOpeningCashInput] = useState("");
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  // Delivery: al ir a cerrar, avisa la plata que todavía está con el cadete (viajes sin rendir).
+  const [streetWarning, setStreetWarning] = useState<string | null>(null);
+  const withDelivery = deliveryEnabled(profile);
+  useEffect(() => {
+    setStreetWarning(null);
+    if (!showCloseConfirm || !withDelivery || !branchId) return;
+    let alive = true;
+    loadDeliveryBoard(branchId)
+      .then((board) => {
+        if (alive) setStreetWarning(cashOnStreetWarning(cashOnStreet(board.trips, board.orders), formatMoney));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [showCloseConfirm, withDelivery, branchId]);
   const [closeSummary, setCloseSummary] = useState<CloseShiftResult | null>(null);
   // "Controlar la balanza al cerrar" (migración 164): de la empresa; el dueño lo cambia en "Control de caja".
   const [scaleCloseOverride, setScaleCloseOverride] = useState<boolean | null>(null);
   const scaleCloseControl = scaleCloseOverride ?? (profile?.features?.includes("control_balanza") ?? false);
+  /** Cierre sin volver atrás (companies.features 'caja_primer_conteo', migración 281; por ahora solo Carnes Patagonia). */
+  const firstCountLocked = profile?.features?.includes("caja_primer_conteo") ?? false;
   const [closeDetail, setCloseDetail] = useState<PosShiftSale[]>([]);
   /** Foto de los "Movimiento de caja" (egresos a la caja fuerte, ingresos,
    * traspasos) del turno que se acaba de cerrar -- para que el dueño pueda
@@ -153,6 +278,8 @@ export function Sale() {
   // Factura electrónica (migración 113): solo si el negocio la tiene activa.
   const [fiscal, setFiscal] = useState<FiscalSettings | null>(null);
   const [invoiceDraft, setInvoiceDraft] = useState<InvoiceDraft>(emptyInvoiceDraft());
+  // Remito X (Supermercado, piloto): detalle con el cliente en vez del ticket interno. Con factura, sale la factura.
+  const [remitoX, setRemitoX] = useState<RemitoXDraft>(emptyRemitoX());
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     void getFiscalSettings().then(setFiscal);
@@ -201,7 +328,17 @@ export function Sale() {
   }, [branchId]);
   // 'balanzas_v2': cada etiqueta se le pregunta a cada balanza de la sucursal (perfiles, con copia en esta PC).
   const labelProfiles = useScaleLabelProfiles(branchId ?? null, Boolean(profile?.features?.includes("balanzas_v2")));
-  const ticket = useSaleTicket({ products, categories, scaleConfig, scaleCalibrated: scaleConfigCalibrated, scaleConfigStatus, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? ""), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), labelProfiles, totalNeedsDetail: Boolean(profile?.features?.includes("balanzas_v2")) });
+  // Sucursal sin formato de balanza: lo que la persona confirmó mirando el papel queda como formato de la sucursal
+  // (11/12/2026, caso Don Roque). Primero en esta pantalla (la próxima etiqueta ya entra sola), después en la base.
+  function learnScaleConfig(config: ScaleConfig) {
+    setScaleConfig(config);
+    setScaleConfigCalibrated(true);
+    setScaleConfigStatus("ready");
+    if (!branchId) return;
+    scaleConfigLoaded(branchId, config);
+    saveBranchScaleConfig(branchId, config).catch(() => setMessage("Se cobró lo que elegiste, pero el formato de la balanza no se pudo guardar: la próxima etiqueta va a volver a preguntar."));
+  }
+  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, scaleCalibrated: scaleConfigCalibrated, scaleConfigStatus, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval, coupon: supermercado ? coupon : null, labelProfiles, totalNeedsDetail: Boolean(profile?.features?.includes("balanzas_v2")), onLearnScaleConfig: learnScaleConfig });
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.
@@ -213,16 +350,52 @@ export function Sale() {
     const { found, missing } = matchOrderItems(order, products);
     ticket.clearTicket();
     for (const { product, quantity } of found) ticket.quickAdd(product, quantity);
+    // Delivery: el costo del envío entra solo como renglón "Envío" (antes había que acordarse de sumarlo a mano).
+    const feeLine = deliveryFeeLine(order);
+    if (feeLine) ticket.setCart((current) => [...current, feeLine]);
     // La seña es solo un dato del pedido (187): esa plata todavía no entró al sistema, así que se cobra el total y el
     // aviso de arriba pide dividir el pago (seña por donde llegó + el resto). Descontarla la perdería de Tesorería.
     setChargingOrder(order);
     setMessage(missing.length > 0 ? `Del pedido no se encontró: ${missing.join(", ")}. Agregalo a mano si corresponde.` : "");
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando llegan los productos de la sucursal
   }, [products.length > 0, branchId]);
+  // Ticket vacío (cobrado o cancelado): la próxima venta arranca sin descuento autorizado.
+  useEffect(() => {
+    if (ticket.cart.length === 0) discountAuthRef.current = 0;
+    // Ticket vacío sin cobrar (cancelado): el cupón vuelve a quedar libre. Al cobrar se saca antes de vaciar el ticket.
+    if (ticket.cart.length === 0 && couponRef.current) setCoupon(null);
+  }, [ticket.cart.length]);
   // Si se vacía el ticket a mano, ya no es el pedido.
   useEffect(() => {
     if (chargingOrder && ticket.cart.length === 0 && !busy) setChargingOrder(null);
   }, [ticket.cart.length, chargingOrder, busy]);
+  // Pedido pagado online (tienda, 269): esa plata ya entró por Mercado Pago. Se deja cargada como primer medio (con el
+  // número de pedido como comprobante) y el cajero cobra solo el resto. Una vez por pedido; si no hay cuenta de
+  // Mercado Pago, queda el aviso para que la elija él.
+  const onlinePrefilledRef = useRef<string | null>(null);
+  const onlineAccount = useMemo(() => onlineDepositAccount(accounts), [accounts]);
+  useEffect(() => {
+    if (!chargingOrder?.paidOnline || chargingOrder.deposit <= 0 || !onlineAccount) return;
+    if (onlinePrefilledRef.current === chargingOrder.orderId) return;
+    onlinePrefilledRef.current = chargingOrder.orderId;
+    ticket.setPayments([
+      { accountId: onlineAccount.id, amount: amountInputText(chargingOrder.deposit), reference: `Pedido online ${chargingOrder.code ?? ""}`.trim() },
+      { accountId: "", amount: "", reference: "" }
+    ]);
+    ticket.setFocusRowIndex(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando llega el pedido o la cuenta
+  }, [chargingOrder, onlineAccount]);
+  // Delivery (278): el peso real se pasa o le falta más de un 10 % contra lo pedido.
+  const orderWeightWarnings = useMemo(
+    () =>
+      chargingOrder
+        ? weightWarnings(
+            chargingOrder.items,
+            ticket.cart.filter((l) => l.productId).map((l) => ({ productId: l.productId as string, quantity: l.quantity, unit: l.unit }))
+          )
+        : [],
+    [chargingOrder, ticket.cart]
+  );
   const {
     cart,
     itemDiscounts,
@@ -243,14 +416,25 @@ export function Sale() {
     clearTicket
   } = ticket;
 
+  // Si el ticket bajó, el canje no puede quedar más grande que lo que se cobra.
+  useEffect(() => {
+    if (!loyalty || loyalty.redeem === 0) return;
+    const max = maxRedeem(loyalty.balance, ticket.totalBeforeLoyalty, loyaltySettings);
+    if (loyalty.redeem > max) setLoyalty({ ...loyalty, redeem: max });
+  }, [loyalty, ticket.totalBeforeLoyalty, loyaltySettings]);
+
   const activeShiftSales = shiftSales.filter((s) => !s.voidedAt);
   const shiftTotal = activeShiftSales.reduce((sum, s) => sum + s.total, 0);
+
+  // Última vez que se bajó el catálogo entero (con catálogo grande no se baja después de cada venta: shouldReloadCatalog).
+  const catalogLoadedAtRef = useRef(0);
 
   async function reloadProducts() {
     if (!isSupabaseConfigured || !branchId) return;
     setLoading(true);
     try {
       setProducts(await listProductsForBranch(branchId));
+      catalogLoadedAtRef.current = Date.now();
     } finally {
       setLoading(false);
     }
@@ -263,7 +447,7 @@ export function Sale() {
     }
     setShiftLoading(true);
     try {
-      const open = await getOpenPosShift(branchId);
+      const open = await getOpenPosShift(branchId, shiftRegister);
       // El turno se muestra aunque después falle traer sus ventas (nunca "Abrir turno" con uno abierto).
       setShift(open);
       if (open) {
@@ -294,15 +478,19 @@ export function Sale() {
     const seq = ++refreshSeqRef.current;
     const span = Sentry.startInactiveSpan({ name: "Mostrador: recarga después de cobrar", op: "mostrador.recarga", forceTransaction: true });
     try {
+      const reloadCatalog = shouldReloadCatalog(products.length, catalogLoadedAtRef.current, Date.now());
       const [freshProducts, open, sales, adjustments, vales] = await Promise.all([
-        listProductsForBranch(branchId),
-        getOpenPosShift(branchId),
+        reloadCatalog ? listProductsForBranch(branchId) : Promise.resolve(null),
+        getOpenPosShift(branchId, shiftRegister),
         listPosShiftSales(shiftId),
         listPosShiftAdjustments(shiftId),
         listPosShiftVales(shiftId)
       ]);
       if (seq !== refreshSeqRef.current) return;
-      setProducts(freshProducts);
+      if (freshProducts) {
+        setProducts(freshProducts);
+        catalogLoadedAtRef.current = Date.now();
+      }
       if (open?.id !== shiftId) {
         // El turno se cerró o cambió desde otra caja: recarga completa.
         await reloadShift();
@@ -363,9 +551,20 @@ export function Sale() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId]);
 
+  // Supermercado: al cambiar el número de caja de esta PC se muestra el turno de esa caja.
+  const firstRegister = useRef(true);
+  useEffect(() => {
+    if (firstRegister.current) {
+      firstRegister.current = false;
+      return;
+    }
+    void reloadShift();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shiftRegister]);
+
   useEffect(() => {
     void getMostradorPin().then(setMostradorPinValue);
-    void hasPosVoidPin().then(setVoidPinRequired).catch(() => setVoidPinRequired(false));
+    void hasPosVoidPin().then((has) => { setVoidPinRequired(has); setVoidPinKnown(true); }).catch(() => setVoidPinRequired(false));
   }, []);
 
   useEffect(() => {
@@ -397,7 +596,7 @@ export function Sale() {
       saleId = (await createPosSale(sale.input)).saleId;
     } catch (err) {
       if (!isShiftClosedError(err)) throw err;
-      const open = await getOpenPosShift(sale.input.branchId);
+      const open = await getOpenPosShift(sale.input.branchId, shiftRegister);
       if (!open) {
         updatePendingSale(sale.localId, { note: "su turno ya se cerró; se sube sola apenas abras un turno nuevo" });
         return;
@@ -411,6 +610,14 @@ export function Sale() {
     // El servidor no anota nada si la venta quedó en su propio turno.
     if (originalShiftId) void noteOfflineSaleMoved(saleId, originalShiftId, sale.createdAt);
     removePendingSale(sale.localId);
+    // Supermercado: lo que no se pudo hacer sin conexión (259/260). Un error acá no frena la subida de las demás.
+    if (sale.promos?.length) void recordSalePromotions(saleId, sale.promos).catch(() => undefined);
+    if (sale.remito) {
+      const remito = sale.remito;
+      void issueRemitoX(saleId, remito.name, remito.doc)
+        .then((n) => setMessage(`Se subió una venta hecha sin conexión: su Remito X es el N° ${String(n).padStart(8, "0")}${remito.name ? ` (${remito.name})` : ""}. Se reimprime en Caja → Remitos X.`))
+        .catch(() => undefined);
+    }
   }
 
   /** Descarta a mano una venta que el servidor rechaza por un motivo real
@@ -636,7 +843,8 @@ export function Sale() {
         branchId,
         openingCash,
         cashier ? { employeeId: cashier.employeeId, pin: openCashierPin.trim(), fullName: cashier.fullName } : null,
-        cashier ? null : openCashierName
+        cashier ? null : openCashierName,
+        shiftRegister
       ));
       setShiftSales([]);
       setOpeningCashInput("");
@@ -646,6 +854,30 @@ export function Sale() {
       setMessage(err instanceof Error ? err.message : "No se pudo abrir el turno.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  // Pedido cobrado: si es para retirar queda entregado (196); si es un envío (Delivery, 278) queda listo para salir y
+  // se guarda cuánto cobra el cadete en la puerta (total pesado − lo que ya pagó).
+  async function afterOrderCharged(order: OrderToCharge, saleId: string | null, saleTotal: number) {
+    try {
+      if (order.delivery) {
+        const r = await deliveryOrderCharged(order.orderId, saleId, saleTotal);
+        setMessage(
+          r.inFavor > 0
+            ? `El pedido de ${order.customerName} quedó listo para salir. Pesó menos de lo que pagó: le quedan ${formatMoney(r.inFavor)} a favor.`
+            : `El pedido de ${order.customerName} quedó listo para salir.${r.collect > 0 ? ` El cadete cobra ${formatMoney(r.collect)} en la puerta.` : " No hay que cobrarle nada en la puerta."}`
+        );
+      } else {
+        await deliverOrder(order.orderId, saleId);
+      }
+      notifyOrdersChanged();
+    } catch {
+      setMessage(
+        order.delivery
+          ? `La venta se cobró, pero el pedido de ${order.customerName} no pasó a "Listos para salir": hacelo desde Pedidos → Delivery.`
+          : `La venta se cobró, pero el pedido de ${order.customerName} no se pudo marcar entregado: marcalo en Pedidos.`
+      );
     }
   }
 
@@ -684,6 +916,17 @@ export function Sale() {
         return;
       }
     }
+    const wantsRemito = supermercado && remitoX.wanted && !wantsInvoice;
+    if (wantsRemito) {
+      const remitoError = remitoXError(remitoX);
+      if (remitoError) {
+        setMessage(remitoError);
+        return;
+      }
+    }
+    const remitoSnapshot = remitoX;
+    // Promociones de este ticket (260): se guardan con la venta ya cobrada.
+    const promoSnapshot = ticket.promo;
 
     if (!isSplit) {
       if (!payments[0]?.accountId) {
@@ -694,7 +937,7 @@ export function Sale() {
         setMessage("Ingresá cuánto te dio el cliente (tiene que alcanzar para el total).");
         return;
       }
-      if (!isSingleCash && !payments[0].reference.trim()) {
+      if (!isSingleCash && !payments[0].reference.trim() && !chargeTerminalFor(qrTerminals, branchId, chargeRegister, payments[0].accountId, supermercado)) {
         setMessage("Cargá el cupón o número de operación de este pago.");
         return;
       }
@@ -713,6 +956,18 @@ export function Sale() {
       }
     }
 
+    // Descuento a mano grande (Supermercado, 261): pide la clave del supervisor antes de cobrar.
+    const manualDiscount = cart.reduce((sum, l) => sum + (parseAmount(itemDiscounts[l.key] || "0") || 0), 0) + saleDiscountValue;
+    if (discountNeedsPin(supRules, ticket.grossTotal, manualDiscount, discountAuthRef.current)) {
+      const pct = Math.round(manualDiscountPct(ticket.grossTotal, manualDiscount) * 10) / 10;
+      const ok = await authorize("descuento", `Descuento a mano de ${formatMoney(manualDiscount)} (${pct.toLocaleString("es-AR")}% del ticket de ${formatMoney(ticket.grossTotal)}).`, { descuento: manualDiscount, porcentaje: pct, subtotal: ticket.grossTotal });
+      if (!ok) {
+        setMessage("Sin la clave del supervisor no se cobra con ese descuento: bajalo o sacalo.");
+        return;
+      }
+      discountAuthRef.current = manualDiscount;
+    }
+
     // El medio de pago ya es válido -- pero todavía no se cobra. Primer
     // Enter/clic solo arma el cartel de confirmación (ver el botón más
     // abajo); recién el segundo, con el cartel ya armado, cobra de
@@ -725,6 +980,35 @@ export function Sale() {
     }
     setConfirmCharge(false);
 
+    // Cobro integrado (posnet o QR): con la cuenta del posnet o del QR de esta caja, primero se cobra en Mercado Pago y
+    // recién aprobado se guarda la venta. Si el guardado falla, el cobro aprobado queda para el reintento con el mismo
+    // ticket. Si el QR no anda y el cliente pagó con el QR del mostrador, la cajera lo confirma ("manual").
+    let pointOrder: PointOrder | null = null;
+    let manualQrReference: string | null = null;
+    const chargeTerminal = isSupabaseConfigured && !isSplit ? chargeTerminalFor(qrTerminals, branchId, chargeRegister, payments[0]?.accountId, supermercado) : null;
+    if (chargeTerminal) {
+      const isQr = chargeTerminal.provider === "mp_qr";
+      const fingerprint = JSON.stringify([shift.id, total, cart.map((l) => [l.key, l.quantity])]);
+      if (pointPaidRef.current?.fingerprint === fingerprint) {
+        pointOrder = pointPaidRef.current.order;
+      } else {
+        if (pointPaidRef.current && !window.confirm(`Ya se cobró ${formatMoney(pointPaidRef.current.amount)} con Mercado Pago para un ticket que no se guardó y el ticket cambió. ¿Cobrar de NUEVO? (El anterior se devuelve desde Mercado Pago.)`)) return;
+        setBusy(true);
+        setMessage("");
+        const result = await point.run(chargeTerminal, total, crypto.randomUUID(), `Venta caja ${registerNo}`);
+        setBusy(false);
+        if (result === "manual") {
+          manualQrReference = "QR del mostrador (confirmado por la cajera)";
+        } else if (!result) {
+          setMessage(isQr ? "No se cobró con el QR: el ticket sigue abierto." : "No se cobró con el posnet: el ticket sigue abierto.");
+          return;
+        } else {
+          pointOrder = result;
+          pointPaidRef.current = { fingerprint, order: pointOrder, amount: total };
+        }
+      }
+    }
+
     setBusy(true);
     setMessage("");
     // Una recarga de fondo de la venta anterior traería datos de antes de esta: se descarta.
@@ -733,7 +1017,8 @@ export function Sale() {
     const chargeSpan = Sentry.startInactiveSpan({ name: "Mostrador: cobrar", op: "mostrador.cobro", forceTransaction: true });
     try {
       const itemDiscountsSnapshot: Record<string, number> = {};
-      cart.forEach((l) => { itemDiscountsSnapshot[l.key] = parseAmount(itemDiscounts[l.key] || "0") || 0; });
+      // Descuento a mano + el de la promoción del renglón (migración 255): viajan juntos como descuento del renglón.
+      cart.forEach((l) => { itemDiscountsSnapshot[l.key] = (parseAmount(itemDiscounts[l.key] || "0") || 0) + (ticket.promo.lines[l.key]?.amount ?? 0); });
 
       const receiptLines: ReceiptLine[] = cart.map((l) => ({
         name: l.name, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice, discountAmount: itemDiscountsSnapshot[l.key]
@@ -744,8 +1029,9 @@ export function Sale() {
 
       if (!isSupabaseConfigured) {
         const demoReceipt: ReceiptState = {
+          ...(wantsRemito ? { remito: { number: await issueRemitoX(null, remitoSnapshot.name, remitoSnapshot.doc), ref: null, customerName: remitoSnapshot.name, customerDoc: remitoSnapshot.doc } } : {}),
           items: receiptLines,
-          saleDiscount: saleDiscountValue,
+          saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + ticket.couponDiscountValue + loyaltyDiscount,
           saleSurcharge: saleSurchargeValue,
           total,
           soldAt: new Date().toISOString(),
@@ -756,10 +1042,16 @@ export function Sale() {
         setReceipt(demoReceipt);
         setMovementReceipt(null);
         clearTicket();
+        setRemitoX(emptyRemitoX());
         setMessage("Venta registrada (modo demo, no se descuenta stock real).");
+        if (loyaltyOn && loyalty) {
+          const r = await loyaltyApply(null, loyalty.customer.id, loyalty.redeem, pointsEarned(total, loyaltySettings));
+          setMessage(`Venta registrada (modo demo). ${loyalty.customer.name} sumó ${r.earned} puntos; tiene ${r.balance}.`);
+          setLoyalty(null);
+        }
         if (orderBeingCharged) {
           setChargingOrder(null);
-          await deliverOrder(orderBeingCharged.orderId, null).then(() => notifyOrdersChanged()).catch(() => undefined);
+          await afterOrderCharged(orderBeingCharged, null, total);
         }
         await autoPrintReceipt(demoReceipt);
         return;
@@ -784,14 +1076,15 @@ export function Sale() {
       }));
       const paymentsPayload = isSplit
         ? payments.map((p) => ({ accountId: p.accountId, amount: parseAmount(p.amount || "0") || 0, reference: p.reference.trim() || undefined }))
-        : [{ accountId: payments[0].accountId, amount: total, reference: payments[0].reference.trim() || undefined }];
+        : [{ accountId: payments[0].accountId, amount: total, reference: pointOrder ? pointReference(pointOrder) : manualQrReference ?? (payments[0].reference.trim() || undefined) }];
 
       const salePayload: CreatePosSaleInput = {
         branchId,
         posShiftId: shift.id,
         items: itemsPayload,
         payments: paymentsPayload,
-        discountAmount: saleDiscountValue,
+        // Descuento del ticket: el de la cajera más el de la promoción por medio de pago (migración 255).
+        discountAmount: saleDiscountValue + ticket.promoTicketDiscount + ticket.couponDiscountValue + loyaltyDiscount,
         surchargeAmount: saleSurchargeValue,
         // Generada una sola vez acá -- si esta venta termina en la cola
         // offline, el reintento reusa el mismo payload (con la misma
@@ -842,14 +1135,27 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         saleId = result.saleId;
       } catch (err) {
         if (!isRetryableError(err)) throw err;
-        addPendingSale(salePayload, { companyId: profile?.company_id, total });
+        addPendingSale(salePayload, { companyId: profile?.company_id, total, ...(wantsRemito ? { remito: { name: remitoSnapshot.name, doc: remitoSnapshot.doc } } : {}), ...(supermercado ? { promos: promoUsage(promoSnapshot) } : {}) });
         setPendingSales(getPendingSales());
         queuedOffline = true;
       }
 
+      // Remito X (259): el número se pide con la venta guardada, antes de imprimir. Sin conexión sale "pendiente".
+      let remitoNumber: number | null = null;
+      let remitoText = "";
+      if (wantsRemito && !queuedOffline && saleId) {
+        try {
+          remitoNumber = await issueRemitoX(saleId, remitoSnapshot.name, remitoSnapshot.doc);
+        } catch (err) {
+          remitoText = ` El remito salió sin número (${err instanceof Error ? err.message : "error"}).`;
+        }
+      } else if (wantsRemito) {
+        remitoText = " El remito salió con N° pendiente: el número se saca solo cuando vuelva internet (se reimprime en Caja → Remitos X).";
+      }
       const newReceipt: ReceiptState = {
+        ...(wantsRemito ? { remito: { number: remitoNumber, ref: remitoRef(queuedOffline ? null : saleId), customerName: remitoSnapshot.name, customerDoc: remitoSnapshot.doc } } : {}),
         items: receiptLines,
-        saleDiscount: saleDiscountValue,
+        saleDiscount: saleDiscountValue + ticket.promoTicketDiscount + ticket.couponDiscountValue + loyaltyDiscount,
         saleSurcharge: saleSurchargeValue,
         total: saleTotal,
         soldAt: new Date().toISOString(),
@@ -860,6 +1166,11 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       };
       // Venta guardada (o en la cola con su clave): la próxima es otra venta, con otra clave.
       saleKeyRef.current = null;
+      // El cobro del posnet queda unido a su venta (sin conexión no hay número de venta: queda el cupón en el pago).
+      if (pointOrder) {
+        pointPaidRef.current = null;
+        if (saleId && !queuedOffline) void linkTerminalOrderSale(pointOrder.reference, saleId).catch(() => undefined);
+      }
       // La factura se pide recién con la venta guardada (necesita su número de venta)
       // y antes de imprimir: si ARCA la autoriza, el papel sale como factura con CAE y QR.
       let invoiceText = "";
@@ -892,11 +1203,16 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       // el papel viejo en vez del ticket de esta venta (bug real reportado
       // en producción).
       setMovementReceipt(null);
+      // Cupón usado en esta venta: sale del ticket SIN liberarse (se confirma más abajo), antes de vaciar el ticket.
+      const couponNowSnapshot = couponRef.current ? { useId: couponRef.current.useId, discount: ticket.couponDiscountValue } : null;
+      couponRef.current = null;
+      setCouponState(null);
       // Los tickets de la balanza Systel de esta venta ya no se pueden volver a cargar en otra.
       ticket.commitScaleTickets();
       ticket.papers.commit();
       clearTicket();
       setInvoiceDraft(emptyInvoiceDraft());
+      setRemitoX(emptyRemitoX());
       // El stock se descuenta en pantalla con lo cobrado (también si quedó en
       // la cola sin conexión: se va a descontar cuando suba) y el botón queda
       // libre ya. Stock y turno reales se traen de fondo, sin hacer esperar
@@ -906,9 +1222,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       // Pedido cobrado (196): queda entregado con su venta. Sin conexión no hay número de venta todavía.
       if (orderBeingCharged) {
         setChargingOrder(null);
-        void deliverOrder(orderBeingCharged.orderId, queuedOffline ? null : saleId)
-          .then(() => notifyOrdersChanged())
-          .catch(() => setMessage(`La venta se cobró, pero el pedido de ${orderBeingCharged.customerName} no se pudo marcar entregado: marcalo en Pedidos.`));
+        void afterOrderCharged(orderBeingCharged, queuedOffline ? null : saleId, total);
       }
       // El ticket sale de fondo: la venta ya está guardada (o en la cola), así
       // que la cajera no espera a la impresora. El programa de impresión
@@ -919,10 +1233,32 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       void autoPrintReceipt(newReceipt).catch((err) => {
         setMessage(err instanceof Error ? `La venta se cobró, pero el ticket no salió: ${err.message}` : "La venta se cobró, pero el ticket no salió.");
       });
+      // Puntos (258): se suman (y se descuenta lo canjeado) con la venta ya guardada. Sin conexión no hay número de
+      // venta: no se suman y el canje queda sin descontar (se avisa para cargarlo a mano).
+      const loyaltyNow = loyaltyOn ? loyalty : null;
+      setLoyalty(null);
+      // Cupón (265): se confirma con la venta. Sin conexión queda reservado y vence solo a los 30 minutos.
+      const couponNow = couponNowSnapshot;
+      if (couponNow) {
+        if (queuedOffline || !saleId) {
+          setMessage("El cupón no se pudo confirmar (sin conexión): el descuento se hizo igual; si alguien lo vuelve a usar, revisalo en Precios → Cupones.");
+        } else {
+          void confirmCouponUse(couponNow.useId, saleId, couponNow.discount).catch((err) =>
+            setMessage(`La venta se cobró, pero el cupón no se pudo confirmar: ${err instanceof Error ? err.message : "error"}.`)
+          );
+        }
+      }
       if (queuedOffline) {
-        setMessage("Sin conexión: la venta se guardó en este equipo y se sube sola apenas vuelva internet." + invoiceText);
+        const pts = loyaltyNow ? ` Los puntos de ${loyaltyNow.customer.name} NO se sumaron (sin conexión)${loyaltyNow.redeem > 0 ? ` y el canje de ${loyaltyNow.redeem} no se descontó: avisale a un encargado` : ""}.` : "";
+        setMessage("Sin conexión: la venta se guardó en este equipo y se sube sola apenas vuelva internet." + invoiceText + remitoText + pts);
       } else {
-        if (invoiceText) setMessage(invoiceText.trim());
+        if (invoiceText || remitoText) setMessage((invoiceText + remitoText).trim());
+        if (supermercado && saleId) void recordSalePromotions(saleId, promoUsage(promoSnapshot)).catch(() => undefined);
+        if (loyaltyNow && saleId) {
+          void loyaltyApply(saleId, loyaltyNow.customer.id, loyaltyNow.redeem)
+            .then((r) => setMessage(`${(invoiceText + remitoText).trim()} ${loyaltyNow.customer.name}: ${r.redeemed ? `canjeó ${r.redeemed}, ` : ""}sumó ${r.earned} puntos; tiene ${r.balance}.`.trim()))
+            .catch((err) => setMessage(`${(invoiceText + remitoText).trim()} La venta se cobró, pero los puntos no se cargaron: ${err instanceof Error ? err.message : "error"}.`.trim()));
+        }
         void refreshAfterSale(shift.id);
       }
     } catch (err) {
@@ -934,7 +1270,10 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         : typeof err === "object" && err !== null && "message" in err && typeof (err as { message?: unknown }).message === "string"
           ? (err as { message: string }).message
           : "";
-      setMessage(raw || "No se pudo registrar la venta.");
+      const pointNote = pointOrder
+        ? ` OJO: Mercado Pago ya cobró ${formatMoney(total)} (${pointReference(pointOrder)}). Corregí y tocá Cobrar de nuevo con el mismo ticket: no se vuelve a cobrar. Si no se puede, devolvé el pago desde Mercado Pago.`
+        : "";
+      setMessage((raw || "No se pudo registrar la venta.") + pointNote);
     } finally {
       setBusy(false);
       chargeSpan.end();
@@ -1021,9 +1360,11 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       setShowCloseConfirm(false);
       // Ticket del cierre, solo con "Imprimir automáticamente" prendido (igual que el de cada venta). Antes de la 164
       // se veía el detalle y se imprimía con un botón; con el cierre a ciegas la cajera se quedaba sin ticket.
-      void autoPrintCloseTicket(
-        buildCloseTicketBytes({ summary: result, branchName: currentBranchName(), accounts, adjustments: adjustmentsSnapshot, vales: valesSnapshot, supplierPayments: supplierPayments ?? [] })
-      );
+      const closeBytes = buildCloseTicketBytes({ summary: result, branchName: currentBranchName(), accounts, adjustments: adjustmentsSnapshot, vales: valesSnapshot, supplierPayments: supplierPayments ?? [] });
+      // Caja a ciegas estricta (261): el ticket del cierre dice cuánto tendría que haber; sale cuando el supervisor lo ve.
+      setCloseRevealed(!strictBlindClose);
+      pendingClosePrintRef.current = strictBlindClose ? closeBytes : null;
+      if (!strictBlindClose) void autoPrintCloseTicket(closeBytes);
       await reloadShift();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudo cerrar el turno.");
@@ -1214,7 +1555,28 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           <p className="eyebrow">VENTA</p>
           <h1>Mostrador</h1>
           <p className="muted">Escaneá la etiqueta de la balanza (carga el peso solo) o buscá por nombre para lo que no tiene código.</p>
+          {/* Caja sin internet (etapa 5a): se prende por PC. */}
+          {supermercado && branchId && <OfflineCajaPanel branchId={branchId} pendingSales={pendingSales.length} />}
         </div>
+        {supermercado && branchId && (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto", marginRight: 8 }}>
+            <label className="muted" style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+              Esta PC es la
+              <select
+                value={registerNo}
+                aria-label="Número de caja de esta PC"
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  saveRegisterNo(branchId, n);
+                  setRegisterNoState(n);
+                }}
+              >
+                {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>Caja {n}</option>)}
+              </select>
+            </label>
+            {shift && <button className="secondary" onClick={() => setShowReturn((v) => !v)}>Devolución</button>}
+          </div>
+        )}
         <button
           className="secondary"
           title="Configuración de impresora y balanza"
@@ -1225,6 +1587,26 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           <Settings size={18} />
         </button>
       </header>
+
+      {showReturn && shift && branchId && (
+        <ReturnPanel
+          branchId={branchId}
+          shiftId={shift.id}
+          accounts={accounts}
+          pinRequired={voidPinRequired}
+          onClose={() => setShowReturn(false)}
+          onDone={async (text, receipt) => {
+            setShowReturn(false);
+            setMessage(text);
+            // El papel de la devolución, con firma y aclaración del cliente (se imprime como un retiro: siempre).
+            setReceipt(null);
+            setMovementReceipt(receipt);
+            await autoPrintMovementReceipt(receipt, true);
+            await reloadShift();
+            await reloadProducts();
+          }}
+        />
+      )}
 
       <SaleConfigPanel
         visible={showConfigPanel}
@@ -1257,8 +1639,27 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       {chargingOrder && (
         <div className="message" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <span>
-            Cobrando el pedido de <strong>{chargingOrder.customerName}</strong>. Al cobrar queda entregado.
-            {chargingOrder.deposit > 0 && (
+            Cobrando el pedido de <strong>{chargingOrder.customerName}</strong>.
+            {chargingOrder.delivery ? (
+              <>
+                {" "}Es un <strong>envío</strong>: pesalo y cobralo como lo va a pagar el cliente en la puerta. Al cobrar queda listo para salir con el cadete.
+                {chargingOrder.delivery.fee > 0 && <> El envío ({formatMoney(chargingOrder.delivery.fee)}) ya está en el ticket.</>}
+              </>
+            ) : (
+              " Al cobrar queda entregado."
+            )}
+            {orderWeightWarnings.length > 0 && (
+              <strong style={{ display: "block", marginTop: 4 }}>
+                Ojo con el peso: {orderWeightWarnings.map((w) => `${w.productName} pidió ${String(w.ordered).replace(".", ",")} kg y pesa ${String(w.real).replace(".", ",")} kg (${w.change > 0 ? "+" : ""}${Math.round(w.change * 100)}%)`).join(" · ")}. ¿Cortás o le avisás al cliente?
+              </strong>
+            )}
+            {chargingOrder.deposit > 0 && chargingOrder.paidOnline && onlineAccount && (
+              <> Ya pagó <strong>{formatMoney(chargingOrder.deposit)} online</strong>: está cargado en {onlineAccount.name}. Cobrá solo el resto (si al pesar dio menos, devolvele la diferencia).</>
+            )}
+            {chargingOrder.deposit > 0 && chargingOrder.paidOnline && !onlineAccount && (
+              <> Ya pagó {formatMoney(chargingOrder.deposit)} online con Mercado Pago: dividí el pago, esa parte en la cuenta de Mercado Pago y el resto como te pague ahora.</>
+            )}
+            {chargingOrder.deposit > 0 && !chargingOrder.paidOnline && (
               <> Ya te pagó {formatMoney(chargingOrder.deposit)} de seña: dividí el pago, esa parte en la cuenta donde la recibiste (ej. Transferencia) y el resto como te pague ahora.</>
             )}
           </span>
@@ -1359,10 +1760,18 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       ) : (
         <div className="pos-grid">
           <SaleTicketPanel
+            stockById={stockById}
+            loyaltyDiscount={loyaltyDiscount}
+            couponSlot={supermercado ? (
+              <CouponCajaPanel coupon={coupon} ticketTotal={ticket.totalBeforeLoyalty} branchId={branchId ?? null} disabled={busy} onChange={setCoupon} />
+            ) : undefined}
+            loyaltySlot={loyaltyOn ? <LoyaltyCajaPanel settings={loyaltySettings} selection={loyalty} ticketTotal={ticket.totalBeforeLoyalty} onChange={setLoyalty} /> : undefined}
             ticket={ticket}
             accounts={accounts}
             busy={busy}
             onCheckout={checkout}
+            pointAccountId={myTerminal?.accountId ?? null}
+            qrAccountId={myQr?.accountId ?? null}
             priceLists={priceLists}
             priceSlot={
               priceLists.length > 0 ? (
@@ -1380,8 +1789,11 @@ Cancelar = es el mismo papel: no cobrar.`)) {
               ) : null
             }
             invoiceSlot={
-              fiscal?.enabled && cart.length > 0 ? (
-                <InvoiceRequestFields issuer={fiscal.taxCondition} draft={invoiceDraft} total={total} onChange={setInvoiceDraft} />
+              cart.length > 0 && (fiscal?.enabled || supermercado) ? (
+                <>
+                  {fiscal?.enabled && <InvoiceRequestFields issuer={fiscal.taxCondition} draft={invoiceDraft} total={total} onChange={setInvoiceDraft} />}
+                  {supermercado && <RemitoXFields draft={remitoX} disabled={Boolean(fiscal?.enabled && invoiceDraft.wanted)} onChange={setRemitoX} />}
+                </>
               ) : null
             }
           />
@@ -1390,6 +1802,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             branchId={branchId ?? null}
             shift={shift}
             canSeeShiftTotals={canSeeShiftTotals}
+            strictBlindClose={strictBlindClose}
             canManageTreasury={canManageTreasury}
             canUseEmployees={planAllows(profile, "estandar")}
             products={products}
@@ -1426,6 +1839,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             showValeForm={showValeForm}
             onToggleValeForm={() => setShowValeForm((v) => !v)}
             showCloseConfirm={showCloseConfirm}
+            cashOnStreetWarning={streetWarning}
             onRequestClose={() => {
               if (pendingSales.length > 0) {
                 setMessage("Todavía hay ventas sin subir al servidor -- sincronizalas antes de cerrar el turno para que el total esté completo.");
@@ -1441,6 +1855,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             }}
             onSafeDeposit={publishSafeDeposit}
             scaleCloseControl={scaleCloseControl}
+            firstCountLocked={firstCountLocked}
             onCreateSupplier={async (name) => (await createSupplier({ name, category: "" })).id}
             onMessage={setMessage}
             publishReceipt={publishMovementReceipt}
@@ -1460,6 +1875,10 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           refreshKey={shiftSales.length - activeShiftSales.length}
           scaleCloseControl={scaleCloseControl}
           onScaleCloseControlChange={setScaleCloseOverride}
+          supervisor={supermercado ? { rules: supervisor.rules, hasPin: voidPinKnown ? voidPinRequired : null, onSaved: supervisor.setRules } : undefined}
+          requireUnlock={strictBlindClose ? () => authorize("control_caja", "El control de caja muestra cómo cerró cada cajera.") : undefined}
+          point={supermercado ? { accounts, onChanged: () => void listPaymentTerminals().then(setTerminals).catch(() => undefined) } : undefined}
+          qr={qrEnabled ? { accounts, multiRegister: supermercado, onChanged: () => void listPaymentTerminals().then(setTerminals).catch(() => undefined) } : undefined}
         />
       )}
 
@@ -1483,7 +1902,28 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         />
       )}
 
-      {closeSummary && !canSeeShiftTotals && (
+      {closeSummary && strictBlindClose && !closeRevealed && (
+        <section className="panel" style={{ marginTop: 18 }}>
+          <h2 style={{ marginTop: 0 }}>Caja cerrada</h2>
+          <p style={{ marginTop: 0 }}>Lo que contaste quedó guardado. El resultado del cierre lo ve el supervisor.</p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              onClick={async () => {
+                if (!(await authorize("ver_cierre", "Ver si la caja dio bien, faltó o sobró."))) return;
+                setCloseRevealed(true);
+                const bytes = pendingClosePrintRef.current;
+                pendingClosePrintRef.current = null;
+                if (bytes) void autoPrintCloseTicket(bytes);
+              }}
+            >
+              Ver resultado (clave del supervisor)
+            </button>
+            <button className="secondary" onClick={() => { setCloseSummary(null); pendingClosePrintRef.current = null; }}>Listo</button>
+          </div>
+        </section>
+      )}
+
+      {closeSummary && !canSeeShiftTotals && (!strictBlindClose || closeRevealed) && (
         <section className="panel" style={{ marginTop: 18 }}>
           <h2 style={{ marginTop: 0 }}>Caja cerrada</h2>
           {closeSummary.difference === null ? (
@@ -1498,7 +1938,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         </section>
       )}
 
-      {closeSummary && (
+      {closeSummary && (!strictBlindClose || closeRevealed) && (
         <CloseSummaryView
           summary={closeSummary}
           accounts={accounts}
@@ -1514,6 +1954,8 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           onPrint={() => handlePrint()}
         />
       )}
+      {supervisor.dialog}
+      {point.dialog}
     </>
   );
 }

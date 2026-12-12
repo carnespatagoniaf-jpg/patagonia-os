@@ -5,6 +5,7 @@ import {
   addDays,
   code39Bars,
   daysToExpire,
+  expiryGroups,
   isPackageCode,
   normalizePackageCode,
   packagePrice,
@@ -78,4 +79,25 @@ test("Code 39: cada carácter tiene 9 elementos y exactamente 3 anchos", () => {
   assert.equal(bars.length, 60);
   assert.equal(width, 12 * 15 + 11);
   assert.throws(() => code39Bars("AB"));
+});
+
+test("vencimientos: vencidos, hoy y pronto, solo lo que está en la planta o en el local", () => {
+  const list = [
+    pkg({ id: "a", number: 1, expiresOn: "2026-11-27" }),
+    pkg({ id: "b", number: 2, expiresOn: "2026-11-29", status: "en_local" }),
+    pkg({ id: "c", number: 3, expiresOn: "2026-12-01" }),
+    pkg({ id: "d", number: 4, expiresOn: "2026-12-05" }),
+    pkg({ id: "e", number: 5, expiresOn: "2026-11-20", status: "vendido" }),
+    pkg({ id: "f", number: 6, expiresOn: "2026-11-20", status: "decomisado" }),
+    pkg({ id: "g", number: 7, expiresOn: null })
+  ];
+  const g = expiryGroups(list, "2026-11-29", 3);
+  assert.deepEqual(g.vencido.map((p) => p.id), ["a"]);
+  assert.deepEqual(g.hoy.map((p) => p.id), ["b"]);
+  assert.deepEqual(g.pronto.map((p) => p.id), ["c"]);
+  assert.deepEqual(expiryGroups(list, "2026-11-29", 0).pronto, []);
+});
+
+test("un paquete dado de baja no se cobra en Mostrador", () => {
+  assert.match(saleScanProblem({ code: "PQ00000009", status: "decomisado" }) ?? "", /se dio de baja/);
 });

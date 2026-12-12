@@ -150,9 +150,9 @@ export interface EngineContext {
    * 7) en vez del importe, y Mostrador cobra kilos × precio de Patagonia (pedido de Carplat 18/11/2026).
    */
   weightBarcode?: boolean;
-  /** Report por USB/Bluetooth: 2-5-5 con importe en pesos enteros (REPORT_PESOS_BARCODE_COMPANIES, El Abastero 24/11/2026). */
+  /** Report por USB/Bluetooth: 2-5-5 con importe en pesos enteros (companies.features balanza_report_pesos, El Abastero 24/11/2026). */
   pesosBarcode?: boolean;
-  /** Report por USB/Bluetooth: el mismo 2-5-5 con peso que la Report por red (REPORT_PLU5_WEIGHT_COMPANIES, Oliem 25/11/2026). */
+  /** Report por USB/Bluetooth: el mismo 2-5-5 con peso que la Report por red (companies.features balanza_report_plu5, Oliem 25/11/2026). */
   plu5Barcode?: boolean;
   /**
    * 'balanzas_v2' (interruptor por empresa): el envío escribe el perfil de etiqueta de ESTA balanza (1070 Kretz o

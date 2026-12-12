@@ -226,6 +226,9 @@ button.danger { background: white; color: #b42318; border: 1px solid #f3d0cc; }
 }
 
 .pos-cart { display: grid; margin-top: 12px; max-height: 360px; overflow-y: auto; }
+.pos-cart-count { margin-top: 12px; font-size: 13px; color: #5b6573; }
+.pos-cart-count strong { color: #15191f; font-size: 15px; }
+.pos-cart-count + .pos-cart { margin-top: 4px; }
 .pos-cart-empty {
   margin-top: 12px; padding: 24px 16px; text-align: center; border: 1.5px dashed #d5dbe4;
   border-radius: 14px; color: #8b95a5;
@@ -317,6 +320,50 @@ button.danger { background: white; color: #b42318; border: 1px solid #f3d0cc; }
 .pos-charge-btn kbd {
   background: rgba(255,255,255,.22); border: 1px solid rgba(255,255,255,.4); border-radius: 6px;
   padding: 2px 8px; font-size: 13px; font-family: inherit; font-weight: 700;
+}
+
+.pos-payment-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pos-payment-head .pos-section-label { margin-bottom: 8px; }
+.pos-link-btn { background: none; border: 0; padding: 0 0 8px; color: #8b1e1e; font-size: 13px; font-weight: 700; cursor: pointer; }
+.pos-link-btn:hover { text-decoration: underline; }
+/* Pantalla chica de la caja (clienta 09/12, video): la lista tenía su propio scroll debajo de la
+   parte fija de cobro, se veían 2 productos y "se movía". En la PC la lista crece y scrollea la
+   página sola; con la pantalla baja la parte de cobro se achica. */
+@media (min-width: 761px) {
+  .pos-cart { max-height: none; overflow: visible; }
+}
+@media (min-width: 761px) and (max-height: 820px) {
+  .pos-page-header { margin-bottom: 8px !important; }
+  .pos-page-header h1 { font-size: 22px; }
+  .pos-checkout-dock .pos-payment-card { padding: 8px 12px !important; margin-top: 6px !important; }
+  .pos-checkout-dock .pos-section-label, .pos-checkout-dock .pos-link-btn { padding-bottom: 6px !important; }
+  .pos-checkout-dock .pos-payment-methods { gap: 6px !important; }
+  .pos-checkout-dock .pos-payment-method-btn { padding: 6px 10px !important; }
+  .pos-checkout-dock .pos-total-bar { padding: 8px 18px !important; margin-top: 8px !important; }
+  .pos-checkout-dock .pos-total-value { font-size: 26px; }
+}
+/* Mostrador más prolijo en la PC (dueño 05/12: "veo todo muy junto"). Mismo formato,
+   con más aire entre partes, renglones del ticket más altos y el Turno menos apretado.
+   En el celular (≤760px) queda como estaba. */
+@media (min-width: 761px) {
+  .pos-page-header { margin-bottom: 16px; }
+  .pos-page-header .muted { display: none; }
+  .pos-grid { gap: 20px; grid-template-columns: minmax(0, 1fr) 290px; }
+  .pos-toolbar { margin-top: 14px; gap: 10px; }
+  .pos-manual-card, .pos-browse-card { margin-top: 12px; }
+  .pos-cart, .pos-cart-empty { margin-top: 18px; }
+  .pos-cart-row { padding: 13px 8px; gap: 16px; }
+  .pos-cart-row .name small { margin-top: 4px; }
+  .pos-checkout-dock { margin-top: 14px; padding: 4px 10px 12px; box-shadow: 0 -12px 20px -14px rgba(21,25,31,.25); }
+  .pos-checkout-dock .pos-payment-card { padding: 14px 16px; margin-top: 10px; }
+  .pos-checkout-dock .pos-section-label, .pos-checkout-dock .pos-link-btn { margin-bottom: 0; padding-bottom: 10px; }
+  .pos-checkout-dock .pos-payment-methods { gap: 10px; }
+  .pos-checkout-dock .pos-payment-method-btn { padding: 10px 12px; }
+  .pos-checkout-dock .pos-total-bar { padding: 14px 22px; margin-top: 12px; }
+  .shift-card.panel { padding: 18px; }
+  .shift-card .panel-title { margin-bottom: 14px; }
+  .shift-actions { gap: 8px; }
+  .shift-actions .pos-toolbar-btn { min-height: 40px; font-size: 12.5px; }
 }
 
 @media (max-width: 1050px) {
@@ -648,6 +695,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 /* Importar desde Excel */
 .import-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 .import-steps { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 12px; font-size: 14px; }
+.import-photo { margin: 0 0 14px; padding: 12px 14px; border: 1px dashed #c9b29b; border-radius: 12px; background: #fffaf3; font-size: 14px; max-width: 720px; }
 .import-inputs { display: grid; gap: 8px; margin-top: 8px; max-width: 640px; }
 .import-inputs > * { min-width: 0; }
 .import-inputs textarea { width: 100%; border: 1px solid #d6dce5; border-radius: 10px; padding: 10px 12px; font: inherit; box-sizing: border-box; }
@@ -955,6 +1003,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
 .data-table tr.group-row > td { background: var(--surface-2); font-weight: 700; padding: 8px 12px; font-size: 13px; color: var(--ink-2); }
 .data-table tr.group-row:hover { background: transparent; }
 .products-table td:nth-child(2) { min-width: 160px; }
+/* Stock: el número va en una línea, pero lo de abajo ("usa stock de…", paquetes con
+   Envasé · Contar · Borrar) sí corta. Antes no cortaba y estiraba la columna: quedaba un
+   hueco grande y Editar/Ajustar se salían por la derecha (Carnes Patagonia Haedo, 03/12). */
+@media (min-width: 601px) {
+  .products-table td.stock-cell { white-space: normal; }
+  .products-table td.stock-cell > div, .products-table td.stock-cell > .cell-sub { max-width: 150px; margin-left: auto; }
+}
+.products-table td.stock-cell > b { white-space: nowrap; }
+.products-table td.stock-cell .cell-sub { white-space: normal; }
 /* Casillas dentro de una fila de filtros: tamaño normal (antes heredaban el ancho de 160px de los campos). */
 .cash-banner-form input[type="checkbox"], .cash-banner-form input[type="radio"] { width: 16px; min-height: 0; padding: 0; flex: none; }
 .cash-banner-form label:has(> input[type="checkbox"]) { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
@@ -1094,6 +1151,8 @@ input[type="file"], main textarea { max-width: 100%; }
 .carcass-link { display: block; margin-top: 4px; max-width: 220px; font-size: 13px; padding: 4px 6px; }
 .carcass-ref { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 14px; }
 .carcass-ref input { width: 90px; }
+tr.carcass-missing td { background: #fdecec; }
+tr.carcass-missing select { border-color: #b4232a; color: #8c1a20; }
 .carcass-add-row { display: grid; grid-template-columns: minmax(0, 1.4fr) 90px minmax(0, 1fr) auto; gap: 8px; margin-top: 12px; }
 @media (max-width: 900px) {
   .carcass-grid { grid-template-columns: 1fr; }
@@ -1117,6 +1176,23 @@ input[type="file"], main textarea { max-width: 100%; }
   margin: 0 0 10px; padding: 9px 12px; border-radius: var(--r); background: var(--surface-2); font-size: 13.5px; color: var(--ink-2);
 }
 .carcass-note.ok { background: var(--ok-soft); color: var(--ok); font-weight: 600; }
+.carcass-note.warn { background: #fff6e5; color: #7a4300; }
+/* Etapa 3: ¿A cuánto lo vendo? y Rinde por proveedor. */
+.carcass-price-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 12px; font-size: 14px; }
+.carcass-price-controls .type-chip { min-height: 34px; padding: 5px 12px; font-size: 14px; border-radius: 10px; }
+.carcass-price-controls .carcass-ref { margin: 4px 0 0; flex-basis: 100%; }
+.carcass-supplier-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.carcass-supplier { display: grid; gap: 2px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.carcass-supplier-pct { font-size: 30px; font-weight: 800; line-height: 1.15; margin-top: 6px; color: var(--ink); }
+.carcass-supplier-pct.best { color: var(--ok); }
+.carcass-supplier-pct.worst { color: #b4232a; }
+.carcass-note.carcass-intro { display: block; margin-top: -4px; font-weight: 500; line-height: 1.5; }
+/* Mi despiece sin ninguna pesada: los 3 pasos, numerados en círculo. */
+.carcass-steps { list-style: none; counter-reset: paso; margin: -4px 0 14px; padding: 12px 14px; display: grid; gap: 10px;
+  background: var(--surface-2, #f7f5f2); border-radius: 10px; }
+.carcass-steps li { counter-increment: paso; display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start; line-height: 1.45; }
+.carcass-steps li::before { content: counter(paso); width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--brand, #8c1a20); color: #fff; font-weight: 700; font-size: 13px; }
 .carcass-batch-tags { display: flex; gap: 4px; flex-wrap: wrap; }
 /* Mostrador: "Sacar plata del cajón" (migración 164). */
 .cash-out-menu, .cash-out-form { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
@@ -1226,6 +1302,10 @@ input[type="file"], main textarea { max-width: 100%; }
 .order-card-money { margin: 0; font-size: 14px; }
 .order-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 340px; }
 .order-card-actions button { padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+.order-cancel-ask { grid-column: 1 / -1; display: grid; gap: 8px; background: var(--warn-soft, #fff7e6); border-radius: 8px; padding: 10px; font-size: 14px; }
+.order-cancel-ask p { margin: 0; }
+.order-cancel-ask input { max-width: 220px; }
+.order-cancel-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .order-form-label { margin: 14px 0 6px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
 .order-product-picks { display: flex; flex-wrap: wrap; gap: 6px; }
 .order-product-picks button { padding: 6px 10px; font-size: 13px; }
@@ -1619,3 +1699,78 @@ button.ws-card-button:hover { border-color: #c3cad5; }
 .net-ip-big { font-size: 22px; font-weight: 800; letter-spacing: .5px; }
 .net-ip { flex: 1 1 200px; min-width: 0; font-size: 18px; padding: 10px 12px; }
 .net-link-button { display: inline-flex; align-items: center; text-decoration: none; }
+
+/* WhatsApp en la caja (migración 217) */
+.wa-layout { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 0; padding: 0; overflow: hidden; min-height: 520px; }
+.wa-chats { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; }
+.wa-chats > input { margin: 10px; width: auto; }
+.wa-chats ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; max-height: 640px; }
+.wa-chat { display: block; width: 100%; text-align: left; background: transparent; color: var(--ink); border: 0; border-top: 1px solid var(--line-soft); border-radius: 0; padding: 10px 12px; box-shadow: none; }
+.wa-chat:hover { background: var(--surface-2); }
+.wa-chat.active { background: var(--brand-soft); }
+.wa-chat-top, .wa-chat-bottom { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wa-chat-top strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-time { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.wa-preview { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-empty { padding: 16px; }
+.wa-conversation { display: flex; flex-direction: column; min-width: 0; }
+.wa-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.wa-messages { flex: 1; overflow-y: auto; max-height: 520px; min-height: 160px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; background: var(--bg); }
+.wa-bubble { max-width: 78%; padding: 8px 10px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line-soft); }
+.wa-bubble.out { align-self: flex-end; background: var(--ok-soft); border-color: transparent; }
+.wa-bubble.failed { background: var(--danger-soft); }
+.wa-body { white-space: pre-wrap; word-break: break-word; line-height: 1.4; }
+.wa-meta { font-size: 11.5px; color: var(--muted); text-align: right; margin-top: 2px; }
+.wa-error { font-size: 12.5px; color: var(--danger); margin-top: 4px; }
+.wa-compose { border-top: 1px solid var(--line); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+.wa-compose textarea { width: 100%; resize: vertical; font: inherit; }
+.wa-compose .row-actions { justify-content: flex-end; }
+/* El botón flotante de Ayuda (abajo a la derecha) tapaba "Mandar": en pantallas anchas los botones le dejan lugar. */
+@media (min-width: 761px) {
+  body:has(.help-chat-fab) .wa-compose .row-actions { padding-right: 130px; }
+}
+.wa-closed { margin: 10px 14px; }
+.wa-pricelist { margin: 10px 14px 0; display: flex; flex-direction: column; gap: 8px; }
+.wa-cats { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.wa-cat { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.wa-preview-text { white-space: pre-wrap; max-height: 220px; overflow-y: auto; margin: 0; padding: 10px; background: var(--surface-2); border-radius: var(--r-sm); font: inherit; font-size: 13px; }
+/* En pantallas anchas el panel ocupa el alto que queda en la ventana (--wa-fit, lo calcula WhatsApp.tsx): la lista de
+   chats y los mensajes se mueven adentro y la caja de respuesta queda siempre a la vista. */
+@media (min-width: 761px) {
+  .wa-layout { height: var(--wa-fit, 640px); min-height: 0; }
+  .wa-chats { min-height: 0; }
+  .wa-conversation { min-height: 0; overflow-y: auto; }
+  .wa-chats ul { flex: 1; max-height: none; }
+  .wa-messages { max-height: none; min-height: 120px; }
+}
+@media (max-width: 760px) {
+  .wa-layout { grid-template-columns: 1fr; }
+  .wa-chats { border-right: 0; border-bottom: 1px solid var(--line); }
+  .wa-chats ul { max-height: 240px; }
+  .wa-bubble { max-width: 92%; }
+}
+.wa-photo { display: block; max-width: 260px; max-height: 320px; width: auto; border-radius: var(--r-sm); margin-bottom: 4px; }
+.wa-sticker { display: block; width: 120px; height: 120px; object-fit: contain; }
+.wa-audio { display: block; max-width: 260px; }
+.wa-media-missing { font-size: 13px; color: var(--muted); font-style: italic; }
+.wa-connect { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
+.wa-connect label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 13px; }
+.wa-qr { display: block; border: 1px solid var(--line); border-radius: var(--r); padding: 6px; background: #fff; }
+.wa-steps { margin: 8px 0 10px; padding-left: 20px; line-height: 1.6; }
+.wa-status-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+
+/* Pestaña Reuniones del panel (AdminMeetings) */
+.meetings { display: grid; gap: 14px; }
+.meeting-day { display: grid; gap: 10px; }
+.meeting-day-title { margin: 4px 0 0; font-size: 14px; text-transform: capitalize; color: #697386; }
+.meeting-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.meeting-time { font-size: 22px; font-weight: 800; color: #18202b; }
+.meeting-stage { font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: #f1f3f5; color: #495057; }
+.meeting-stage-demo, .meeting-stage-alta { background: #ebfbee; color: #2b8a3e; }
+.meeting-card .admin-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.pa .pa-legacy .sales-wa-button.meeting-meet, .meeting-meet { background: #1a73e8; }
+.meeting-cancelled summary { cursor: pointer; list-style: none; margin-bottom: 10px; }
+
+/* Despiece, Etapa 4: conteo de la heladera. */
+.carcass-count-input { width: 84px; text-align: right; }
+td.num .carcass-count-input + small { display: block; font-size: 11.5px; }

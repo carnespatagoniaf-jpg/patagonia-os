@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { todayIso } from "../shifts/format";
+import { REC_PREFILL_KEY, type RecPrefill } from "../frigorifico/frigo-logic";
 import { arDateLabel, formatCuit } from "./invoicing-view";
 import {
   MOVIMIENTO_LABEL,
@@ -62,6 +63,31 @@ const emptyForm = (point: string): RecForm => ({
   items: [emptyItem()]
 });
 
+/** Un REC que pidió otra pantalla (Frigorífico → Salidas → "Hacer el REC"): se lee una sola vez y se borra. */
+function takeRecPrefill(): RecPrefill | null {
+  try {
+    const raw = sessionStorage.getItem(REC_PREFILL_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(REC_PREFILL_KEY);
+    return JSON.parse(raw) as RecPrefill;
+  } catch {
+    return null;
+  }
+}
+
+function formFromPrefill(point: string, prefill: RecPrefill | null): RecForm {
+  const base = emptyForm(point);
+  if (!prefill) return base;
+  return {
+    ...base,
+    destino: "cliente",
+    customerId: prefill.customerId,
+    receptorName: prefill.receptorName,
+    notes: prefill.notes,
+    items: prefill.items.length ? prefill.items.map((i) => ({ ...emptyItem(), ...i })) : base.items
+  };
+}
+
 const STATUS_COLOR: Record<string, string> = { emitido: "#176329", rechazado: "#8b1e1e", incierto: "#8a4b00", generado: "#8a4b00", anulado: "#555" };
 
 /**
@@ -80,6 +106,8 @@ export function RecPanel({ canSetup, cuitEmisor }: { canSetup: boolean; cuitEmis
   const [creating, setCreating] = useState(false);
   const [printing, setPrinting] = useState<RecRemito | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [prefill, setPrefill] = useState<RecPrefill | null>(() => takeRecPrefill());
+  const panelRef = useRef<HTMLElement | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -97,6 +125,14 @@ export function RecPanel({ canSetup, cuitEmisor }: { canSetup: boolean; cuitEmis
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  const isReady = Boolean(settings?.enabled && settings.categoriaEmisor !== null && points.some((p) => p.active));
+  useEffect(() => {
+    if (!prefill || !settings) return;
+    if (isReady) setCreating(true);
+    else setMessage(`Para hacer el REC (${prefill.notes}), primero configurá el remito electrónico cárnico acá abajo.`);
+    panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [prefill, settings, isReady]);
 
   // Sin la migración (tabla inexistente) no se muestra nada.
   if (settings === undefined || settings === null) return null;
@@ -141,7 +177,7 @@ export function RecPanel({ canSetup, cuitEmisor }: { canSetup: boolean; cuitEmis
   const env = catalog.env === "homo" ? " · ambiente de PRUEBA" : "";
 
   return (
-    <section className="panel" style={{ marginBottom: 18 }}>
+    <section className="panel" style={{ marginBottom: 18 }} ref={panelRef}>
       <div className="panel-title">
         <h2>Remito electrónico cárnico (ARCA)</h2>
         <span className="muted" style={{ fontSize: 12 }}>{ready ? `Listo para emitir${env}` : "Falta conectar con ARCA"}</span>
@@ -257,9 +293,14 @@ export function RecPanel({ canSetup, cuitEmisor }: { canSetup: boolean; cuitEmis
           settings={settings}
           points={points.filter((p) => p.active)}
           cuitEmisor={cuitEmisor}
-          onCancel={() => setCreating(false)}
+          initial={prefill}
+          onCancel={() => {
+            setCreating(false);
+            setPrefill(null);
+          }}
           onDone={async (id, msg) => {
             setCreating(false);
+            setPrefill(null);
             setMessage(msg);
             await reload();
             setOpen(id);
@@ -388,18 +429,21 @@ function RecNewForm({
   settings,
   points,
   cuitEmisor,
+  initial,
   onCancel,
   onDone
 }: {
   settings: RecSettings;
   points: RecPoint[];
   cuitEmisor: string;
+  /** Datos que trae otra pantalla (una salida del Frigorífico). */
+  initial?: RecPrefill | null;
   onCancel: () => void;
   onDone: (id: string, message: string) => Promise<void>;
 }) {
   const { branches } = useActiveBranch();
   const catalog = settings.catalog;
-  const [form, setForm] = useState<RecForm>(() => emptyForm(points.length === 1 ? String(points[0].pointOfEmission) : ""));
+  const [form, setForm] = useState<RecForm>(() => formFromPrefill(points.length === 1 ? String(points[0].pointOfEmission) : "", initial ?? null));
   const [customers, setCustomers] = useState<RecCustomerOption[]>([]);
   const [products, setProducts] = useState<RecProductOption[]>([]);
   const [codes, setCodes] = useState<Map<string, string>>(new Map());
@@ -414,6 +458,14 @@ function RecNewForm({
     void Promise.all([listRecCustomers(), listRecProducts(), listRecProductCodes()])
       .then(([c, p, k]) => {
         setCustomers(c);
+        // Venía de una salida del Frigorífico: el CUIT del cliente, si lo tiene cargado.
+        setForm((f) => {
+          if (!f.customerId || f.cuitReceptor) return f;
+          const found = c.find((x) => x.id === f.customerId);
+          return found?.taxId ? { ...f, cuitReceptor: found.taxId } : f;
+        });
+        // Venía de una venta de Clientes: cada producto con el código de ARCA que ya usó antes.
+        setForm((f) => ({ ...f, items: f.items.map((i) => (i.productId && !i.codTipoProd && k.get(i.productId) ? { ...i, codTipoProd: k.get(i.productId)! } : i)) }));
         setProducts(p);
         setCodes(k);
       })

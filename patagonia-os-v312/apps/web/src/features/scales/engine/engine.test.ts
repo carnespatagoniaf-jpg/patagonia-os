@@ -8,6 +8,7 @@ import { expectedReportProduct, getReportLabelCode, setReportLabelCode, type Rep
 import { SystelSession, type SystelDeps } from "./adapters/systel";
 import { KretzSession, kretzModelForLetter, makeKretzAdapter, type KretzIO } from "./adapters/kretz";
 import { connectScale } from "./engine";
+import { setScaleFeatures } from "../scale-flags";
 import { FriendlyError, friendlyKind, friendlyMessage } from "./friendly";
 import { familyOrder, loadRememberedScale, rememberScale } from "./memory";
 import type { EngineContext, EngineProduct, ScaleAdapter, ScaleSession } from "./types";
@@ -405,6 +406,8 @@ describe("[SIMULADO] Mi balanza con una Kretz Aura (mismo plan y envío que el p
   });
 
   it("El Abastero 25/11: la Aura de esa sucursal recibe el formato con inicio 22 (2202205); las demás el de siempre", async () => {
+    // El ajuste de la sucursal viene de companies.features (migración 276), como lo carga AuthProvider.
+    setScaleFeatures(["balanza_aura_22@b92aa128-3062-43ea-91f0-97f99469a173"]);
     const { io } = auraIO();
     const sent: (string | undefined)[] = [];
     const run = io.runAuraSync;
@@ -413,6 +416,7 @@ describe("[SIMULADO] Mi balanza con una Kretz Aura (mismo plan y envío que el p
     await abastero.sync(await abastero.prepare(noop), noop);
     const other = new KretzSession("kretz-aura", ctx(products), "datos", { ...io, runAuraSync: spy });
     await other.sync(await other.prepare(noop), noop);
+    setScaleFeatures(null);
     assert.deepEqual(sent, ["2202205", undefined]);
   });
 

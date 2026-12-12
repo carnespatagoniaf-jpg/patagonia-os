@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { demoProducts } from "../../lib/demo-data";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { formatMoney } from "../shifts/format";
@@ -9,8 +9,13 @@ import { ScaleButton } from "../scales/ScaleButton";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { useBranchZone } from "../pricing/useBranchZone";
-import { can, planAllows } from "../auth/permissions";
-import { compareByCode, getCompanyName, listProductPrices, type ProductPriceRow } from "./products-service";
+import { can, isFiambreria, isSupermercado, planAllows } from "../auth/permissions";
+import { argentinaToday, promoForProduct, promoShortLabel, type Promotion } from "../pricing/promo-engine";
+import { listPromotions, productCategoryMap } from "../pricing/promotions-service";
+import { LABELS_PER_PAGE, buildShelfLabelsHtml } from "./shelf-labels";
+import { pricePer100g } from "./fiambreria";
+import { compareByCode, getCompanyName, listCategoriesForLookup, listProductPrices, type ProductPriceRow } from "./products-service";
+import { buildWallListHtml, groupByCategory } from "./wall-list";
 import { buildPosterHtml, defaultDetail } from "./price-poster";
 
 const UNIT_LABELS: Record<ProductPriceRow["unit"], string> = { kg: "kg", unit: "unidad", box: "caja" };
@@ -60,8 +65,12 @@ function printPosterHtml(html: string) {
 
 const DEMO_ROWS: ProductPriceRow[] = demoProducts
   .filter((p) => p.active ?? true)
-  .map((p) => ({ id: p.id, code: p.code, name: p.name, unit: p.unit, priceRetail: p.priceRetail }))
+  .map((p) => ({ id: p.id, code: p.code, name: p.name, unit: p.unit, priceRetail: p.priceRetail, categoryId: p.code.startsWith("POL") ? "demo-pollo" : "demo-vacuno" }))
   .sort((a, b) => compareByCode(a.code, b.code));
+const DEMO_CATEGORIES = [
+  { id: "demo-vacuno", name: "Vacuno" },
+  { id: "demo-pollo", name: "Pollo" }
+];
 
 export function ProductsLookup() {
   const [rawProducts, setProducts] = useState<ProductPriceRow[]>(isSupabaseConfigured ? [] : DEMO_ROWS);
@@ -72,18 +81,62 @@ export function ProductsLookup() {
   const labelRef = useRef<HTMLElement>(null);
   const [companyName, setCompanyName] = useState(isSupabaseConfigured ? "" : "Carnes Patagonia");
   const { profile } = useAuth();
+  // Sistema Fiambrería (250): el precio por kilo también por 100 g ("200 de jamón").
+  const per100 = isFiambreria(profile);
+  // Supermercado (etapa 3): carteles de góndola de toda la lista, con la promoción de cada producto.
+  const supermercado = isSupermercado(profile);
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [categoryOf, setCategoryOf] = useState<Map<string, string | null>>(new Map());
+  useEffect(() => {
+    if (!supermercado) return;
+    void listPromotions().then(setPromotions).catch(() => undefined);
+    void productCategoryMap().then(setCategoryOf).catch(() => undefined);
+  }, [supermercado]);
+  // Dividido por categoría como Stock, y la hoja de códigos para la pared (dueño 06/12).
+  const [categories, setCategories] = useState<Array<{ id: string; name: string }>>(isSupabaseConfigured ? [] : DEMO_CATEGORIES);
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [wallWithPrices, setWallWithPrices] = useState(false);
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    void listCategoriesForLookup().then(setCategories);
+  }, []);
   const { branchId } = useActiveBranch();
   // Plan Empresa (migración 192): el precio de la zona de este local (consulta, cartel y balanza).
   const zone = useBranchZone(branchId);
   const products = zone.withZonePrices(rawProducts);
 
-  useEffect(() => {
+  // Productos propios de cada local (migración 244): se filtra por local SOLO con esa pantalla prendida. Sin ella
+  // todos son de todos los locales, y una base sin la 244 no tiene products_price_list.branch_id: el filtro
+  // hacía fallar la consulta y Productos quedaba vacío en todas las empresas (real, 30/11).
+  const perBranchProducts = Boolean(profile?.features?.includes("productos_por_local"));
+  const filterBranch = perBranchProducts ? branchId : null;
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Si la carga falla (internet que se corta, sesión vencida) se prueba una vez más y después se avisa con
+  // "Reintentar": antes quedaba la lista vacía con "0 productos", como si el local no tuviera ninguno.
+  const loadProducts = useCallback(async (autoRetry: boolean) => {
     if (!isSupabaseConfigured) return;
     setLoading(true);
-    listProductPrices()
-      .then(setProducts)
-      .finally(() => setLoading(false));
-  }, []);
+    setLoadError(null);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        setProducts(await listProductPrices(filterBranch));
+        break;
+      } catch (err) {
+        if (autoRetry && attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          continue;
+        }
+        setLoadError(err instanceof Error ? err.message : String(err));
+        break;
+      }
+    }
+    setLoading(false);
+  }, [filterBranch]);
+
+  useEffect(() => {
+    void loadProducts(true);
+  }, [loadProducts]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -97,12 +150,39 @@ export function ProductsLookup() {
   // Sin importar acentos ni mayúsculas ("cajon" encuentra "Cajón").
   const plain = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
   const searchText = plain(search);
-  const filtered = products.filter((p) => plain(p.name).includes(searchText) || plain(p.code).includes(searchText));
+  const filtered = products.filter(
+    (p) =>
+      (!categoryFilter || (categoryFilter === "sin-categoria" ? !categories.some((c) => c.id === p.categoryId) : p.categoryId === categoryFilter)) &&
+      (plain(p.name).includes(searchText) || plain(p.code).includes(searchText))
+  );
+  const groups = groupByCategory(filtered, categories);
+  const hasUncategorized = categories.length > 0 && products.some((p) => !categories.some((c) => c.id === p.categoryId));
   const sizeStyle = labelSize === "cartel" ? null : LABEL_SIZE_STYLES[labelSize];
   const posterHtml =
     labelProduct && labelSize === "cartel"
-      ? buildPosterHtml({ business: companyName, name: labelProduct.name, price: labelProduct.priceRetail, detail: defaultDetail(labelProduct.unit) })
+      ? buildPosterHtml({
+          business: companyName,
+          name: labelProduct.name,
+          price: labelProduct.priceRetail,
+          // Fiambrería (250): el cartel dice también cuánto son 100 g.
+          detail: per100 && labelProduct.unit === "kg" ? `el kilo · ${formatMoney(pricePer100g(labelProduct.priceRetail))} los 100 g` : defaultDetail(labelProduct.unit)
+        })
       : "";
+
+  function printShelfLabels() {
+    const today = argentinaToday();
+    const labels = filtered.map((p) => {
+      const promo = promoForProduct(p.id, categoryOf.get(p.id) ?? null, promotions, { date: today.date, isoDay: today.isoDay, branchId: branchId ?? null });
+      return { name: p.name, code: p.code, price: p.priceRetail, detail: defaultDetail(p.unit), promo: promo ? promoShortLabel(promo, formatMoney) : null };
+    });
+    printPosterHtml(buildShelfLabelsHtml(labels, companyName || "Patagonia OS"));
+  }
+
+  // La hoja para la pared sale de lo que se ve abajo (categoría elegida y búsqueda).
+  function printWallList() {
+    const date = new Date().toLocaleDateString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", year: "numeric" });
+    printPosterHtml(buildWallListHtml(groups, { business: companyName, date, withPrices: wallWithPrices }));
+  }
 
   function handlePrint() {
     if (posterHtml) printPosterHtml(posterHtml);
@@ -132,38 +212,90 @@ export function ProductsLookup() {
       <section className="panel">
         <div className="panel-title">
           <h2>Buscar producto</h2>
-          <span>{loading ? "Cargando…" : `${filtered.length} productos`}</span>
+          <span>{loading ? "Cargando…" : loadError ? "" : `${filtered.length} productos`}</span>
         </div>
-        <input
-          type="text"
-          placeholder="Buscar por nombre o código…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ marginBottom: 14, width: "100%", maxWidth: 320 }}
-        />
+        {supermercado && filtered.length > 0 && (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+            <button type="button" className="secondary" onClick={printShelfLabels}>
+              Imprimir carteles de góndola ({filtered.length}{filtered.length > LABELS_PER_PAGE ? `, ${Math.ceil(filtered.length / LABELS_PER_PAGE)} hojas` : ""})
+            </button>
+            <span className="muted" style={{ fontSize: 13 }}>De la lista de abajo (buscá para elegir un rubro o una marca). Con la promoción de hoy si tiene.</span>
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+          <input
+            type="text"
+            placeholder="Buscar por nombre o código…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ flex: "1 1 240px", maxWidth: 320 }}
+          />
+          {filtered.length > 0 && (
+            <>
+              <button type="button" className="secondary" onClick={printWallList} title="Hoja A4 con los códigos por categoría, para pegar en la pared">
+                🖨️ Imprimir lista de códigos
+              </button>
+              <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+                <input type="checkbox" checked={wallWithPrices} onChange={(e) => setWallWithPrices(e.target.checked)} />
+                con precios
+              </label>
+            </>
+          )}
+        </div>
+        {categories.length > 0 && (
+          <div className="ws-chips" style={{ marginBottom: 12 }}>
+            <button className={categoryFilter === "" ? "ws-chip active" : "ws-chip"} onClick={() => setCategoryFilter("")}>Todas</button>
+            {categories.map((c) => (
+              <button key={c.id} className={categoryFilter === c.id ? "ws-chip active" : "ws-chip"} onClick={() => setCategoryFilter(categoryFilter === c.id ? "" : c.id)}>{c.name}</button>
+            ))}
+            {hasUncategorized && (
+              <button className={categoryFilter === "sin-categoria" ? "ws-chip active" : "ws-chip"} onClick={() => setCategoryFilter(categoryFilter === "sin-categoria" ? "" : "sin-categoria")}>Sin categoría</button>
+            )}
+          </div>
+        )}
         <table className="data-table">
           <thead>
             <tr>
               <th>Código</th>
               <th>Producto</th>
               <th className="num">Precio</th>
+              {per100 && <th className="num">100 g</th>}
               <th></th>
             </tr>
           </thead>
           <tbody>
-            {filtered.map((product) => (
+            {groups.map((group) => (
+              <Fragment key={group.key}>
+                {categories.length > 0 && (
+                  <tr className="group-row">
+                    <td colSpan={per100 ? 5 : 4}>
+                      {group.label} <span className="muted" style={{ fontWeight: 400 }}>({group.products.length})</span>
+                    </td>
+                  </tr>
+                )}
+                {group.products.map((product) => (
               <tr key={product.id}>
                 <td>{product.code}</td>
                 <td>{product.name} <span className="muted">({UNIT_LABELS[product.unit]})</span></td>
                 <td className="num">{formatMoney(product.priceRetail)}</td>
+                {per100 && <td className="num">{product.unit === "kg" ? formatMoney(pricePer100g(product.priceRetail)) : ""}</td>}
                 <td>
                   <button className="secondary" onClick={() => setLabelProduct(product)}>Preparar etiqueta</button>
                 </td>
               </tr>
+                ))}
+              </Fragment>
             ))}
           </tbody>
         </table>
-        {filtered.length === 0 && !loading && <p className="muted">No se encontraron productos.</p>}
+        {loadError && !loading && (
+          <div className="form-box" role="alert" style={{ marginTop: 12 }}>
+            <p><strong>No se pudieron cargar los productos.</strong> Revisá que haya internet y tocá Reintentar.</p>
+            <p className="muted">Detalle: {loadError}</p>
+            <button onClick={() => void loadProducts(false)}>Reintentar</button>
+          </div>
+        )}
+        {filtered.length === 0 && !loading && !loadError && <p className="muted">No se encontraron productos.</p>}
       </section>
 
       {labelProduct && (
@@ -228,6 +360,7 @@ export function ProductsLookup() {
             <p style={{ fontSize: sizeStyle.name, fontWeight: 700, margin: 0 }}>{labelProduct.name}</p>
             <p style={{ fontSize: sizeStyle.price, fontWeight: 800, margin: "10px 0 0" }}>{formatMoney(labelProduct.priceRetail)}</p>
             <p className="muted" style={{ marginTop: 4 }}>por {UNIT_LABELS[labelProduct.unit]}</p>
+            {per100 && labelProduct.unit === "kg" && <p style={{ margin: "4px 0 0", fontWeight: 700 }}>{formatMoney(pricePer100g(labelProduct.priceRetail))} los 100 g</p>}
           </div>
           )}
         </section>

@@ -1,3 +1,4 @@
+import { remitoHeaderLines } from "./remito-x";
 import { formatQuantity } from "../../lib/quantity-format";
 import { forwardRef, Fragment } from "react";
 import type { TreasuryAccount } from "@patagonia/domain";
@@ -17,8 +18,9 @@ import { consumerLegendLines } from "../../lib/consumer-legend";
 // comprobante de venta, el de un movimiento de caja/pago/vale y el detalle del
 // turno cerrado. Son solo vista: reciben todo por props.
 
-export function ReceiptView({ receipt, branchName, thermalPrintBusy, onPrint, onThermalPrint }: {
+export function ReceiptView({ receipt, branchName, thermalPrintBusy, onPrint, onThermalPrint, title = "Último comprobante" }: {
   receipt: ReceiptState;
+  title?: string;
   branchName: string;
   thermalPrintBusy: boolean;
   onPrint: (copies?: number) => void;
@@ -27,7 +29,7 @@ export function ReceiptView({ receipt, branchName, thermalPrintBusy, onPrint, on
   return (
     <section className="panel print-area receipt-ticket" style={{ marginTop: 18 }}>
       <div className="panel-title">
-        <h2>Último comprobante</h2>
+        <h2>{title}</h2>
         <div className="no-print ticket-actions">
           <button className="ticket-action-btn" onClick={() => onPrint()}>Reimprimir</button>
           <button className="ticket-action-btn" onClick={() => onPrint(2)}>2 copias</button>
@@ -41,6 +43,13 @@ export function ReceiptView({ receipt, branchName, thermalPrintBusy, onPrint, on
 
       {receipt.invoice ? (
         <InvoicePaperHeader invoice={receipt.invoice} />
+      ) : receipt.remito ? (
+        <div className="ticket-header">
+          <strong>{branchName}</strong>
+          {remitoHeaderLines(receipt.remito).map((l, i) => (i === 0 ? <p key={i} style={{ fontSize: 18, fontWeight: 800, margin: "4px 0" }}>{l}</p> : <p key={i}>{l}</p>))}
+          <p>{new Date(receipt.soldAt).toLocaleString("es-AR", { hourCycle: "h23" })}</p>
+          {receipt.pending && <p className="no-print" style={{ color: "#8a4b00", fontWeight: 700 }}>⏳ Guardada sin conexión, pendiente de subir</p>}
+        </div>
       ) : (
         <div className="ticket-header">
           <strong>{branchName}</strong>
@@ -111,7 +120,7 @@ export const MovementReceiptView = forwardRef<HTMLDivElement, {
       {movementReceipt.counterpartName && (
         <p className="ticket-line-sm">{movementReceipt.counterpartLabel}: {movementReceipt.counterpartName}</p>
       )}
-      <p className="ticket-line-sm">{movementReceipt.detail}</p>
+      <p className="ticket-line-sm" style={{ whiteSpace: "pre-line" }}>{movementReceipt.detail}</p>
       <div className="ticket-total"><span>MONTO</span><strong>{formatMoney(movementReceipt.amount)}</strong></div>
       <div className="ticket-rule" />
 

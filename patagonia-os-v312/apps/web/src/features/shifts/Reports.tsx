@@ -28,7 +28,8 @@ const pctText = (n: number) => `${n.toLocaleString("es-AR", { maximumFractionDig
 
 const unitsText = (n: number) => `${n.toLocaleString("es-AR", { maximumFractionDigits: 1 })} u.`;
 
-export function Reports() {
+/** embedded: dentro de Reportes → "Todo el detalle" (2026-12), sin el encabezado de la página. */
+export function Reports({ embedded = false }: { embedded?: boolean } = {}) {
   const { branchId, loadRange } = useShifts();
   const { accounts } = useTreasury();
   const { profile } = useAuth();
@@ -125,6 +126,7 @@ export function Reports() {
 
   return (
     <>
+      {!embedded && (
       <header className="page-header">
         <div>
           <p className="eyebrow">REPORTES</p>
@@ -132,6 +134,7 @@ export function Reports() {
           <p className="muted">Ventas y salidas por rango de fechas: por categoría (carne, pollo…), por fecha y por cuenta, ranking de productos, por cajero y por día y hora{seesResult ? ", resultado del período y merma" : ""}.</p>
         </div>
       </header>
+      )}
 
       <section className="panel">
         <div className="panel-title">
@@ -191,7 +194,7 @@ export function Reports() {
                     <th>Categoría</th>
                     <th className="num">Vendido</th>
                     <th className="num">Kilos</th>
-                    <th className="num">Ganancia</th>
+                    {seesResult && <th className="num">Ganancia</th>}
                     <th className="num">% de lo vendido</th>
                   </tr>
                 </thead>
@@ -211,10 +214,12 @@ export function Reports() {
                           {cat.kg > 0 ? kgText(cat.kg) : cat.unidentified ? "—" : ""}
                           {cat.units > 0 && <div className="muted" style={{ fontSize: 12 }}>+ {unitsText(cat.units)}</div>}
                         </td>
-                        <td className="num">
-                          {cat.profit === null ? "—" : formatMoney(cat.profit)}
-                          {cat.marginPct !== null && <div className="muted" style={{ fontSize: 12 }}>margen {pctText(cat.marginPct)}</div>}
-                        </td>
+                        {seesResult && (
+                          <td className="num">
+                            {cat.profit === null ? "—" : formatMoney(cat.profit)}
+                            {cat.marginPct !== null && <div className="muted" style={{ fontSize: 12 }}>margen {pctText(cat.marginPct)}</div>}
+                          </td>
+                        )}
                         <td className="num">
                           {cat.pct.toLocaleString("es-AR", { maximumFractionDigits: 1 })}%
                           <div style={{ height: 4, background: "#eef0f3", borderRadius: 2, marginTop: 4 }}>
@@ -231,13 +236,13 @@ export function Reports() {
                               <ChangeBadge pct={changePct(p.amount, before.productAmount.get(p.productId ?? p.productName) ?? 0)} />
                             </td>
                             <td className="num">{p.unit === "kg" ? kgText(p.quantity) : p.unit ? unitsText(p.quantity) : `${p.lines} ${p.lines === 1 ? "línea" : "líneas"}`}</td>
-                            <td className="num">
+                            {seesResult && <td className="num">
                               {p.productId === null ? "—" : formatMoney(p.amount - p.cost)}
                               {p.productId !== null && marginOnCost(p.amount, p.cost) !== null && (
                                 <div className="muted" style={{ fontSize: 12 }}>margen {pctText(marginOnCost(p.amount, p.cost)!)}</div>
                               )}
                               {p.missingCostLines > 0 && <div style={{ fontSize: 12, color: "#8a4b00" }}>sin costo cargado</div>}
-                            </td>
+                            </td>}
                             <td className="num muted">{byCategory.total > 0 ? `${((p.amount / byCategory.total) * 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}%` : ""}</td>
                           </tr>
                         ))}
@@ -250,7 +255,7 @@ export function Reports() {
                       <ChangeBadge pct={changePct(byCategory.total, before.total)} />
                     </td>
                     <td className="num"><strong>{kgText(byCategory.categories.reduce((sum, c) => sum + c.kg, 0))}</strong></td>
-                    <td className="num"><strong>{formatMoney(byCategory.profit)}</strong></td>
+                    {seesResult && <td className="num"><strong>{formatMoney(byCategory.profit)}</strong></td>}
                     <td className="num">100%</td>
                   </tr>
                 </tbody>
@@ -258,7 +263,7 @@ export function Reports() {
             )}
             <p className="muted" style={{ fontSize: 12, margin: "8px 0 0" }}>
               Importe de cada renglón; los descuentos o recargos generales de la venta no se reparten por producto. "vs. anterior" compara con el período anterior del mismo largo.
-              Ganancia = vendido − costo; el margen es sobre el costo, como en Stock.
+              {seesResult && " Ganancia = vendido − costo; el margen es sobre el costo, como en Stock."}
             </p>
             {byCategory.estimatedCostLines > 0 && (
               <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>
@@ -273,7 +278,7 @@ export function Reports() {
             )}
           </section>
 
-          <ReportsActivity branchId={branchId} from={from} to={to} runId={runId} productSales={productSales} />
+          <ReportsActivity branchId={branchId} from={from} to={to} runId={runId} productSales={productSales} seesCosts={seesResult} />
 
           <section className="panel" style={{ marginTop: 18 }}>
             <div className="panel-title">
