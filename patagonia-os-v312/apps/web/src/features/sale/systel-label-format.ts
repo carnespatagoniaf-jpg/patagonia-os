@@ -10,22 +10,14 @@ import type { ScaleConfig } from "./scale-barcode";
  * cambió en el menú). Con el formato viejo, un código nuevo de 0,215 kg con importe terminado en 18
  * ("20 0005 0215 18") se leería 21,518 kg. Por eso, si la balanza informó su formato, se usa ESE.
  *
- * Solo se aceptan formatos que Patagonia entiende sin suponer nada: números fijos al principio, después el producto (P)
- * y después la cantidad (C, gramos o unidades) o el importe (I). Lo que sigue (I, C, S, B o números) se ignora: no se
- * interpreta nada que no esté comprobado. Cualquier otro orden devuelve null y la etiqueta NO se carga sola.
- *
- * Importe (11/12/2026): "20PPPPIIIIII" es el formato general más común de los clientes Systel (Carnes premium,
- * mercadito isabel, Expo Carnes, Giuseppe, Mercado de la Cruz, FRICAR; Don Roque: "2000050331503" = producto 5,
- * $33.150). Antes devolvía null. El importe sale en pesos enteros, o con centavos si la balanza trabaja con 2 decimales
- * (`amountDecimals`, el que informa su firma; scale_profiles.amount_decimals).
+ * Solo se aceptan formatos que Patagonia entiende sin suponer nada: números fijos al principio, después
+ * el producto (P) y después la cantidad (C); lo que sigue (I, S, B o números) se ignora. Cualquier otro
+ * orden, o sin cantidad, devuelve null y la etiqueta NO se carga sola.
  */
-export function configFromSystelTemplate(template: string, amountDecimals = 0): ScaleConfig | null {
-  const m = /^(\d+)(P+)(?:(C+)|(I+))([0-9CIBS]*)$/.exec(template);
+export function configFromSystelTemplate(template: string): ScaleConfig | null {
+  const m = /^(\d+)(P+)(C+)([0-9IBS]*)$/.exec(template);
   if (!m || template.length !== 12) return null;
-  const base = { prefixLength: m[1].length, pluLength: m[2].length, totalLength: 13 };
-  if (m[3]) return { ...base, weightLength: m[3].length, weightDivisor: 1000, payloadType: "weight" };
-  if (amountDecimals !== 0 && amountDecimals !== 2) return null;
-  return { ...base, weightLength: m[4].length, weightDivisor: amountDecimals === 2 ? 100 : 1, payloadType: "amount" };
+  return { prefixLength: m[1].length, pluLength: m[2].length, weightLength: m[3].length, weightDivisor: 1000, totalLength: 13, payloadType: "weight" };
 }
 
 export interface SystelLabelTemplates {
@@ -33,8 +25,6 @@ export interface SystelLabelTemplates {
   unit: string | null;
   /** Formato del código del TOTAL (E_S, ej. "22AAIIIIIIII"): dice cuántos artículos tiene el ticket. */
   sums?: string | null;
-  /** Decimales del importe que informó la balanza (0 = pesos enteros, 2 = centavos). Sin el dato: 0. */
-  amountDecimals?: number;
   /** Cuándo los informó la balanza (ms). */
   at: number;
   /**
@@ -47,13 +37,13 @@ export interface SystelLabelTemplates {
 
 const KEY = "patagonia-systel-label-templates";
 
-export function saveSystelLabelTemplates(values: Record<string, string>, amountDecimals?: number): void {
+export function saveSystelLabelTemplates(values: Record<string, string>): void {
   const weighed = values.E_P ?? null;
   const unit = values.E_U ?? null;
   if (!weighed && !unit) return;
   try {
     const prev = loadSystelLabelTemplates();
-    localStorage.setItem(KEY, JSON.stringify({ weighed, unit, sums: values.E_S ?? null, at: Date.now(), perPlu: prev?.perPlu, ...(amountDecimals !== undefined ? { amountDecimals } : {}) } satisfies SystelLabelTemplates));
+    localStorage.setItem(KEY, JSON.stringify({ weighed, unit, sums: values.E_S ?? null, at: Date.now(), perPlu: prev?.perPlu } satisfies SystelLabelTemplates));
   } catch {
     // sin localStorage se usa el formato de la sucursal
   }
@@ -114,11 +104,11 @@ export function systelConfigForCode(code: string, templates: SystelLabelTemplate
   if (plus.size !== 1 || plus.has("?")) return "no_soportado";
   const plu = [...plus][0];
   const entry = templates.perPlu?.[plu];
-  if (entry && entry.type === 1) return entry.config && entry.config.includes("P") ? configFromSystelTemplate(entry.config, templates.amountDecimals ?? 0) ?? "no_soportado" : "no_soportado";
-  if (entry && entry.type === 0) return general.length === 1 ? configFromSystelTemplate(general[0], templates.amountDecimals ?? 0) ?? "no_soportado" : "no_soportado";
+  if (entry && entry.type === 1) return entry.config && entry.config.includes("P") ? configFromSystelTemplate(entry.config) ?? "no_soportado" : "no_soportado";
+  if (entry && entry.type === 0) return general.length === 1 ? configFromSystelTemplate(general[0]) ?? "no_soportado" : "no_soportado";
   if (entry && entry.type !== null) return "no_soportado";
   // No se sabe qué formato usa ese producto: solo si todos los posibles leen igual.
-  const configs = candidates.map((t) => configFromSystelTemplate(t, templates.amountDecimals ?? 0));
+  const configs = candidates.map((t) => configFromSystelTemplate(t));
   if (configs.some((c) => !c)) return "no_soportado";
   const first = JSON.stringify(configs[0]);
   return configs.every((c) => JSON.stringify(c) === first) ? configs[0] : "no_soportado";
@@ -131,8 +121,6 @@ export interface RegisteredScaleFormats {
     weighedFormat: string | null;
     unitFormat: string | null;
     totalFormat: string | null;
-    /** Decimales del importe (scale_profiles.amount_decimals). Sin el dato: 0. */
-    amountDecimals?: number;
     catalog: Array<{ code: number; name: string; saleType: string; prices: number[]; eanType: number | null; eanConfig: string | null }>;
   };
 }
@@ -149,7 +137,6 @@ export function templatesFromSetups(setups: RegisteredScaleFormats[]): SystelLab
       weighed: s.profile.weighedFormat,
       unit: s.profile.unitFormat,
       sums: s.profile.totalFormat,
-      amountDecimals: s.profile.amountDecimals ?? 0,
       at: 0,
       perPlu: Object.fromEntries(
         s.profile.catalog.map((c) => [String(c.code), { type: c.eanType, config: c.eanConfig, p1: c.prices[0] ?? 0, p2: c.prices[1] ?? 0, name: c.name, saleType: c.saleType }])

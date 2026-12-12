@@ -46,13 +46,9 @@ describe("formato del código de cada producto según lo que informa la balanza 
   });
 
   it("formatos que no se pueden leer sin suponer (sin cantidad, o cantidad antes del producto): no se cargan", () => {
-    // Producto + importe (11/12/2026): el formato general más común de los clientes Systel (Don Roque, Carnes premium…).
-    assert.deepEqual(configFromSystelTemplate("20PPPPIIIIII"), { prefixLength: 2, pluLength: 4, weightLength: 6, weightDivisor: 1, totalLength: 13, payloadType: "amount" });
-    assert.deepEqual(configFromSystelTemplate("20PPPPIIIIII", 2), { prefixLength: 2, pluLength: 4, weightLength: 6, weightDivisor: 100, totalLength: 13, payloadType: "amount" });
-    assert.equal(configFromSystelTemplate("20PPPPIIIIII", 3), null, "decimales que ninguna Systel informó");
+    assert.equal(configFromSystelTemplate("20PPPPIIIIII"), null);
     assert.equal(configFromSystelTemplate("20CCCCCCPPPP"), null);
-    // Con importe: se lee el importe (antes "no_soportado"); producto 5, $1.118.
-    assert.deepEqual(systelConfigForCode(ean("200005001118"), { weighed: "20PPPPIIIIII", unit: null, at: 0 }), { prefixLength: 2, pluLength: 4, weightLength: 6, weightDivisor: 1, totalLength: 13, payloadType: "amount" });
+    assert.equal(systelConfigForCode(ean("200005001118"), { weighed: "20PPPPIIIIII", unit: null, at: 0 }), "no_soportado");
   });
 
   it("códigos que no son de esa balanza (otro prefijo) siguen el camino normal; sin formato informado, también", () => {
