@@ -798,6 +798,18 @@ export function Sale() {
     }
   }
 
+  // Con un turno abierto no queda en pantalla el resumen del cierre anterior. REAL Granja vital 14/12/2026: el cierre
+  // vacío del sábado seguía abajo ("Caja cerrada · No hubo ventas") con el turno del lunes abierto y 29 ventas.
+  useEffect(() => {
+    if (!shift) return;
+    setCloseSummary(null);
+    setCloseScaleControl(null);
+    setCloseDetail([]);
+    setCloseAdjustments([]);
+    setCloseVales([]);
+    setCloseSupplierPayments([]);
+  }, [shift?.id]);
+
   async function handleOpenShift() {
     setMessage("");
     const openingCash = parseAmount(openingCashInput || "0") || 0;
@@ -1293,6 +1305,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         const cashSalesDemo = activeShiftSales.reduce((sum, s) => sum + s.total, 0);
         const expectedCash = shift.openingCash + cashSalesDemo;
         setCloseSummary({
+          closedAt: new Date().toISOString(),
           total: shiftTotal,
           byAccount: [],
           expectedCash,
