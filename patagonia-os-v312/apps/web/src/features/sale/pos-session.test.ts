@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PosSession, posScopeKey, syncPosSession, type PosScope, type PosSyncDependencies } from "./pos-session";
 import type { PendingSale } from "./offline-queue";
-import { syncReceipt, type ReceiptState } from "./sale-model";
+import { reconcileReceiptFromSync, syncReceipt, type ReceiptState } from "./sale-model";
 
 const scope: PosScope = { companyId: "empresa", branchId: "local", registerNo: 2 };
 const shift = { id: "turno", openedAt: "2026-12-14", openingCash: 1000 };
@@ -10,7 +10,7 @@ const network = new Error("Failed to fetch");
 function dependencies(overrides: Partial<PosSyncDependencies> = {}): PosSyncDependencies {
   return {
     queue: () => [], reset: () => {}, open: async () => shift, origin: async () => scope,
-    upload: async () => "venta", patch: () => {}, remove: () => {}, markError: () => {},
+    upload: async () => "venta", patch: () => {}, complete: () => {}, markError: () => {},
     retryable: (error) => error === network, closed: () => false,
     afterUpload: () => {}, authenticated: async () => true, ...overrides
   };
@@ -43,6 +43,22 @@ test("el comprobante se actualiza solo al confirmar su propia venta, incluso fue
   assert.equal(syncReceipt(null, "ultima"), null);
   const legacy = { ...receipt, idempotencyKey: undefined };
   assert.equal(syncReceipt(legacy, "ultima"), legacy);
+});
+
+test("un comprobante de otra pestaña se reconcilia solo con la clave confirmada", async () => {
+  const receipt: ReceiptState = {
+    items: [], saleDiscount: 0, saleSurcharge: 0, total: 100,
+    soldAt: "2026-12-14", paymentSummary: "Transferencia", amountTendered: 100, change: 0,
+    pending: true, idempotencyKey: "venta-confirmada-en-otra-pestaña"
+  };
+  let current: ReceiptState | null = receipt;
+  await reconcileReceiptFromSync(() => current, async (key) => key === receipt.idempotencyKey, (next) => { current = next; });
+  assert.deepEqual(current, { ...receipt, pending: false });
+
+  const unrelated = { ...receipt, idempotencyKey: "otra-venta" };
+  current = unrelated;
+  await reconcileReceiptFromSync(() => current, async (key) => key === receipt.idempotencyKey, (next) => { current = next; });
+  assert.equal(current, unrelated);
 });
 
 test("turno y datos cargados sobreviven a navegar; una falla de red no confirma un cierre", async () => {
@@ -97,7 +113,7 @@ test("dos ventas se suben una sola vez en su turno con reconexiones simultáneas
   const deps = dependencies({ queue: () => queue, upload: async (sale) => {
     assert.equal(sale.input.posShiftId, shift.id);
     uploaded.push(sale.input.idempotencyKey); return sale.localId;
-  }, remove: (id) => { queue = queue.filter((sale) => sale.localId !== id); } });
+  }, complete: (sale) => { queue = queue.filter((queued) => queued.localId !== sale.localId); } });
   await Promise.all([syncPosSession(session, scope.companyId, deps), syncPosSession(session, scope.companyId, deps)]);
   await syncPosSession(session, scope.companyId, deps);
   assert.deepEqual(uploaded, ["primera", "segunda"]);
@@ -136,7 +152,7 @@ test("caja de origen cerrada queda pendiente; no procesa otra empresa ni descart
     upload: async (sale) => { uploads++; throw sale.localId === "rechazo" ? new Error("producto inválido") : closed; },
     closed: (err) => err === closed, open: async () => null,
     patch: () => { notes++; }, markError: () => { errors++; },
-    remove: () => assert.fail("No debe eliminar pendientes")
+    complete: () => assert.fail("No debe quitar pendientes sin confirmar el envío")
   }));
   assert.equal(uploads, 2); assert.equal(notes, 1); assert.equal(errors, 1);
 });
