@@ -170,6 +170,8 @@ export interface CloseShiftAccountSummary {
 }
 
 export interface CloseShiftResult {
+  /** Cuándo se cerró (el del servidor si lo devuelve). Lo impreso muestra ESTA hora, no la de cuando se imprime. */
+  closedAt?: string;
   total: number;
   byAccount: CloseShiftAccountSummary[];
   expectedCash: number;
@@ -201,6 +203,7 @@ export async function closePosShift(shiftId: string, closingCountedCash?: number
   });
   if (error) throw toError(error);
   return {
+    closedAt: typeof data.closed_at === "string" ? data.closed_at : new Date().toISOString(),
     total: Number(data.total),
     byAccount: (data.by_account ?? []).map((row: { account_id: string; amount: number; sales_count: number }) => ({
       accountId: row.account_id,
