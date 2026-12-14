@@ -13,11 +13,13 @@ import {
   formatDay,
   formatKg,
   inStock,
+  isCompra,
   labelCode,
   remitoNumber,
   searchMedias,
   sideLabel,
   sumKg,
+  tropaLabel,
   type FrigoDt,
   type FrigoMedia
 } from "./frigo-logic";
@@ -127,14 +129,14 @@ export function FrigoDts({ dts, onChanged, onFaenar }: { dts: FrigoDt[]; onChang
 
       <section className="panel" style={{ marginTop: 18 }}>
         <div className="panel-title"><h2>DT cargados</h2></div>
-        {dts.length === 0 ? (
+        {dts.filter((d) => !isCompra(d)).length === 0 ? (
           <p className="muted">Todavía no hay DT.</p>
         ) : (
           <div style={{ overflowX: "auto" }}>
             <table className="data-table">
               <thead><tr><th>DT</th><th>Fecha</th><th>Productor</th><th>Categoría</th><th className="num">Cabezas</th><th>Tropa</th><th>Estado</th></tr></thead>
               <tbody>
-                {[...dts].reverse().map((d) => (
+                {dts.filter((d) => !isCompra(d)).reverse().map((d) => (
                   <tr key={d.id}>
                     <td>{d.dtNumber}</td>
                     <td>{formatDay(d.dtDate)}</td>
@@ -249,7 +251,7 @@ export function FrigoCamaras({ data, onChanged }: { data: FrigoData; onChanged: 
                   const days = daysBetween(m.slaughterDate, today);
                   return (
                     <tr key={m.id}>
-                      <td>{m.tropa}</td>
+                      <td>{tropaLabel(m.tropa)}</td>
                       <td>{m.garron}</td>
                       <td>{formatDay(m.slaughterDate)}</td>
                       <td className="num">{formatKg(m.kg)}</td>
@@ -277,7 +279,8 @@ export function FrigoCamaras({ data, onChanged }: { data: FrigoData; onChanged: 
 
 export function FrigoTraza({ data }: { data: FrigoData }) {
   const [query, setQuery] = useState("");
-  const [labelsTropa, setLabelsTropa] = useState<number | null>(null);
+  // Etiquetas de una tropa o, si es una compra en el gancho (295), de toda la compra.
+  const [labels, setLabels] = useState<{ tropa: number } | { dtId: string } | null>(null);
   const dtById = useMemo(() => new Map(data.dts.map((d) => [d.id, d])), [data.dts]);
   const salidaById = useMemo(() => new Map(data.salidas.map((s) => [s.id, s])), [data.salidas]);
   const camaraName = useMemo(() => new Map(data.camaras.map((c) => [c.id, c.name])), [data.camaras]);
@@ -303,7 +306,7 @@ export function FrigoTraza({ data }: { data: FrigoData }) {
                   const salida = m.salidaId ? salidaById.get(m.salidaId) : undefined;
                   return (
                     <tr key={m.id}>
-                      <td>{m.tropa}</td>
+                      <td>{tropaLabel(m.tropa)}</td>
                       <td>{m.garron}</td>
                       <td>{formatDay(m.slaughterDate)}</td>
                       <td className="num">{formatKg(m.kg)}</td>
@@ -321,7 +324,7 @@ export function FrigoTraza({ data }: { data: FrigoData }) {
                           <>En {camaraName.get(m.camaraId)} <span className="muted">· {daysBetween(m.slaughterDate, today)} días</span></>
                         )}
                       </td>
-                      <td><button className="link-button" onClick={() => setLabelsTropa(m.tropa)}>Etiquetas</button></td>
+                      <td><button className="link-button" onClick={() => setLabels(isCompra(dt) || m.tropa === 0 ? { dtId: m.dtId } : { tropa: m.tropa })}>Etiquetas</button></td>
                     </tr>
                   );
                 })}
@@ -330,12 +333,12 @@ export function FrigoTraza({ data }: { data: FrigoData }) {
           </div>
         )}
       </section>
-      {labelsTropa != null && (
+      {labels != null && (
         <FrigoLabels
-          title={`Etiquetas · tropa ${labelsTropa}`}
-          medias={data.medias.filter((m) => m.tropa === labelsTropa).sort(byOldest)}
+          title={"tropa" in labels ? `Etiquetas · tropa ${labels.tropa}` : `Etiquetas · compra ${dtById.get(labels.dtId)?.dtNumber ?? ""}`}
+          medias={data.medias.filter((m) => ("tropa" in labels ? m.tropa === labels.tropa : m.dtId === labels.dtId)).sort(byOldest)}
           data={data}
-          onClose={() => setLabelsTropa(null)}
+          onClose={() => setLabels(null)}
         />
       )}
     </>
@@ -394,16 +397,17 @@ export function FrigoLabels({ title, medias, data, onClose }: { title: string; m
         {medias.map((m) => {
           const dt = dtById.get(m.dtId);
           const code = labelCode(m);
+          const compra = isCompra(dt);
           return (
             <div key={m.id} className="frigo-label">
-              <div className="frigo-label-head"><span>Faena {formatDay(m.slaughterDate)}</span><span>{dt?.category}</span></div>
+              <div className="frigo-label-head"><span>{compra ? "Compra" : "Faena"} {formatDay(m.slaughterDate)}</span><span>{dt?.category}</span></div>
               <div className="frigo-label-big">
-                <div><small>Tropa</small><b>{m.tropa}</b></div>
-                <div><small>Garrón</small><b>{m.garron}</b></div>
+                <div><small>Tropa</small><b>{tropaLabel(m.tropa)}</b></div>
+                <div><small>{compra ? "N°" : "Garrón"}</small><b>{m.garron}</b></div>
               </div>
               <div className="frigo-label-kg">{formatKg(m.kg)} kg</div>
               <div className="frigo-label-meta">
-                {sideLabel(m.side)} · animal {m.animal}<br />
+                {compra ? (m.extGarron ? `Garrón del proveedor ${m.extGarron}` : "Compra en el gancho") : `${sideLabel(m.side)} · animal ${m.animal}`}<br />
                 {dt?.dtNumber} · {dt?.producer}<br />
                 {m.salidaId ? "Con salida" : camaraName.get(m.camaraId)}
               </div>

@@ -204,6 +204,13 @@ Owner request: third product next to Comercial and Reparto (246). A company is F
 - Without 233 the web still works: `listDts` falls back to the old columns and `listByproducts` returns [].
 - Tests: `tests/sql/248_frigorifico_costos_terceros.sql` (passed on staging inside a forced rollback, 2026-11-29).
 
+## Frigorífico: compra en el gancho (migration 295, 2026-12-14)
+
+Owner request for a client that buys half carcasses from another frigorífico (e.g. 30 medias, each with its own kg) and sells specific ones to customers.
+- DB: `frigo_dts.origin_kind` ('faena' | 'compra'), `supplier_id`, `purchase_id`; `frigo_medias.ext_garron` (supplier's garrón) and `tropa >= 0` (0 = unknown). `frigo_buy_medias` creates the supplier purchase (`purchases` + one line without product, so supplier debt shows in Compras; optional `tax_amount`), a 'compra' DT (status faenado, tropa NULL so it never clashes with own tropas, price_basis gancho + price/kg + freight, so Tropas y ganancia shows its cost) and one media per row. The media number (`garron`) shares the per-day sequence and advisory lock with `frigo_slaughter`, so label codes stay unique. `frigo_void_compra` only while no media left. Trigger `purchases_frigo_guard` blocks voiding it or changing its lines from Compras (taxes still allowed). `frigo_set_dt_owner` refuses a compra; `frigo_create_salida` was re-created only to describe purchased medias via `frigo_media_description`.
+- Web: tab "Compra en el gancho" (`FrigoCompra.tsx`, logic `compraRows`/`resizeCompraRows`/`compraTotals` in `frigo-logic.ts`, tests `frigo-compra.test.ts`). DT de carga hides compras; labels/Traza/Salidas show tropa 0 as "—" (`tropaLabel`) and "N°" instead of garrón; Tropas y ganancia shows "Compra" with a read-only cost box. Old DBs: service reads fall back without the 295 columns.
+- Tests: `tests/sql/295_frigo_compra_gancho.sql` (passed on staging inside a forced rollback, 2026-12-14). 295 applied to staging; test company "Frigo Prueba Gancho" there.
+
 ## Sistema Envasado + vencimientos de paquetes (migration 249, 2026-11-29, NOT published)
 
 Owner request: fourth product (Comercial, Reparto, Frigorífico, Envasado) for the butcher that deboned at a plant, vacuum-packs with a label and sells in self-service shops. A company is Envasado when `companies.features` has `sistema_envasado`; it goes with plan `planta` (the panel sets it: `SYSTEM_PLAN` in `features/admin/company-system.ts`), which already brings Planta (194) and transfers between shops (190).
