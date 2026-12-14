@@ -1,4 +1,5 @@
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Patagonia Systems</title>
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=AW-18468458491"></script>
@@ -154,6 +155,7 @@
   .hero-offer-price { font-family: 'IBM Plex Mono', monospace; font-size: 15px; color: #d9cabb; white-space: nowrap; }
   .hero-offer-price s { color: #8a7568; margin-right: 7px; }
   .hero-offer-price b { font-size: 20px; color: #fff; font-weight: 800; }
+  @media (max-width: 560px) { .hero-offer-price { white-space: normal; } .hero-offer-price b { font-size: 17px; } }
   .hero-offer-note { font-size: 13px; color: #b3a196; }
   .hero-foot {
     margin-top: 54px; padding-top: 22px; border-top: 1px solid rgba(245,237,228,.16);
@@ -433,6 +435,23 @@
 
   /* ---------- Final CTA ---------- */
   #balanzas { scroll-margin-top: 80px; }
+  .kretz-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; align-items: stretch; }
+  @media (max-width: 960px) { .kretz-grid { grid-template-columns: 1fr; max-width: 560px; } }
+  .kretz-card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 30px 26px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px; }
+  .kretz-card.featured { border: 2px solid var(--accent); }
+  .kretz-tag { position: absolute; top: -13px; left: 24px; background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; padding: 5px 12px; border-radius: 999px; }
+  .kretz-card-icon { width: 48px; height: 48px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
+  .kretz-card h3 { font-family: 'Archivo', sans-serif; font-size: 20px; font-weight: 900; margin: 0; }
+  .kretz-who { font-size: 14.5px; color: var(--muted); margin: 0; line-height: 1.5; }
+  .kretz-specs { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 9px; flex: 1; }
+  .kretz-specs li { display: flex; gap: 9px; align-items: flex-start; font-size: 14.5px; line-height: 1.45; }
+  .kretz-specs svg { color: var(--accent); flex-shrink: 0; margin-top: 3px; }
+  .btn-outline { background: transparent; color: var(--accent); border-color: var(--accent); }
+  .btn-outline:hover { background: var(--accent-soft); }
+  .kretz-cta { justify-content: center; }
+  .kretz-note { font-size: 13px; color: var(--muted); margin: 18px 0 0; }
+  .kretz-bottom { margin-top: 48px; align-items: start; }
+  .kretz-faq { margin: 0; }
   .scale-offer { display: grid; grid-template-columns: 1.2fr 1fr; gap: 40px; align-items: center; }
   @media (max-width: 860px) { .scale-offer { grid-template-columns: 1fr; gap: 28px; } }
   .scale-offer-list { list-style: none; margin: 0 0 28px; padding: 0; display: grid; gap: 12px; }
@@ -1060,30 +1079,47 @@
 </section>
 
 <section id="balanzas" class="wrap">
-  <div class="scale-offer">
-    <div>
-      <div class="section-head" style="margin-bottom:28px;">
-        <div class="eyebrow">Balanzas</div>
-        <h2 class="section-title">¿No tenés balanza con etiqueta? Te vendemos la Kretz.</h2>
-        <p class="section-sub">Con una balanza que imprime etiqueta con código de barras, en la caja se escanea y listo: el peso, el producto y el precio entran solos, sin tipear nada.</p>
+  <div class="section-head">
+    <div class="eyebrow">Balanzas Kretz</div>
+    <h2 class="section-title">Te vendemos la balanza y te la dejamos andando.</h2>
+    <p class="section-sub">Vendemos balanzas Kretz que imprimen etiqueta con código de barras. Pesás, pegás la etiqueta y en la caja se escanea: el producto, los kilos y el precio entran solos, y el stock se descuenta en el momento.</p>
+  </div>
+
+  <div class="kretz-grid">
+      <div class="kretz-card">
+        
+        <div class="kretz-card-icon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="14" width="18" height="7" rx="1.5"/><path d="M5 14V9h14v5"/><path d="M8 9V4h8v5"/><path d="M7 17.5h4"/><path d="M14.5 17.5h2.5"/></svg></div>
+        <h3>Kretz Report LT</h3>
+        <p class="kretz-who">Para un local con una compu en el mostrador.</p>
+        <ul class="kretz-specs"><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>15 o 30 kg, en dos rangos (precisión de 2 a 10 g)</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Impresora térmica de 56 mm: tickets y etiquetas</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>108 teclas directas y hasta 5.000 productos</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Hasta 36 vendedores</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Se conecta a la compu por USB</span></li></ul>
+        <a class="btn btn-outline kretz-cta" href="https://wa.me/5491176728221?text=Hola!%20Quiero%20consultar%20el%20precio%20de%20la%20balanza%20Kretz%20Report%20LT" target="_blank" rel="noopener">Consultar precio</a>
       </div>
-      <ul class="scale-offer-list">
-        <li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Balanza <b>Kretz</b> que imprime la etiqueta con código de barras.</span></li>
-        <li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Los precios se cambian desde el sistema y viajan a la balanza: nada de cargarlos a mano.</span></li>
-        <li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Te la entregamos conectada al sistema, con tus productos ya pasados.</span></li>
-        <li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Cada venta descuenta stock y queda registrada: se termina el &laquo;no sé cuánto vendí&raquo;.</span></li>
-      </ul>
-      <a class="btn btn-primary" href="https://wa.me/5491127871634?text=Hola!%20Quiero%20consultar%20por%20una%20balanza%20Kretz%20con%20etiqueta" target="_blank" rel="noopener">Consultar precio de la balanza</a>
-    </div>
+      <div class="kretz-card featured">
+        <span class="kretz-tag">La que más recomendamos</span>
+        <div class="kretz-card-icon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="14" width="18" height="7" rx="1.5"/><path d="M5 14V9h14v5"/><path d="M8 9V4h8v5"/><path d="M7 17.5h4"/><path d="M14.5 17.5h2.5"/></svg></div>
+        <h3>Kretz Report NX</h3>
+        <p class="kretz-who">La que conectamos por cable de red: los precios viajan solos desde el sistema.</p>
+        <ul class="kretz-specs"><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>15 o 30 kg, en dos rangos (precisión de 2 a 10 g)</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Impresora térmica de 56 mm: tickets y etiquetas con código de barras</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Hasta 10.000 productos</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Cable de red, WiFi y USB</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Visor alto o bajo; también versión de colgar en acero inoxidable</span></li></ul>
+        <a class="btn btn-primary kretz-cta" href="https://wa.me/5491176728221?text=Hola!%20Quiero%20consultar%20el%20precio%20de%20la%20balanza%20Kretz%20Report%20NX" target="_blank" rel="noopener">Consultar precio</a>
+      </div>
+      <div class="kretz-card">
+        
+        <div class="kretz-card-icon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="14" width="18" height="7" rx="1.5"/><path d="M5 14V9h14v5"/><path d="M8 9V4h8v5"/><path d="M7 17.5h4"/><path d="M14.5 17.5h2.5"/></svg></div>
+        <h3>Kretz Report PRO</h3>
+        <p class="kretz-who">Para carnicerías con mucho movimiento y varios vendedores.</p>
+        <ul class="kretz-specs"><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>30 kg en tres rangos (desde 2 g)</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Etiquetas con código de barras y QR</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Hasta 25.000 productos y teclas directas para 4 vendedores</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Pantalla color para el vendedor y para el cliente</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Cable de red, WiFi y USB; lector de códigos por USB</span></li></ul>
+        <a class="btn btn-outline kretz-cta" href="https://wa.me/5491176728221?text=Hola!%20Quiero%20consultar%20el%20precio%20de%20la%20balanza%20Kretz%20Report%20PRO" target="_blank" rel="noopener">Consultar precio</a>
+      </div>
+  </div>
+  <p class="kretz-note">Datos del fabricante. El precio depende del modelo y la capacidad: escribinos y te lo pasamos.</p>
+
+  <div class="scale-offer kretz-bottom">
     <div class="scale-offer-card">
-      <h3>Así funciona</h3>
-      <ol class="scale-offer-steps">
-        <li>Nos escribís y te pasamos el precio de la Kretz.</li>
-        <li>La conectamos al sistema y le pasamos tus productos y precios.</li>
-        <li>Pesás, pegás la etiqueta y la cajera escanea.</li>
-      </ol>
-      <p>¿Ya tenés balanza? Si imprime etiqueta con código de barras, la usamos igual. Mandanos una foto y te decimos.</p>
+      <h3>Qué incluye la compra</h3>
+      <ul class="scale-offer-list"><li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>La balanza Kretz, nueva y con garantía de fábrica.</span></li><li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>La conectamos al sistema y le pasamos tus productos y precios.</span></li><li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Probamos una etiqueta escaneándola en tu caja, para que arranques vendiendo.</span></li><li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Te enseñamos a usarla a vos y a tu equipo.</span></li><li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Soporte nuestro por WhatsApp, de la balanza y del sistema.</span></li></ul>
+      <a class="btn btn-primary" href="https://wa.me/5491176728221?text=Hola!%20Quiero%20consultar%20por%20una%20balanza%20Kretz%20con%20etiqueta" target="_blank" rel="noopener">Quiero mi balanza Kretz</a>
     </div>
+    <div class="faq kretz-faq"><details class="faq-item"><summary>¿Qué diferencia hay entre ticket y etiqueta?</summary><p>Las dos imprimen, pero la etiqueta es autoadhesiva: la pegás en la bolsa o la bandeja y en la caja se escanea. Con eso el sistema sabe qué producto es y cuántos kilos lleva, y descuenta el stock solo.</p></details><details class="faq-item"><summary>¿Puedo cambiar los precios desde el sistema?</summary><p>Sí. Cambiás el precio en Patagonia Systems y lo mandás a la balanza con un botón: no hay que cargar producto por producto en el teclado.</p></details><details class="faq-item"><summary>¿Y si ya tengo una balanza?</summary><p>Si imprime etiqueta con código de barras, la usamos: funciona con Kretz, Systel y otras marcas. Mandanos una foto y te decimos. Con una balanza común también podés vender, cargando el peso a mano.</p></details><details class="faq-item"><summary>¿Cuál me conviene?</summary><p>Depende de cuánto vendés y de cuántos vendedores tenés. Contanos cómo trabajás y te recomendamos la justa, sin venderte de más.</p></details></div>
   </div>
 </section>
 
