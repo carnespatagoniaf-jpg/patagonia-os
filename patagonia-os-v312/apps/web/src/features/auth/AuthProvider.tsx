@@ -36,6 +36,8 @@ interface AuthContextValue {
   profile: UserProfile | null;
   passwordRecovery: boolean;
   isPlatformAdmin: boolean;
+  /** Vende balanzas (migración 296): sin empresa ni perfil, solo ve los presupuestos de balanzas. */
+  isScaleSeller: boolean;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   sendPasswordReset(email: string): Promise<void>;
@@ -79,6 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const [isScaleSeller, setIsScaleSeller] = useState(false);
   // signIn() ya llama a loadProfile() directamente; sin esto, el evento
   // SIGNED_IN de onAuthStateChange dispara una segunda llamada en paralelo
   // a la misma consulta, y una de las dos puede volver vacía (visto en
@@ -127,6 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const snap = await readSnapshot<{ profile: UserProfile; province?: string | null }>(`profile:${userId}`);
       if (snap) {
         setIsPlatformAdmin(false);
+        setIsScaleSeller(false);
         setCompanyProvince(snap.value.province ?? undefined);
         setProfile(snap.value.profile);
         loadedProfileUserIdRef.current = userId;
@@ -146,7 +150,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (adminError) throw toError(adminError);
       setIsPlatformAdmin(Boolean(isAdmin));
       setProfile(null);
+      // Ni empresa ni admin: puede ser quien vende balanzas (296). Base sin la 296: la función no existe y no es vendedora.
+      let seller = false;
       if (!isAdmin) {
+        const { data: isSeller, error: sellerError } = await supabase.rpc("am_i_scale_seller");
+        if (sellerError && !/am_i_scale_seller|PGRST202|42883/i.test(`${sellerError.code ?? ""} ${sellerError.message ?? ""}`)) throw toError(sellerError);
+        seller = !sellerError && Boolean(isSeller);
+      }
+      setIsScaleSeller(seller);
+      if (!isAdmin && !seller) {
         loadedProfileUserIdRef.current = null;
         throw new DefinitiveProfileError("No se encontró tu perfil.");
       }
@@ -165,6 +177,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const companyActive = data.company_id ? company?.active === true : true;
     if (!companyActive) throw new DefinitiveProfileError("Esta empresa está desactivada.");
     setIsPlatformAdmin(false);
+    setIsScaleSeller(false);
     // Leyenda de Orientación al Consumidor en las boletas (Ley 13.987, Provincia de Buenos Aires).
     setCompanyProvince(company?.province);
     // Locales a cargo (plan Empresa, migración 191). Si la consulta falla (base sin la migración), solo su local.
@@ -277,6 +290,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loadedProfileUserIdRef.current = null;
     setPasswordRecovery(false);
     setIsPlatformAdmin(false);
+    setIsScaleSeller(false);
     clearStoredPosReceipt();
   }
 
@@ -302,11 +316,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profile,
     passwordRecovery,
     isPlatformAdmin,
+    isScaleSeller,
     signIn,
     signOut,
     sendPasswordReset,
     updatePassword
-  }), [loading, session, profile, passwordRecovery, isPlatformAdmin]);
+  }), [loading, session, profile, passwordRecovery, isPlatformAdmin, isScaleSeller]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

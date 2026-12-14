@@ -1,0 +1,20 @@
+/* Presupuestos de balanzas: encima de los estilos del panel (pa). */
+.sq { display: grid; gap: var(--pa-4, 16px); }
+.sq-form { display: grid; gap: var(--pa-4, 16px); }
+.sq-grid { display: grid; gap: var(--pa-3, 12px); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.sq-item { display: grid; gap: var(--pa-2, 8px); align-items: end; grid-template-columns: minmax(150px, 1.4fr) minmax(150px, 1.6fr) 80px 130px 120px auto; padding: var(--pa-2, 8px) 0; border-bottom: 1px dashed var(--pa-line, #e5e5e5); }
+.sq-item-total { display: grid; gap: 2px; padding-bottom: 8px; font-size: 14px; }
+@media (max-width: 860px) {
+  .sq-item { grid-template-columns: 1fr 1fr; }
+}
+.sq-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.sq-table th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--pa-muted); padding: 8px; border-bottom: 1px solid var(--pa-line, #e5e5e5); }
+.sq-table td { padding: 8px; border-bottom: 1px solid var(--pa-line, #e5e5e5); vertical-align: top; }
+.sq-table th:nth-child(n+2), .sq-table td:nth-child(n+2) { text-align: right; white-space: nowrap; }
+.sq-table tfoot td { border-bottom: 0; }
+.sq-prices { display: grid; gap: var(--pa-3, 12px); }
+.sq-price-row { display: grid; gap: var(--pa-2, 8px); align-items: end; grid-template-columns: minmax(160px, 1.2fr) minmax(200px, 2fr) 150px auto auto; padding-bottom: var(--pa-3, 12px); border-bottom: 1px dashed var(--pa-line, #e5e5e5); }
+@media (max-width: 860px) {
+  .sq-price-row { grid-template-columns: 1fr 1fr; }
+}
+.sq-app-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }

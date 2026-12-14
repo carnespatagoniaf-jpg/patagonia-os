@@ -170,6 +170,52 @@ function rpc(name: string, args: Record<string, unknown> = {}): unknown {
   }
 }
 
+// Presupuestos de balanzas (296): tablas en memoria, para probar la pestaña Balanzas sin base.
+const memTables: Record<string, Array<Record<string, unknown>>> = {
+  scale_sellers: [{ user_id: "demo", full_name: "Laura Ejemplo", phone: "11 7672-8221" }],
+  scale_price_list: [
+    { id: "p1", model: "Kretz Aura Eco 2", description: "30 kg · imprime ticket · batería de hasta 100 h", price: 0, active: true, sort_order: 1 },
+    { id: "p2", model: "Kretz Report LT", description: "15/30 kg · imprime ticket y etiqueta · USB", price: 0, active: true, sort_order: 2 },
+    { id: "p3", model: "Kretz Report NX", description: "15/30 kg · etiqueta con código de barras · red, WiFi y USB", price: 0, active: true, sort_order: 3 },
+    { id: "p4", model: "Kretz Report PRO", description: "30 kg · etiqueta con código de barras y QR · visor color para el cliente", price: 0, active: true, sort_order: 4 }
+  ],
+  scale_quotes: []
+};
+let memSeq = 1;
+
+function memQuery(table: string) {
+  const rows = memTables[table] ?? (memTables[table] = []);
+  let op: "select" | "insert" | "update" | "delete" = "select";
+  let payload: Record<string, unknown> = {};
+  const filters: Array<[string, unknown]> = [];
+  let one = false;
+  const run = () => {
+    const match = (r: Record<string, unknown>) => filters.every(([k, v]) => r[k] === v);
+    const now = new Date().toISOString();
+    if (op === "insert") {
+      const row = { id: `m${Date.now()}${memSeq}`, created_at: now, updated_at: now, status: "enviado", status_note: "", ...payload } as Record<string, unknown>;
+      if (table === "scale_quotes") row.number = memSeq++;
+      rows.push(row);
+      return { data: one ? row : [row], error: null };
+    }
+    const hit = rows.filter(match);
+    if (op === "update") hit.forEach((r) => Object.assign(r, payload, { updated_at: now }));
+    if (op === "delete") memTables[table] = rows.filter((r) => !match(r));
+    const data = table === "scale_quotes" ? [...hit].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))) : hit;
+    return { data: one ? data[0] ?? null : data, error: null };
+  };
+  const chain: Record<string, unknown> = {};
+  for (const m of ["select", "order", "limit"]) chain[m] = () => chain;
+  chain.insert = (row: Record<string, unknown>) => { op = "insert"; payload = row; return chain; };
+  chain.update = (row: Record<string, unknown>) => { op = "update"; payload = row; return chain; };
+  chain.delete = () => { op = "delete"; return chain; };
+  chain.eq = (k: string, v: unknown) => { filters.push([k, v]); return chain; };
+  chain.single = () => { one = true; return chain; };
+  chain.maybeSingle = () => { one = true; return chain; };
+  chain.then = (resolve: (v: unknown) => void) => resolve(run());
+  return chain;
+}
+
 function query() {
   const result = { data: [], error: null };
   const chain: Record<string, unknown> = {};
@@ -185,7 +231,7 @@ export const supabase = {
     await new Promise((r) => setTimeout(r, 250));
     return { data: rpc(name, args), error: null };
   },
-  from: () => query(),
+  from: (table: string) => (table.startsWith("scale_") ? memQuery(table) : query()),
   functions: {
     invoke: async (name: string) => {
       await new Promise((r) => setTimeout(r, 400));
@@ -196,6 +242,7 @@ export const supabase = {
   },
   auth: {
     getSession: async () => ({ data: { session: null }, error: null }),
+    getUser: async () => ({ data: { user: { id: "demo" } }, error: null }),
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => undefined } } })
   }
 };
