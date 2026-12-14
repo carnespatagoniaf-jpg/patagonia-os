@@ -86,3 +86,14 @@ insert into public.scale_price_list (model, description, price, sort_order, upda
   ('Kretz Report LT', '15/30 kg · imprime ticket y etiqueta · USB', 0, 2, null),
   ('Kretz Report NX', '15/30 kg · etiqueta con código de barras · red, WiFi y USB', 0, 3, null),
   ('Kretz Report PRO', '30 kg · etiqueta con código de barras y QR · visor color para el cliente', 0, 4, null);
+
+-- Candado del Contador (155): no escribe en ninguna tabla, tampoco en estas.
+drop trigger if exists zz_accountant_readonly on public.scale_sellers;
+create trigger zz_accountant_readonly before insert or update or delete on public.scale_sellers
+  for each statement execute function public.accountant_readonly_guard();
+drop trigger if exists zz_accountant_readonly on public.scale_price_list;
+create trigger zz_accountant_readonly before insert or update or delete on public.scale_price_list
+  for each statement execute function public.accountant_readonly_guard();
+drop trigger if exists zz_accountant_readonly on public.scale_quotes;
+create trigger zz_accountant_readonly before insert or update or delete on public.scale_quotes
+  for each statement execute function public.accountant_readonly_guard();
