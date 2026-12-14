@@ -12,7 +12,6 @@ import { NetQuickConnect } from "./network/NetQuickConnect";
 import { netWatchText, useNetScaleWatch } from "./network/net-watch";
 import { choiceForPort } from "./network/net-wizard";
 import { LabelTestBox } from "./LabelTestBox";
-import { KretzOffer } from "./offer/KretzOffer";
 import type { Product } from "@patagonia/domain";
 import { adaptersForChoice } from "./engine/live";
 import { ALREADY_SAME, friendlyKind, friendlyMessage } from "./engine/friendly";
@@ -442,8 +441,6 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
           ) : (
             list.length === 0 && <p className="muted">Para agregar una balanza tiene que entrar el dueño o un administrador.</p>
           )}
-          {/* Venta de balanzas (14/12): al dueño se le ofrece la Kretz; destacada si todavía no tiene ninguna. */}
-          {canManage && loaded && <KretzOffer prominent={list.length === 0} />}
         </div>
       )}
 
