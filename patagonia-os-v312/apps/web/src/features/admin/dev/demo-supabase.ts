@@ -172,7 +172,7 @@ function rpc(name: string, args: Record<string, unknown> = {}): unknown {
 
 // Presupuestos de balanzas (296): tablas en memoria, para probar la pestaña Balanzas sin base.
 const memTables: Record<string, Array<Record<string, unknown>>> = {
-  scale_sellers: [{ user_id: "demo", full_name: "Laura Ejemplo", phone: "11 7672-8221" }],
+  scale_sellers: [{ user_id: "demo", full_name: "Laura Ejemplo", phone: "11 7672-8221", email: "laura@ejemplo.com", created_at: "2026-12-14T12:00:00Z" }],
   scale_price_list: [
     { id: "p1", model: "Kretz Aura Eco 2", description: "30 kg · imprime ticket · batería de hasta 100 h", price: 0, active: true, sort_order: 1 },
     { id: "p2", model: "Kretz Report LT", description: "15/30 kg · imprime ticket y etiqueta · USB", price: 0, active: true, sort_order: 2 },
@@ -233,8 +233,19 @@ export const supabase = {
   },
   from: (table: string) => (table.startsWith("scale_") ? memQuery(table) : query()),
   functions: {
-    invoke: async (name: string) => {
+    invoke: async (name: string, opts?: { body?: Record<string, unknown> }) => {
       await new Promise((r) => setTimeout(r, 400));
+      if (name === "scale-seller") {
+        const b = opts?.body ?? {};
+        const rows = memTables.scale_sellers;
+        if (b.action === "remove") {
+          memTables.scale_sellers = rows.filter((r) => r.user_id !== b.userId);
+          return { data: { ok: true }, error: null };
+        }
+        const userId = `v${rows.length + 1}`;
+        rows.push({ user_id: userId, full_name: b.fullName, phone: b.phone || null, email: String(b.email).toLowerCase(), created_at: new Date().toISOString() });
+        return { data: { userId, email: String(b.email).toLowerCase(), tempPassword: "Pat1a2b3c4d!" }, error: null };
+      }
       if (name === "admin-reset-password") return { data: { password: "Ejemplo-4821" }, error: null };
       if (name === "mp-sync") return { data: { connected: true, subscriptions: 1, charges: 4, applied: 0 }, error: null };
       return { data: { ok: true }, error: null };

@@ -104,3 +104,44 @@ export async function mySellerInfo(): Promise<{ fullName: string; phone: string 
   if (error || !data) return null;
   return { fullName: (data as { full_name: string }).full_name, phone: (data as { phone: string | null }).phone };
 }
+
+// ---- Vendedoras de balanzas (solo el admin de plataforma; altas y bajas por la función scale-seller) ----
+
+export interface ScaleSeller { userId: string; fullName: string; phone: string | null; email: string | null; createdAt: string }
+
+export async function listSellers(): Promise<ScaleSeller[]> {
+  const { data, error } = await db().from("scale_sellers").select("user_id,full_name,phone,email,created_at").order("created_at", { ascending: true });
+  if (error) throw toError(error);
+  return ((data ?? []) as Array<{ user_id: string; full_name: string; phone: string | null; email: string | null; created_at: string }>).map((r) => ({
+    userId: r.user_id, fullName: r.full_name, phone: r.phone, email: r.email, createdAt: r.created_at
+  }));
+}
+
+async function callSellerFunction<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await db().functions.invoke("scale-seller", { body });
+  if (error) {
+    let message = error.message;
+    const context = (error as { context?: Response }).context;
+    if (context) {
+      try {
+        const b = await context.json();
+        if (b?.error) message = b.error;
+      } catch {
+        // mensaje por defecto
+      }
+    }
+    throw new Error(message);
+  }
+  if (!data || (data as { error?: string }).error) throw new Error((data as { error?: string })?.error ?? "No se pudo hacer.");
+  return data as T;
+}
+
+/** Crea el usuario de quien vende balanzas y devuelve su contraseña temporal. */
+export function createSeller(input: { fullName: string; email: string; phone: string }) {
+  return callSellerFunction<{ userId: string; email: string; tempPassword: string }>({ action: "create", ...input });
+}
+
+/** Le saca el acceso a balanzas (y borra la cuenta si no es de un cliente ni admin). */
+export function removeSeller(userId: string) {
+  return callSellerFunction<{ ok: true }>({ action: "remove", userId });
+}

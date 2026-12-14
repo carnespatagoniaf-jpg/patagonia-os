@@ -7,11 +7,15 @@ create table public.scale_sellers (
   user_id uuid primary key references auth.users(id) on delete cascade,
   full_name text not null default '',
   phone text,
+  email text,
   created_at timestamptz not null default now()
 );
 alter table public.scale_sellers enable row level security;
 -- Cada vendedora ve solo su fila (nombre y teléfono para el PDF).
 create policy scale_sellers_self on public.scale_sellers for select to authenticated using (user_id = auth.uid());
+-- El admin de plataforma ve la lista (pestaña Balanzas → Vendedoras). Altas y bajas: función scale-seller.
+create policy scale_sellers_admin on public.scale_sellers for select to authenticated
+  using (exists (select 1 from public.platform_admins where user_id = auth.uid()));
 grant select on public.scale_sellers to authenticated;
 
 create or replace function public.am_i_scale_seller()

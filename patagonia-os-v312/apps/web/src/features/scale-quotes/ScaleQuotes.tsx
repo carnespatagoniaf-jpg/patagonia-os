@@ -2,7 +2,7 @@
 // Balanzas). Dos partes: los presupuestos con su seguimiento y la lista de precios que se carga una vez.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import "./scale-quotes.css";
-import { Download, FileText, MessageCircle, Pencil, Plus, Save, Tag, Trash2 } from "lucide-react";
+import { Download, FileText, MessageCircle, Pencil, Plus, Save, Tag, Trash2, Users } from "lucide-react";
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, Kpi, Modal, Select, Tabs, Textarea, useConfirm, type Tone } from "../admin/ui/components";
 import { DataTable, type Column, type TableFilter } from "../admin/ui/DataTable";
 import { parseAmount } from "../../lib/money";
@@ -13,10 +13,12 @@ import {
 } from "./scale-quotes";
 import { deletePriceItem, deleteQuote, listPriceList, listQuotes, mySellerInfo, savePriceItem, saveQuote, setQuoteStatus } from "./scale-quotes-service";
 import { buildQuotePdf, quoteFileName } from "./scale-quote-pdf";
+import { SellersCard } from "./SellersCard";
+import { useAuth } from "../auth/AuthProvider";
 
 const STATUS_TONE: Record<QuoteStatus, Tone> = { borrador: "neutral", enviado: "info", aceptado: "warn", vendido: "ok", perdido: "danger" };
 
-type Section = "presupuestos" | "precios";
+type Section = "presupuestos" | "precios" | "vendedoras";
 
 /** Precio para mostrar en un campo ("950.000"); vacío si no hay. */
 const moneyText = (n: number) => (n > 0 ? n.toLocaleString("es-AR", { maximumFractionDigits: 2 }) : "");
@@ -39,6 +41,8 @@ function downloadBlob(blob: Blob, name: string) {
 }
 
 export function ScaleQuotes() {
+  // El admin de plataforma (panel) además da de alta a quien vende balanzas.
+  const { isPlatformAdmin } = useAuth();
   const [section, setSection] = useState<Section>("presupuestos");
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [prices, setPrices] = useState<PriceListItem[]>([]);
@@ -80,7 +84,8 @@ export function ScaleQuotes() {
         onChange={setSection}
         tabs={[
           { key: "presupuestos", label: "Presupuestos", icon: FileText, count: toCall || undefined },
-          { key: "precios", label: "Lista de precios", icon: Tag, count: missingPrices || undefined }
+          { key: "precios", label: "Lista de precios", icon: Tag, count: missingPrices || undefined },
+          ...(isPlatformAdmin ? [{ key: "vendedoras" as const, label: "Vendedoras", icon: Users }] : [])
         ]}
       />
       {error && <Alert tone="danger" onClose={() => setError("")}>{error}</Alert>}
@@ -109,6 +114,7 @@ export function ScaleQuotes() {
       )}
 
       {section === "precios" && <PriceListEditor prices={prices} onChanged={reload} onError={setError} />}
+      {section === "vendedoras" && isPlatformAdmin && <SellersCard onError={setError} />}
 
       {editing && (
         <QuoteEditor
