@@ -25,3 +25,8 @@
 .sq-sellers li span { font-size: 13px; opacity: .7; }
 .sq-seller-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end; }
 .sq-welcome { white-space: pre-wrap; font: inherit; margin: 6px 0 10px; }
+
+.sq-seller-edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; width: 100%; }
+.sq-cost-line { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; }
+.sq-profit-ok { color: var(--pa-ok, #1f7a3a); font-weight: 600; }
+.sq-profit-bad { color: var(--pa-danger, #b42318); font-weight: 600; }

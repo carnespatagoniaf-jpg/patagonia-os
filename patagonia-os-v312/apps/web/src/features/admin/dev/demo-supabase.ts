@@ -181,10 +181,30 @@ function scaleRpc(name: string, a: Record<string, unknown>): unknown {
     memTables.scale_price_list.push({ id, ...row });
     return id;
   }
+  if (name === "scale_set_item_cost" || name === "scale_set_quote_cost") {
+    const [table, key, id] = name === "scale_set_item_cost" ? ["scale_item_costs", "item_id", a.p_item_id] : ["scale_quote_costs", "quote_id", a.p_quote_id];
+    const row = memTables[table].find((r) => r[key] === id);
+    if (row) row.cost = a.p_cost; else memTables[table].push({ [key]: id, cost: a.p_cost });
+    return null;
+  }
+  if (name === "scale_update_seller") {
+    Object.assign(memTables.scale_sellers.find((r) => r.user_id === a.p_user_id) ?? {}, { full_name: a.p_full_name, phone: a.p_phone || null });
+    return null;
+  }
   if (name === "scale_delete_price_item") { memTables.scale_price_list = memTables.scale_price_list.filter((r) => r.id !== a.p_id); return null; }
   if (name === "scale_delete_quote") { memTables.scale_quotes = memTables.scale_quotes.filter((r) => r.id !== a.p_id); return null; }
   if (name === "scale_set_quote_status") {
-    Object.assign(memTables.scale_quotes.find((r) => r.id === a.p_id) ?? {}, { status: a.p_status, status_note: a.p_note, updated_at: now });
+    const q = memTables.scale_quotes.find((r) => r.id === a.p_id);
+    Object.assign(q ?? {}, { status: a.p_status, status_note: a.p_note, updated_at: now, sold_at: a.p_status === "vendido" ? a.p_sold_at ?? q?.sold_at ?? now.slice(0, 10) : null });
+    if (q && a.p_status === "vendido" && !memTables.scale_quote_costs.some((r) => r.quote_id === q.id)) {
+      // Igual que la base: costo con los de la lista, buscando cada balanza por el modelo.
+      const cost = ((q.items as Array<{ model: string; qty: number }>) ?? []).reduce((s, it) => {
+        const item = memTables.scale_price_list.find((p) => String(p.model).toLowerCase() === it.model.toLowerCase());
+        const c = item ? memTables.scale_item_costs.find((x) => x.item_id === item.id) : undefined;
+        return s + it.qty * Number(c?.cost ?? 0);
+      }, 0);
+      memTables.scale_quote_costs.push({ quote_id: q.id, cost });
+    }
     return null;
   }
   if (name === "scale_save_quote") {
@@ -205,6 +225,8 @@ function scaleRpc(name: string, a: Record<string, unknown>): unknown {
 }
 
 const memTables: Record<string, Array<Record<string, unknown>>> = {
+  scale_item_costs: [],
+  scale_quote_costs: [],
   scale_sellers: [{ user_id: "demo", full_name: "Laura Ejemplo", phone: "11 7672-8221", email: "laura@ejemplo.com", created_at: "2026-12-14T12:00:00Z" }],
   scale_price_list: [
     { id: "p1", model: "Kretz Aura Eco 2", description: "30 kg · imprime ticket · batería de hasta 100 h", price: 0, active: true, sort_order: 1 },

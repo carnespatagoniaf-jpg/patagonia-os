@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { draftProblems, emptyDraft, needsFollowUp, quoteMessage, quoteSummary, quoteTotal, photoFor, validUntil, waNumber, whatsappUrl, type Quote } from "./scale-quotes";
+import { draftProblems, formatIsoDate, monthLabel, salesMonths, salesReport, emptyDraft, needsFollowUp, quoteMessage, quoteSummary, quoteTotal, photoFor, validUntil, waNumber, whatsappUrl, type Quote } from "./scale-quotes";
 
 const item = (qty: number, unitPrice: number) => ({ model: "Kretz Report NX", description: "", qty, unitPrice });
 
@@ -46,7 +46,7 @@ test("foto según el modelo", () => {
 });
 
 const q = (status: Quote["status"], total: number, updatedAt = "2026-12-10T10:00:00"): Quote => ({
-  ...emptyDraft(), id: status + total, number: 1, total, status, statusNote: "", createdAt: updatedAt, updatedAt
+  ...emptyDraft(), id: status + total, number: 1, total, status, statusNote: "", soldAt: null, createdAt: updatedAt, updatedAt
 });
 
 test("resumen: vendido, abierto y cuántos se cierran", () => {
@@ -62,4 +62,21 @@ test("enviado hace más de 3 días sin respuesta: hay que llamar", () => {
   assert.equal(needsFollowUp(q("enviado", 1, "2026-12-10T10:00:00"), now), true);
   assert.equal(needsFollowUp(q("enviado", 1, "2026-12-13T10:00:00"), now), false);
   assert.equal(needsFollowUp(q("vendido", 1, "2026-12-01T10:00:00"), now), false);
+});
+
+test("ventas del mes: total, costo, ganancia y margen; las que no tienen costo se avisan", () => {
+  const sold = (id: string, total: number, soldAt: string): Quote => ({ ...q("vendido", total), id, soldAt });
+  const quotes = [sold("a", 1_000_000, "2026-12-10"), sold("b", 500_000, "2026-12-02"), sold("c", 300_000, "2026-11-20"), q("enviado", 99)];
+  const dic = salesReport(quotes, { a: 600_000 }, "2026-12");
+  assert.equal(dic.sales.length, 2);
+  assert.equal(dic.sales[0].quote.id, "a");
+  assert.equal(dic.sold, 1_500_000);
+  assert.equal(dic.cost, 600_000);
+  assert.equal(dic.profit, 400_000);
+  assert.equal(dic.margin, 0.4);
+  assert.equal(dic.missingCost, 1);
+  assert.equal(salesReport(quotes, {}, "").sales.length, 3);
+  assert.deepEqual(salesMonths(quotes), ["2026-12", "2026-11"]);
+  assert.equal(monthLabel("2026-12"), "diciembre 2026");
+  assert.equal(formatIsoDate("2026-12-10"), "10/12/2026");
 });

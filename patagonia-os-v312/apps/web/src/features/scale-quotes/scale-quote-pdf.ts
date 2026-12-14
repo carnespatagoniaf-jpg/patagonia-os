@@ -16,7 +16,7 @@ export const QUOTE_INCLUDES = [
   "Soporte nuestro por WhatsApp, de la balanza y del sistema."
 ];
 
-const plain = (s: string) => s.replace(/[  ]/g, " ");
+const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");
 
 async function toDataUrl(url: string): Promise<string | null> {
   try {

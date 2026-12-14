@@ -2,23 +2,25 @@
 // Balanzas). Dos partes: los presupuestos con su seguimiento y la lista de precios que se carga una vez.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import "./scale-quotes.css";
-import { Download, FileText, MessageCircle, Pencil, Plus, Save, Tag, Trash2, Users } from "lucide-react";
+import { Download, FileText, MessageCircle, Pencil, Plus, Save, Tag, Trash2, TrendingUp, Users } from "lucide-react";
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, Kpi, Modal, Select, Tabs, Textarea, useConfirm, type Tone } from "../admin/ui/components";
 import { DataTable, type Column, type TableFilter } from "../admin/ui/DataTable";
 import { parseAmount } from "../../lib/money";
 import {
-  draftProblems, emptyDraft, formatDate, formatMoney, itemFromPriceList, lineTotal, needsFollowUp, QUOTE_STATUS_LABEL, QUOTE_STATUSES, quoteMessage,
+  draftProblems, emptyDraft, estimatedCost, formatDate, formatIsoDate, formatMoney, monthLabel, salesMonths, salesReport, todayIso, itemFromPriceList, lineTotal, needsFollowUp, QUOTE_STATUS_LABEL, QUOTE_STATUSES, quoteMessage,
   quoteNumberLabel, quoteSummary, quoteTotal, subtotal, validUntil, waNumber, whatsappUrl,
   type PriceListItem, type Quote, type QuoteDraft, type QuoteStatus
 } from "./scale-quotes";
-import { deletePriceItem, deleteQuote, listPriceList, listQuotes, mySellerInfo, savePriceItem, saveQuote, setQuoteStatus } from "./scale-quotes-service";
+import {
+  deletePriceItem, deleteQuote, listItemCosts, listPriceList, listQuoteCosts, listQuotes, mySellerInfo, savePriceItem, saveQuote, setItemCost, setQuoteCost, setQuoteStatus
+} from "./scale-quotes-service";
 import { buildQuotePdf, quoteFileName } from "./scale-quote-pdf";
 import { SellersCard } from "./SellersCard";
 import { useAuth } from "../auth/AuthProvider";
 
 const STATUS_TONE: Record<QuoteStatus, Tone> = { borrador: "neutral", enviado: "info", aceptado: "warn", vendido: "ok", perdido: "danger" };
 
-type Section = "presupuestos" | "precios" | "vendedoras";
+type Section = "presupuestos" | "ventas" | "precios" | "vendedoras";
 
 /** Precio para mostrar en un campo ("950.000"); vacío si no hay. */
 const moneyText = (n: number) => (n > 0 ? n.toLocaleString("es-AR", { maximumFractionDigits: 2 }) : "");
@@ -52,20 +54,28 @@ export function ScaleQuotes() {
   const [seller, setSeller] = useState<{ fullName: string } | null>(null);
   const [editing, setEditing] = useState<{ draft: QuoteDraft; id?: string; status?: QuoteStatus } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  // Costos y ganancia (297): solo el admin. Quien vende balanzas no los ve.
+  const [itemCosts, setItemCosts] = useState<Record<string, number>>({});
+  const [quoteCosts, setQuoteCosts] = useState<Record<string, number>>({});
 
   const reload = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [q, p] = await Promise.all([listQuotes(), listPriceList()]);
+      const [q, p, ic, qc] = await Promise.all([
+        listQuotes(), listPriceList(),
+        isPlatformAdmin ? listItemCosts() : Promise.resolve({}), isPlatformAdmin ? listQuoteCosts() : Promise.resolve({})
+      ]);
       setQuotes(q);
       setPrices(p);
+      setItemCosts(ic);
+      setQuoteCosts(qc);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudieron leer los presupuestos.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isPlatformAdmin]);
 
   useEffect(() => {
     void reload();
@@ -84,6 +94,7 @@ export function ScaleQuotes() {
         onChange={setSection}
         tabs={[
           { key: "presupuestos", label: "Presupuestos", icon: FileText, count: toCall || undefined },
+          ...(isPlatformAdmin ? [{ key: "ventas" as const, label: "Ventas y ganancia", icon: TrendingUp }] : []),
           { key: "precios", label: "Lista de precios", icon: Tag, count: missingPrices || undefined },
           ...(isPlatformAdmin ? [{ key: "vendedoras" as const, label: "Vendedoras", icon: Users }] : [])
         ]}
@@ -113,7 +124,8 @@ export function ScaleQuotes() {
         </>
       )}
 
-      {section === "precios" && <PriceListEditor prices={prices} onChanged={reload} onError={setError} />}
+      {section === "ventas" && isPlatformAdmin && <SalesView quotes={quotes} costs={quoteCosts} onOpen={(q) => setOpenId(q.id)} />}
+      {section === "precios" && <PriceListEditor prices={prices} costs={isPlatformAdmin ? itemCosts : null} onChanged={reload} onError={setError} />}
       {section === "vendedoras" && isPlatformAdmin && <SellersCard onError={setError} />}
 
       {editing && (
@@ -140,6 +152,7 @@ export function ScaleQuotes() {
         <QuoteDetail
           quote={open}
           sellerName={seller?.fullName}
+          cost={isPlatformAdmin ? { saved: open.id in quoteCosts ? quoteCosts[open.id] : null, estimated: estimatedCost(open.items, prices, itemCosts) } : null}
           onClose={() => setOpenId(null)}
           onEdit={() => {
             setOpenId(null);
@@ -351,9 +364,11 @@ function QuoteEditor({ initial, quoteId, currentStatus, prices, onClose, onSaved
   );
 }
 
-function QuoteDetail({ quote, sellerName, onClose, onEdit, onChanged, onDeleted, onError }: {
+function QuoteDetail({ quote, sellerName, cost, onClose, onEdit, onChanged, onDeleted, onError }: {
   quote: Quote;
   sellerName?: string;
+  /** Solo el admin: costo guardado de la venta y el que da la lista de hoy. */
+  cost: { saved: number | null; estimated: number } | null;
   onClose: () => void;
   onEdit: () => void;
   onChanged: (msg?: string) => Promise<void>;
@@ -362,9 +377,13 @@ function QuoteDetail({ quote, sellerName, onClose, onEdit, onChanged, onDeleted,
 }) {
   const [status, setStatus] = useState<QuoteStatus>(quote.status);
   const [note, setNote] = useState(quote.statusNote);
-  const [busy, setBusy] = useState<"" | "status" | "pdf" | "send" | "delete">("");
+  const [soldAt, setSoldAt] = useState(quote.soldAt ?? todayIso());
+  const [costText, setCostText] = useState(cost ? moneyText(cost.saved ?? cost.estimated) : "");
+  const [busy, setBusy] = useState<"" | "status" | "pdf" | "send" | "delete" | "cost">("");
   const [ask, confirmDialog] = useConfirm();
-  const changed = status !== quote.status || note.trim() !== quote.statusNote;
+  const changed = status !== quote.status || note.trim() !== quote.statusNote || (status === "vendido" && soldAt !== (quote.soldAt ?? ""));
+  const costValue = num(costText);
+  const profit = quote.total - (cost ? (cost.saved ?? cost.estimated) : 0);
 
   const run = async (kind: typeof busy, fn: () => Promise<void>) => {
     setBusy(kind);
@@ -414,6 +433,7 @@ function QuoteDetail({ quote, sellerName, onClose, onEdit, onChanged, onDeleted,
             {quote.customerLocality && <><dt>Localidad</dt><dd>{quote.customerLocality}</dd></>}
             {quote.customerPhone && <><dt>Celular</dt><dd>{quote.customerPhone}</dd></>}
             <dt>Fecha</dt><dd>{formatDate(quote.createdAt)} · válido hasta el {validUntil(quote.createdAt, quote.validDays)}</dd>
+            {quote.status === "vendido" && <><dt>Vendido el</dt><dd><strong>{formatIsoDate(quote.soldAt)}</strong></dd></>}
           </dl>
         </Card>
         <table className="sq-table">
@@ -435,6 +455,29 @@ function QuoteDetail({ quote, sellerName, onClose, onEdit, onChanged, onDeleted,
         </table>
         {quote.notes && <p><span className="pa-muted">Observaciones: </span>{quote.notes}</p>}
 
+        {cost && (
+          <section className="pa-section">
+            <h3 className="pa-section-title">Costo y ganancia <span className="pa-muted">(solo lo ves vos)</span></h3>
+            <div className="sq-cost-line">
+              <span>Costo {cost.saved === null ? "según la lista" : "de la venta"}: <strong>{formatMoney(cost.saved ?? cost.estimated)}</strong></span>
+              <span>Ganancia: <span className={profit >= 0 ? "sq-profit-ok" : "sq-profit-bad"}>{formatMoney(profit)}</span>{quote.total > 0 && ` (${Math.round((profit / quote.total) * 100)}%)`}</span>
+            </div>
+            {quote.status === "vendido" && (
+              <div className="sq-grid">
+                <Field label="Costo real de esta venta" hint="Se guarda solo al marcarla vendida, con los costos de la lista. Corregilo si pagaste otro precio.">
+                  {(id, n) => <Input id={id} aria-describedby={n} inputMode="decimal" value={costText} onChange={(e) => setCostText(e.target.value)} placeholder="0" />}
+                </Field>
+                <div>
+                  <Button size="sm" variant="secondary" icon={Save} disabled={!!busy || costValue === (cost.saved ?? -1)} loading={busy === "cost"} onClick={() => void run("cost", async () => {
+                    await setQuoteCost(quote.id, costValue);
+                    await onChanged("Costo de la venta guardado.");
+                  })}>Guardar costo</Button>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
         <section className="pa-section">
           <h3 className="pa-section-title">Seguimiento</h3>
           <div className="sq-grid">
@@ -445,14 +488,17 @@ function QuoteDetail({ quote, sellerName, onClose, onEdit, onChanged, onDeleted,
                 </Select>
               )}
             </Field>
+            {status === "vendido" && (
+              <Field label="Fecha de venta">{(id) => <Input id={id} type="date" value={soldAt} max={todayIso()} onChange={(e) => setSoldAt(e.target.value)} />}</Field>
+            )}
             <Field label="Nota" hint="Ej.: «lo piensa hasta el viernes», «compró en otro lado».">
               {(id, n) => <Input id={id} aria-describedby={n} value={note} onChange={(e) => setNote(e.target.value)} />}
             </Field>
           </div>
           <div>
             <Button size="sm" disabled={!changed || !!busy} loading={busy === "status"} onClick={() => void run("status", async () => {
-              await setQuoteStatus(quote.id, status, note);
-              await onChanged("Seguimiento guardado.");
+              await setQuoteStatus(quote.id, status, note, status === "vendido" ? soldAt : null);
+              await onChanged(status === "vendido" ? `Vendido el ${formatIsoDate(soldAt)}.` : "Seguimiento guardado.");
             })}>Guardar seguimiento</Button>
           </div>
         </section>
@@ -462,24 +508,34 @@ function QuoteDetail({ quote, sellerName, onClose, onEdit, onChanged, onDeleted,
   );
 }
 
-function PriceListEditor({ prices, onChanged, onError }: { prices: PriceListItem[]; onChanged: () => Promise<void>; onError: (msg: string) => void }) {
-  const [rows, setRows] = useState(() => prices.map((p) => ({ ...p, priceText: moneyText(p.price) })));
+function PriceListEditor({ prices, costs, onChanged, onError }: {
+  prices: PriceListItem[];
+  /** Solo el admin: costo de cada balanza (null = no se muestra). */
+  costs: Record<string, number> | null;
+  onChanged: () => Promise<void>;
+  onError: (msg: string) => void;
+}) {
+  const toRows = () => prices.map((p) => ({ ...p, priceText: moneyText(p.price), costText: costs ? moneyText(costs[p.id] ?? 0) : "" }));
+  const [rows, setRows] = useState(toRows);
   const [savingId, setSavingId] = useState("");
   const [ask, confirmDialog] = useConfirm();
-  useEffect(() => setRows(prices.map((p) => ({ ...p, priceText: moneyText(p.price) }))), [prices]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setRows(toRows()), [prices, costs]);
 
   const setRow = (i: number, patch: Partial<(typeof rows)[number]>) => setRows((r) => r.map((x, k) => (k === i ? { ...x, ...patch } : x)));
   const dirty = (i: number) => {
     const r = rows[i];
     const p = prices.find((x) => x.id === r.id);
-    return !p || p.model !== r.model || p.description !== r.description || p.price !== num(r.priceText) || p.active !== r.active;
+    const costChanged = costs !== null && num(r.costText) !== (costs[r.id] ?? 0);
+    return !p || p.model !== r.model || p.description !== r.description || p.price !== num(r.priceText) || p.active !== r.active || costChanged;
   };
   const save = async (i: number) => {
     const r = rows[i];
     if (!r.model.trim()) return onError("El modelo no puede quedar vacío.");
     setSavingId(r.id || `new-${i}`);
     try {
-      await savePriceItem({ id: r.id || undefined, model: r.model, description: r.description, price: num(r.priceText), active: r.active, sortOrder: r.sortOrder || i + 1 });
+      const id = await savePriceItem({ id: r.id || undefined, model: r.model, description: r.description, price: num(r.priceText), active: r.active, sortOrder: r.sortOrder || i + 1 });
+      if (costs !== null && id && num(r.costText) !== (costs[id] ?? 0)) await setItemCost(id, num(r.costText));
       await onChanged();
     } catch (e) {
       onError(e instanceof Error ? e.message : "No se pudo guardar el precio.");
@@ -498,6 +554,16 @@ function PriceListEditor({ prices, onChanged, onError }: { prices: PriceListItem
             <Field label="Precio" error={r.active && num(r.priceText) <= 0 ? "Sin precio" : undefined}>
               {(id, n) => <Input id={id} aria-describedby={n} inputMode="decimal" value={r.priceText} onChange={(e) => setRow(i, { priceText: e.target.value })} placeholder="0" />}
             </Field>
+            {costs !== null && (() => {
+              const price = num(r.priceText);
+              const cost = num(r.costText);
+              const gain = price - cost;
+              return (
+                <Field label="Costo (solo lo ves vos)" hint={price > 0 && cost > 0 ? `Ganás ${formatMoney(gain)} (${Math.round((gain / price) * 100)}%)` : undefined}>
+                  {(id, n) => <Input id={id} aria-describedby={n} inputMode="decimal" value={r.costText} onChange={(e) => setRow(i, { costText: e.target.value })} placeholder="0" />}
+                </Field>
+              );
+            })()}
             <Checkbox label="Se ofrece" checked={r.active} onChange={(e) => setRow(i, { active: e.target.checked })} />
             <div className="pa-row">
               <Button size="sm" icon={Save} disabled={!dirty(i) || !!savingId} loading={savingId === (r.id || `new-${i}`)} onClick={() => void save(i)}>Guardar</Button>
@@ -515,10 +581,73 @@ function PriceListEditor({ prices, onChanged, onError }: { prices: PriceListItem
           </div>
         ))}
         <div>
-          <Button variant="secondary" icon={Plus} onClick={() => setRows((x) => [...x, { id: "", model: "", description: "", price: 0, active: true, sortOrder: x.length + 1, priceText: "" }])}>Agregar balanza</Button>
+          <Button variant="secondary" icon={Plus} onClick={() => setRows((x) => [...x, { id: "", model: "", description: "", price: 0, active: true, sortOrder: x.length + 1, priceText: "", costText: "" }])}>Agregar balanza</Button>
         </div>
       </div>
       {confirmDialog}
     </Card>
+  );
+}
+
+/** Ventas y ganancia (solo el admin): lo vendido por mes, con costo, ganancia y margen. */
+function SalesView({ quotes, costs, onOpen }: { quotes: Quote[]; costs: Record<string, number>; onOpen: (q: Quote) => void }) {
+  const months = useMemo(() => salesMonths(quotes), [quotes]);
+  const [month, setMonth] = useState(() => todayIso().slice(0, 7));
+  const r = useMemo(() => salesReport(quotes, costs, month), [quotes, costs, month]);
+  const monthOptions = months.includes(todayIso().slice(0, 7)) ? months : [todayIso().slice(0, 7), ...months];
+  type Row = (typeof r.sales)[number];
+  const columns: Column<Row>[] = [
+    { key: "date", header: "Vendido el", render: (x) => formatIsoDate(x.quote.soldAt), sortValue: (x) => x.quote.soldAt ?? "", firstDir: "desc", csvValue: (x) => formatIsoDate(x.quote.soldAt) },
+    { key: "number", header: "N.º", hideOn: "sm", render: (x) => quoteNumberLabel(x.quote.number), sortValue: (x) => x.quote.number },
+    {
+      key: "customer", header: "Cliente", main: true,
+      render: (x) => (
+        <div>
+          <strong>{x.quote.customerName}</strong>
+          <div className="pa-muted">{x.quote.items.map((it) => `${it.qty} × ${it.model}`).join(", ")}</div>
+        </div>
+      ),
+      sortValue: (x) => x.quote.customerName.toLowerCase(), csvValue: (x) => x.quote.customerName
+    },
+    { key: "total", header: "Vendido", align: "right", render: (x) => formatMoney(x.quote.total), sortValue: (x) => x.quote.total, csvValue: (x) => x.quote.total },
+    { key: "cost", header: "Costo", align: "right", render: (x) => (x.cost === null ? <Badge tone="warn">Falta costo</Badge> : formatMoney(x.cost)), sortValue: (x) => x.cost ?? -1, csvValue: (x) => x.cost ?? "" },
+    {
+      key: "profit", header: "Ganancia", align: "right",
+      render: (x) => (x.profit === null ? "—" : <span className={x.profit >= 0 ? "sq-profit-ok" : "sq-profit-bad"}>{formatMoney(x.profit)}</span>),
+      sortValue: (x) => x.profit ?? -Infinity, csvValue: (x) => x.profit ?? ""
+    }
+  ];
+  return (
+    <>
+      <div className="pa-row">
+        <Select aria-label="Mes" value={month} onChange={(e) => setMonth(e.target.value)}>
+          {monthOptions.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+          <option value="">Todos los meses</option>
+        </Select>
+      </div>
+      <div className="pa-kpis">
+        <Kpi label="Vendido" value={formatMoney(r.sold)} hint={`${r.sales.length} ${r.sales.length === 1 ? "venta" : "ventas"}`} />
+        <Kpi label="Costo" value={formatMoney(r.cost)} hint="Lo que pagamos las balanzas" />
+        <Kpi label="Ganancia" value={formatMoney(r.profit)} hint="Vendido menos costo" />
+        <Kpi label="Margen" value={r.margin === null ? "—" : `${Math.round(r.margin * 100)}%`} hint="Ganancia sobre lo vendido" />
+      </div>
+      {r.missingCost > 0 && (
+        <Alert tone="warn" title="Ventas sin costo">
+          {r.missingCost === 1 ? "Una venta no tiene" : `${r.missingCost} ventas no tienen`} costo y no suman a la ganancia. Abrila y cargá el costo real.
+        </Alert>
+      )}
+      <DataTable
+        rows={r.sales}
+        columns={columns}
+        rowKey={(x) => x.quote.id}
+        searchText={(x) => [x.quote.customerName, x.quote.customerBusiness, String(x.quote.number), ...x.quote.items.map((it) => it.model)].join(" ")}
+        searchPlaceholder="Buscar por cliente o balanza…"
+        defaultSort={{ key: "date", dir: "desc" }}
+        exportName={`ventas-balanzas-${month || "todas"}`}
+        onRowClick={(x) => onOpen(x.quote)}
+        emptyTitle="No hay ventas en este mes"
+        emptyText="Cuando un presupuesto pasa a «Vendido» aparece acá, con su fecha de venta."
+      />
+    </>
   );
 }

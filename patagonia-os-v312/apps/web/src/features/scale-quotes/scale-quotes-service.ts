@@ -12,7 +12,7 @@ type PriceRow = { id: string; model: string; description: string; price: number 
 type QuoteRow = {
   id: string; number: number; customer_name: string; customer_business: string; customer_phone: string; customer_locality: string;
   items: Array<{ model?: string; description?: string; qty?: number; unit_price?: number }>; discount: number | string; total: number | string;
-  notes: string; valid_days: number; status: QuoteStatus; status_note: string; created_at: string; updated_at: string;
+  notes: string; valid_days: number; status: QuoteStatus; status_note: string; sold_at: string | null; created_at: string; updated_at: string;
 };
 
 const toPrice = (r: PriceRow): PriceListItem => ({ id: r.id, model: r.model, description: r.description, price: Number(r.price), active: r.active, sortOrder: r.sort_order });
@@ -31,6 +31,7 @@ const toQuote = (r: QuoteRow): Quote => ({
   validDays: r.valid_days,
   status: r.status,
   statusNote: r.status_note,
+  soldAt: r.sold_at ?? null,
   createdAt: r.created_at,
   updatedAt: r.updated_at
 });
@@ -43,11 +44,13 @@ export async function listPriceList(): Promise<PriceListItem[]> {
   return (data as PriceRow[]).map(toPrice);
 }
 
-export async function savePriceItem(item: Omit<PriceListItem, "id"> & { id?: string }): Promise<void> {
-  const { error } = await db().rpc("scale_save_price_item", {
+/** Guarda una balanza de la lista y devuelve su id. */
+export async function savePriceItem(item: Omit<PriceListItem, "id"> & { id?: string }): Promise<string> {
+  const { data, error } = await db().rpc("scale_save_price_item", {
     p_id: item.id ?? null, p_model: item.model.trim(), p_description: item.description.trim(), p_price: item.price, p_active: item.active, p_sort_order: item.sortOrder
   });
   if (error) throw toError(error);
+  return String(data ?? item.id ?? "");
 }
 
 export async function deletePriceItem(id: string): Promise<void> {
@@ -55,7 +58,7 @@ export async function deletePriceItem(id: string): Promise<void> {
   if (error) throw toError(error);
 }
 
-const QUOTE_COLUMNS = "id,number,customer_name,customer_business,customer_phone,customer_locality,items,discount,total,notes,valid_days,status,status_note,created_at,updated_at";
+const QUOTE_COLUMNS = "id,number,customer_name,customer_business,customer_phone,customer_locality,items,discount,total,notes,valid_days,status,status_note,sold_at,created_at,updated_at";
 
 export async function listQuotes(): Promise<Quote[]> {
   const { data, error } = await db().from("scale_quotes").select(QUOTE_COLUMNS).order("created_at", { ascending: false }).limit(500);
@@ -85,8 +88,9 @@ export async function saveQuote(d: QuoteDraft, status: QuoteStatus, id?: string)
   return toQuote(data as QuoteRow);
 }
 
-export async function setQuoteStatus(id: string, status: QuoteStatus, statusNote: string): Promise<void> {
-  const { error } = await db().rpc("scale_set_quote_status", { p_id: id, p_status: status, p_note: statusNote.trim() });
+/** soldAt (AAAA-MM-DD): día de la venta cuando pasa a vendido; si no se da, el que tenía o hoy (297). */
+export async function setQuoteStatus(id: string, status: QuoteStatus, statusNote: string, soldAt?: string | null): Promise<void> {
+  const { error } = await db().rpc("scale_set_quote_status", { p_id: id, p_status: status, p_note: statusNote.trim(), p_sold_at: status === "vendido" ? soldAt || null : null });
   if (error) throw toError(error);
 }
 
@@ -143,4 +147,36 @@ export function createSeller(input: { fullName: string; email: string; phone: st
 /** Le saca el acceso a balanzas (y borra la cuenta si no es de un cliente ni admin). */
 export function removeSeller(userId: string) {
   return callSellerFunction<{ ok: true }>({ action: "remove", userId });
+}
+
+// ---- Costos y ganancia (297): solo el admin de plataforma los ve y los cambia ----
+
+/** Costo de cada balanza de la lista: { item_id: costo }. */
+export async function listItemCosts(): Promise<Record<string, number>> {
+  const { data, error } = await db().from("scale_item_costs").select("item_id,cost");
+  if (error) throw toError(error);
+  return Object.fromEntries(((data ?? []) as Array<{ item_id: string; cost: number | string }>).map((r) => [r.item_id, Number(r.cost)]));
+}
+
+/** Costo guardado de cada venta: { quote_id: costo }. */
+export async function listQuoteCosts(): Promise<Record<string, number>> {
+  const { data, error } = await db().from("scale_quote_costs").select("quote_id,cost");
+  if (error) throw toError(error);
+  return Object.fromEntries(((data ?? []) as Array<{ quote_id: string; cost: number | string }>).map((r) => [r.quote_id, Number(r.cost)]));
+}
+
+export async function setItemCost(itemId: string, cost: number): Promise<void> {
+  const { error } = await db().rpc("scale_set_item_cost", { p_item_id: itemId, p_cost: cost });
+  if (error) throw toError(error);
+}
+
+export async function setQuoteCost(quoteId: string, cost: number): Promise<void> {
+  const { error } = await db().rpc("scale_set_quote_cost", { p_quote_id: quoteId, p_cost: cost });
+  if (error) throw toError(error);
+}
+
+/** Cambia el nombre y el celular de quien vende balanzas (salen en el PDF y en el mensaje). */
+export async function updateSeller(userId: string, fullName: string, phone: string): Promise<void> {
+  const { error } = await db().rpc("scale_update_seller", { p_user_id: userId, p_full_name: fullName.trim(), p_phone: phone.trim() });
+  if (error) throw toError(error);
 }
