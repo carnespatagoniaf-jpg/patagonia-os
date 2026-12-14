@@ -1,8 +1,8 @@
 // Panel → Balanzas → Vendedoras: el admin crea el usuario de quien vende balanzas (Laura) y se lo pasa.
 import { useCallback, useEffect, useState } from "react";
-import { Copy, Trash2, UserPlus } from "lucide-react";
+import { Copy, Pencil, Save, Trash2, UserPlus, X } from "lucide-react";
 import { Alert, Button, Card, Field, Input, useConfirm } from "../admin/ui/components";
-import { createSeller, listSellers, removeSeller, type ScaleSeller } from "./scale-quotes-service";
+import { createSeller, listSellers, removeSeller, updateSeller, type ScaleSeller } from "./scale-quotes-service";
 
 const APP_URL = "https://app.patagoniasystem.com.ar";
 
@@ -20,6 +20,9 @@ export function SellersCard({ onError }: { onError: (msg: string) => void }) {
   const [created, setCreated] = useState<{ fullName: string; email: string; tempPassword: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [ask, confirmDialog] = useConfirm();
+  // Edición del nombre y el celular (salen en el PDF y en el mensaje de WhatsApp).
+  const [edit, setEdit] = useState<{ userId: string; fullName: string; phone: string } | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const reload = useCallback(() => listSellers().then(setSellers).catch((e) => onError(e instanceof Error ? e.message : "No se pudo leer la lista.")), [onError]);
   useEffect(() => { void reload(); }, [reload]);
@@ -38,6 +41,21 @@ export function SellersCard({ onError }: { onError: (msg: string) => void }) {
       onError(e instanceof Error ? e.message : "No se pudo crear el usuario.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveEdit() {
+    if (!edit) return;
+    if (!edit.fullName.trim()) return onError("Falta el nombre.");
+    setSavingEdit(true);
+    try {
+      await updateSeller(edit.userId, edit.fullName, edit.phone);
+      setEdit(null);
+      await reload();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "No se pudo guardar.");
+    } finally {
+      setSavingEdit(false);
     }
   }
 
@@ -67,11 +85,28 @@ export function SellersCard({ onError }: { onError: (msg: string) => void }) {
         <ul className="sq-sellers">
           {sellers.map((s) => (
             <li key={s.userId}>
-              <div>
-                <strong>{s.fullName}</strong>
-                <span>{[s.email, s.phone].filter(Boolean).join(" · ")}</span>
-              </div>
-              <Button size="sm" variant="ghost" icon={Trash2} onClick={() => void remove(s)}>Sacar acceso</Button>
+              {edit?.userId === s.userId ? (
+                <div className="sq-seller-edit">
+                  <Field label="Nombre (sale en el PDF)">{(id) => <Input id={id} value={edit.fullName} onChange={(e) => setEdit({ ...edit, fullName: e.target.value })} autoFocus />}</Field>
+                  <Field label="Celular">{(id) => <Input id={id} value={edit.phone} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} />}</Field>
+                  <span className="pa-muted">{s.email}</span>
+                  <div className="pa-row">
+                    <Button size="sm" icon={Save} loading={savingEdit} disabled={savingEdit} onClick={() => void saveEdit()}>Guardar</Button>
+                    <Button size="sm" variant="ghost" icon={X} disabled={savingEdit} onClick={() => setEdit(null)}>Cancelar</Button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <strong>{s.fullName}</strong>
+                    <span>{[s.email, s.phone].filter(Boolean).join(" · ")}</span>
+                  </div>
+                  <div className="pa-row">
+                    <Button size="sm" variant="secondary" icon={Pencil} onClick={() => setEdit({ userId: s.userId, fullName: s.fullName, phone: s.phone ?? "" })}>Editar</Button>
+                    <Button size="sm" variant="ghost" icon={Trash2} onClick={() => void remove(s)}>Sacar acceso</Button>
+                  </div>
+                </>
+              )}
             </li>
           ))}
         </ul>

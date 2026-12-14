@@ -48,6 +48,8 @@ export interface Quote extends QuoteDraft {
   total: number;
   status: QuoteStatus;
   statusNote: string;
+  /** Día de la venta (AAAA-MM-DD), solo si está vendido (297). */
+  soldAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -159,6 +161,61 @@ export function quoteSummary(quotes: Quote[]) {
   }
   const decided = byStatus.vendido + byStatus.perdido;
   return { byStatus, soldAmount: round2(soldAmount), openAmount: round2(openAmount), closeRate: decided ? byStatus.vendido / decided : null };
+}
+
+/** Hoy en formato AAAA-MM-DD (hora de Argentina, la de la PC). */
+export function todayIso(now: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+/** "2026-12-10" → "10/12/2026". */
+export function formatIsoDate(iso: string | null): string {
+  if (!iso) return "—";
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  return `${d}/${m}/${y}`;
+}
+
+const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+/** "2026-12" → "diciembre 2026". */
+export function monthLabel(ym: string): string {
+  const [y, m] = ym.split("-");
+  return `${MONTHS[Number(m) - 1] ?? m} ${y}`;
+}
+
+/** Costo de un presupuesto con los costos de la lista (cada balanza se busca por el nombre del modelo). */
+export function estimatedCost(items: QuoteItem[], prices: PriceListItem[], itemCosts: Record<string, number>): number {
+  const byModel = new Map(prices.filter((p) => p.id in itemCosts).map((p) => [p.model.trim().toLowerCase(), itemCosts[p.id]]));
+  return round2(items.reduce((s, it) => s + Math.max(0, it.qty) * (byModel.get(it.model.trim().toLowerCase()) ?? 0), 0));
+}
+
+export interface Sale {
+  quote: Quote;
+  /** Costo guardado de esa venta; null si todavía no tiene. */
+  cost: number | null;
+  profit: number | null;
+}
+
+/** Ventas (presupuestos vendidos) de un mes ("2026-12") o de todos (""), con costo y ganancia. Solo para el admin. */
+export function salesReport(quotes: Quote[], costs: Record<string, number>, month = "") {
+  const sales: Sale[] = quotes
+    .filter((q) => q.status === "vendido" && (!month || (q.soldAt ?? "").startsWith(month)))
+    .map((q) => {
+      const cost = q.id in costs ? costs[q.id] : null;
+      return { quote: q, cost, profit: cost === null ? null : round2(q.total - cost) };
+    })
+    .sort((a, b) => (b.quote.soldAt ?? "").localeCompare(a.quote.soldAt ?? "") || b.quote.number - a.quote.number);
+  const sold = round2(sales.reduce((s, x) => s + x.quote.total, 0));
+  const withCost = sales.filter((x) => x.cost !== null);
+  const cost = round2(withCost.reduce((s, x) => s + (x.cost ?? 0), 0));
+  const profit = round2(withCost.reduce((s, x) => s + (x.profit ?? 0), 0));
+  const soldWithCost = withCost.reduce((s, x) => s + x.quote.total, 0);
+  return { sales, sold, cost, profit, margin: soldWithCost > 0 ? profit / soldWithCost : null, missingCost: sales.length - withCost.length };
+}
+
+/** Meses con ventas, del más nuevo al más viejo ("2026-12"). */
+export function salesMonths(quotes: Quote[]): string[] {
+  return [...new Set(quotes.filter((q) => q.status === "vendido" && q.soldAt).map((q) => q.soldAt!.slice(0, 7)))].sort().reverse();
 }
 
 /** Un presupuesto enviado hace más de `days` días sin respuesta: hay que llamar. */
