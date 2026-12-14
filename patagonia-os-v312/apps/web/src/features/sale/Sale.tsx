@@ -36,7 +36,7 @@ import { repeatedPaperTime } from "../scales/sale/scale-sale-service";
 import { authorizeInvoices, getFiscalSettings, getInvoice, invoicePrintFrom, requestInvoice, type FiscalSettings } from "../invoicing/invoicing-service";
 import { emptyInvoiceDraft, invoiceDraftError, type InvoiceDraft } from "../invoicing/invoicing-view";
 import { InvoiceRequestFields } from "../invoicing/InvoiceRequestFields";
-import { addPendingSale, getPendingSales, isRetryableError, removePendingSale, type PendingSale } from "./offline-queue";
+import { subscribePendingSales, addPendingSale, getPendingSales, isRetryableError, removePendingSale, type PendingSale } from "./offline-queue";
 import { closePosShift, deletePosShiftAdjustment, getConfirmedOpenPosShift, listPosCashiers, listPosShiftAdjustments, listPosShiftSupplierPayments, type PosShiftSupplierPayment, listPosShiftSales, openPosShift, voidPosSale, hasPosVoidPin, type CloseShiftResult, type PosCashier, type PosShift, type PosShiftAdjustment, type PosShiftSale, type SafeDepositResult } from "./pos-shift-service";
 import { CashControlPanel } from "./CashControlPanel";
 import { formatMoney } from "../shifts/format";
@@ -307,7 +307,7 @@ function SaleForBranch() {
   const [thermalPaired, setThermalPaired] = useState(false);
   const [showConfigPanel, setShowConfigPanel] = useState(false);
   const [autoPrintEnabled, setAutoPrintEnabled] = useState<boolean>(() => getAutoPrintEnabled());
-  const [pendingSales, setPendingSales] = useState<PendingSale[]>(() => getPendingSales());
+  const [pendingSales, setPendingSales] = useState<PendingSale[]>([]);
   const [syncingOffline, setSyncingOffline] = useState(false);
 
   /**
@@ -582,13 +582,13 @@ function SaleForBranch() {
   /** Descarta a mano una venta que el servidor rechaza por un motivo real
    * (producto borrado, cuenta de cobro desactivada...), para que no trabe
    * el cierre del turno para siempre. Queda avisado en Sentry. */
-  function discardPendingSale(sale: PendingSale) {
+  async function discardPendingSale(sale: PendingSale) {
     const when = new Date(sale.createdAt).toLocaleString("es-AR", { hourCycle: "h23" });
     const amount = sale.total != null ? ` de $${sale.total.toLocaleString("es-AR")}` : "";
     if (!window.confirm(`¿Descartar la venta${amount} de las ${when}?\n\nNo va a quedar registrada en el sistema. Si la cobraste, cargala de nuevo a mano para que el stock y la caja den bien.`)) return;
     Sentry.captureMessage("Venta offline descartada a mano", { level: "warning", extra: { sale } });
-    removePendingSale(sale.localId);
-    setPendingSales(getPendingSales());
+    try { await removePendingSale(sale.localId); }
+    catch { setMessage("No se pudo descartar la venta de este equipo."); }
   }
 
   /** Reintenta mandar al servidor las ventas que quedaron guardadas
@@ -603,7 +603,22 @@ function SaleForBranch() {
   }
 
   useEffect(() => {
-    setPendingSales(getPendingSales());
+    if (!isSupabaseConfigured) return;
+    let revision = 0;
+    const refresh = () => {
+      const current = ++revision;
+      void getPendingSales().then(sales => {
+        if (current === revision) setPendingSales(sales);
+      }).catch(() => {
+        if (current === revision) setMessage("No se pudo leer la cola de ventas de este equipo.");
+      });
+    };
+    const unsubscribe = subscribePendingSales(refresh);
+    refresh();
+    return () => { revision++; unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
     const notice = posSession.read("notice", "");
     if (notice) {
       setMessage(notice);
@@ -1038,8 +1053,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         if (!isRetryableError(err)) throw err;
         // Si falla la escritura, sale al catch exterior antes de emitir, limpiar
         // el ticket o descontar stock. Las refs de idempotencia y cobro se conservan.
-        addPendingSale(salePayload, { companyId: profile?.company_id, total, ...(wantsRemito ? { remito: { name: remitoSnapshot.name, doc: remitoSnapshot.doc } } : {}), ...(supermercado ? { promos: promoUsage(promoSnapshot) } : {}) });
-        setPendingSales(getPendingSales());
+        await addPendingSale(salePayload, { companyId: profile?.company_id, total, ...(wantsRemito ? { remito: { name: remitoSnapshot.name, doc: remitoSnapshot.doc } } : {}), ...(supermercado ? { promos: promoUsage(promoSnapshot) } : {}) });
         queuedOffline = true;
       }
 
@@ -1247,6 +1261,10 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       const adjustmentsSnapshot = cajaAdjustments;
       const valesSnapshot = posShiftVales;
       const closingShiftId = shift.id;
+      if ((await getPendingSales()).length > 0) {
+        setMessage("Todavía hay ventas sin subir al servidor. Sincronizalas antes de cerrar el turno.");
+        return;
+      }
       const result = await closePosShift(shift.id, countedCash);
       setShift(null);
       setCloseSummary(result);
@@ -1746,8 +1764,13 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             onToggleValeForm={() => setShowValeForm((v) => !v)}
             showCloseConfirm={showCloseConfirm}
             cashOnStreetWarning={streetWarning}
-            onRequestClose={() => {
-              if (pendingSales.length > 0) {
+            onRequestClose={async () => {
+              const queue = isSupabaseConfigured ? await getPendingSales().catch(() => null) : [];
+              if (!queue) {
+                setMessage("No se pudo verificar la cola local antes de cerrar caja.");
+                return;
+              }
+              if (queue.length > 0) {
                 setMessage("Todavía hay ventas sin subir al servidor -- sincronizalas antes de cerrar el turno para que el total esté completo.");
                 return;
               }

@@ -1,5 +1,5 @@
 import type { PosShift } from "./pos-shift-service";
-import type { PendingSale } from "./offline-queue";
+import { OfflineQueueStorageError, type PendingSale } from "./offline-queue";
 
 export interface PosScope { companyId: string; branchId: string; registerNo: number }
 export const posScopeKey = (scope: PosScope) => JSON.stringify([scope.companyId, scope.branchId, scope.registerNo]);
@@ -46,14 +46,14 @@ export class PosSession {
 }
 
 export interface PosSyncDependencies {
-  queue(): PendingSale[];
-  reset(onlyAuth: boolean): void;
+  queue(): PendingSale[] | Promise<PendingSale[]>;
+  reset(onlyAuth: boolean): void | Promise<void>;
   open(scope: PosScope): Promise<PosShift | null>;
   origin(sale: PendingSale): Promise<PosScope>;
   upload(sale: PendingSale): Promise<string>;
-  patch(id: string, patch: Partial<PendingSale>): void;
-  remove(id: string): void;
-  markError(id: string, message: string): void;
+  patch(id: string, patch: Partial<PendingSale>): void | Promise<void>;
+  remove(id: string): void | Promise<void>;
+  markError(id: string, message: string): void | Promise<void>;
   retryable(error: unknown): boolean;
   closed(error: unknown): boolean;
   afterUpload(sale: PendingSale, saleId: string, originalShiftId?: string): void;
@@ -70,8 +70,8 @@ export function syncPosSession(session: PosSession, companyId: string, deps: Pos
       try { await session.verify(scope, () => deps.open(scope)); }
       catch (err) { if (deps.retryable(err)) return; }
     }
-    deps.reset(!manual);
-    for (const sale of deps.queue()) {
+    await deps.reset(!manual);
+    for (const sale of await deps.queue()) {
       if (!await deps.authenticated()) return;
       if (sale.status === "error" || (sale.companyId && sale.companyId !== companyId)) continue;
       try {
@@ -88,19 +88,20 @@ export function syncPosSession(session: PosSession, companyId: string, deps: Pos
           const open = await deps.open(origin);
           session.confirm(origin, open);
           if (!open) {
-            deps.patch(sale.localId, { note: "su turno ya se cerró; se sube sola apenas abras un turno nuevo en su caja de origen" });
+            await deps.patch(sale.localId, { note: "su turno ya se cerró; se sube sola apenas abras un turno nuevo en su caja de origen" });
             continue;
           }
           originalShiftId ??= sale.input.posShiftId;
           const input = { ...sale.input, posShiftId: open.id };
-          deps.patch(sale.localId, { input, originalShiftId });
+          await deps.patch(sale.localId, { input, originalShiftId });
           saleId = await deps.upload({ ...sale, input });
         }
-        deps.remove(sale.localId);
+        await deps.remove(sale.localId);
         deps.afterUpload(sale, saleId, originalShiftId);
       } catch (err) {
+        if (err instanceof OfflineQueueStorageError) throw err;
         if (deps.retryable(err)) break;
-        deps.markError(sale.localId, err instanceof Error ? err.message : "No se pudo subir esta venta.");
+        await deps.markError(sale.localId, err instanceof Error ? err.message : "No se pudo subir esta venta.");
       }
     }
   });
