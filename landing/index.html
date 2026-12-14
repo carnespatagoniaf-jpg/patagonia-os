@@ -435,8 +435,9 @@
 
   /* ---------- Final CTA ---------- */
   #balanzas { scroll-margin-top: 80px; }
-  .kretz-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; align-items: stretch; }
-  @media (max-width: 960px) { .kretz-grid { grid-template-columns: 1fr; max-width: 560px; } }
+  .kretz-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; align-items: stretch; }
+  @media (max-width: 1180px) { .kretz-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 680px) { .kretz-grid { grid-template-columns: 1fr; max-width: 560px; } }
   .kretz-card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 30px 26px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px; }
   .kretz-card.featured { border: 2px solid var(--accent); }
   .kretz-tag { position: absolute; top: -13px; left: 24px; background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; padding: 5px 12px; border-radius: 999px; }
@@ -1084,10 +1085,18 @@
   <div class="section-head">
     <div class="eyebrow">Balanzas Kretz</div>
     <h2 class="section-title">Te vendemos la balanza y te la dejamos andando.</h2>
-    <p class="section-sub">Vendemos balanzas Kretz que imprimen etiqueta con código de barras. Pesás, pegás la etiqueta y en la caja se escanea: el producto, los kilos y el precio entran solos, y el stock se descuenta en el momento.</p>
+    <p class="section-sub">Vendemos balanzas Kretz que imprimen ticket o etiqueta con código de barras. Con etiqueta pesás, pegás la etiqueta y en la caja se escanea: el producto, los kilos y el precio entran solos, y el stock se descuenta en el momento.</p>
   </div>
 
   <div class="kretz-grid">
+      <div class="kretz-card">
+        
+        <div class="kretz-photo"><img src="img/kretz-aura-eco.webp" alt="Balanza Kretz Aura Eco 2" width="638" height="640" loading="lazy"></div>
+        <h3>Kretz Aura Eco 2</h3>
+        <p class="kretz-who">La más simple, y sigue imprimiendo aunque se corte la luz.</p>
+        <ul class="kretz-specs"><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>30 kg, en dos rangos (precisión de 5 y 10 g)</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Impresora térmica de 56 mm: imprime ticket (no etiqueta)</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Batería de hasta 100 horas: vende e imprime en un corte de luz</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Hasta 3 vendedores a la vez</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Se conecta a la compu por cable (RS232) o Bluetooth</span></li></ul>
+        <a class="btn btn-outline kretz-cta" href="https://wa.me/5491176728221?text=Hola!%20Quiero%20consultar%20el%20precio%20de%20la%20balanza%20Kretz%20Aura%20Eco%202" target="_blank" rel="noopener">Consultar precio</a>
+      </div>
       <div class="kretz-card">
         
         <div class="kretz-photo"><img src="img/kretz-report-lt.webp" alt="Balanza Kretz Report LT" width="638" height="640" loading="lazy"></div>
