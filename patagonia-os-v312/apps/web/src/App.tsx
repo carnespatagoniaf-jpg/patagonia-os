@@ -66,11 +66,12 @@ const AuditLog = lazyPage(() => import("./features/audit/AuditLog"), "AuditLog")
 const RouteTrucks = lazyPage(() => import("./features/route/RouteTrucks"), "RouteTrucks");
 const DeliveryRoutes = lazyPage(() => import("./features/route/DeliveryRoutes"), "DeliveryRoutes");
 const AdminCreateClient = lazyPage(() => import("./features/admin/AdminCreateClient"), "AdminCreateClient");
+const ScaleQuotesApp = lazyPage(() => import("./features/scale-quotes/ScaleQuotesApp"), "ScaleQuotesApp");
 
 export default function App() {
   // Si la web se recargó sola por una versión nueva (lib/app-update.ts), abre la pantalla que se había elegido.
   const [page, setPage] = useState<Page>(() => (takePageAfterUpdate() as Page | null) ?? "dashboard");
-  const { loading, session, profile, passwordRecovery, isPlatformAdmin } = useAuth();
+  const { loading, session, profile, passwordRecovery, isPlatformAdmin, isScaleSeller } = useAuth();
   useUpdateCheck();
 
   // Cambiar de pantalla desde el menú es el momento seguro para pasar a la versión nueva (nada a medio cargar).
@@ -119,6 +120,11 @@ export default function App() {
 
   if (isSupabaseConfigured && session && isPlatformAdmin && !profile) {
     return <PageFrame><AdminCreateClient /></PageFrame>;
+  }
+
+  // Quien vende balanzas (296): no tiene empresa; solo ve los presupuestos de balanzas.
+  if (isSupabaseConfigured && session && isScaleSeller && !profile) {
+    return <PageFrame><ScaleQuotesApp /></PageFrame>;
   }
 
   if (isSupabaseConfigured && (!session || !profile)) {
