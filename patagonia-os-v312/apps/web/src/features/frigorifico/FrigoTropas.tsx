@@ -10,6 +10,7 @@ import {
   formatDay,
   formatKg,
   formatPct,
+  isCompra,
   tropaEconomics,
   type ByproductKind,
   type FrigoDt,
@@ -77,7 +78,7 @@ export function FrigoTropas({ data, onChanged }: { data: FrigoData; onChanged: (
       )}
 
       <section className="panel" style={{ marginTop: 18 }}>
-        <div className="panel-title"><h2>Tropas faenadas</h2></div>
+        <div className="panel-title"><h2>Tropas faenadas y compras en el gancho</h2></div>
         {rows.length === 0 ? (
           <p className="muted">Todavía no hay faenas. La ganancia aparece cuando faenás un DT y le cargás el costo.</p>
         ) : (
@@ -92,7 +93,7 @@ export function FrigoTropas({ data, onChanged }: { data: FrigoData; onChanged: (
               <tbody>
                 {rows.map(({ dt, e }) => (
                   <tr key={dt.id} style={{ background: dt.id === selectedId ? "#fff1f1" : undefined }}>
-                    <td>{dt.tropa}</td>
+                    <td>{isCompra(dt) ? <>Compra<span className="muted" style={{ display: "block", fontSize: 12 }}>{dt.dtNumber}</span></> : dt.tropa}</td>
                     <td>{formatDay(dt.slaughterDate)}</td>
                     <td>
                       {dt.producer}
@@ -147,16 +148,20 @@ function TropaDetail({ dt, e, data, customers, ownerName, onClose, onChanged }: 
   return (
     <section className="panel" style={{ marginTop: 18 }}>
       <div className="panel-title" style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-        <h2 style={{ margin: 0 }}>Tropa {dt.tropa} · {dt.producer}</h2>
+        <h2 style={{ margin: 0 }}>{isCompra(dt) ? `Compra en el gancho ${dt.dtNumber}` : `Tropa ${dt.tropa}`} · {dt.producer}</h2>
         <button className="secondary" onClick={onClose}>Cerrar</button>
       </div>
       <p className="muted" style={{ marginTop: 0 }}>
-        DT {dt.dtNumber} · {dt.heads} {dt.category.toLowerCase()} · faena {formatDay(dt.slaughterDate)} · {formatKg(e.ganchoKg)} kg al gancho
+        {isCompra(dt)
+          ? `${data.medias.filter((m) => m.dtId === dt.id).length} medias · ${dt.category.toLowerCase()} · comprada el ${formatDay(dt.slaughterDate)} · ${formatKg(e.ganchoKg)} kg al gancho`
+          : `DT ${dt.dtNumber} · ${dt.heads} ${dt.category.toLowerCase()} · faena ${formatDay(dt.slaughterDate)} · ${formatKg(e.ganchoKg)} kg al gancho`}
         {ownerName ? ` · hacienda de ${ownerName}` : ""}
       </p>
 
       <div style={{ display: "grid", gap: 18, gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", alignItems: "start" }}>
-        {dt.ownerCustomerId ? (
+        {isCompra(dt) ? (
+          <CompraBox dt={dt} e={e} />
+        ) : dt.ownerCustomerId ? (
           <ServiceBox dt={dt} e={e} ownerName={ownerName ?? "el dueño"} busy={busy} run={run} />
         ) : (
           <CostBox dt={dt} e={e} busy={busy} run={run} />
@@ -164,8 +169,12 @@ function TropaDetail({ dt, e, data, customers, ownerName, onClose, onChanged }: 
         <ResultBox dt={dt} e={e} />
       </div>
 
-      <OwnerBox dt={dt} customers={customers} disabled={busy || anySold || dt.serviceChargeId !== null} run={run} />
-      <ByproductsBox dt={dt} data={data} customers={customers} busy={busy} run={run} />
+      {!isCompra(dt) && (
+        <>
+          <OwnerBox dt={dt} customers={customers} disabled={busy || anySold || dt.serviceChargeId !== null} run={run} />
+          <ByproductsBox dt={dt} data={data} customers={customers} busy={busy} run={run} />
+        </>
+      )}
       {message && <div className="message" style={{ marginTop: 10 }}>{message}</div>}
     </section>
   );
@@ -229,6 +238,26 @@ function CostBox({ dt, e, busy, run }: { dt: FrigoDt; e: TropaEconomics; busy: b
           ["Rendimiento (gancho / vivo)", e.yieldRatio === null ? "faltan los kilos vivos" : formatPct(e.yieldRatio)]
         ]}
       />
+    </div>
+  );
+}
+
+/** Compra en el gancho (migración 295): el costo sale de la compra; se corrige anulándola y cargándola de nuevo. */
+function CompraBox({ dt, e }: { dt: FrigoDt; e: TropaEconomics }) {
+  return (
+    <div>
+      <h3 style={{ marginTop: 0 }}>Costo de la compra</h3>
+      <Lines
+        rows={[
+          ["Proveedor", dt.producer],
+          ["Precio", dt.price === null ? "—" : `${formatMoney(dt.price)} por kilo al gancho`],
+          ["Carne", e.haciendaCost === null ? "—" : formatMoney(e.haciendaCost)],
+          ["Flete", formatMoney(dt.freight + dt.otherCosts)],
+          ["Costo total", e.totalCost === null ? "—" : formatMoney(e.totalCost)],
+          ["Costo por kilo", e.costPerKg === null ? "—" : formatMoney(e.costPerKg)]
+        ]}
+      />
+      <p className="muted" style={{ fontSize: 13 }}>Sin IVA: el IVA y las percepciones van a la cuenta del proveedor, no al costo.</p>
     </div>
   );
 }
