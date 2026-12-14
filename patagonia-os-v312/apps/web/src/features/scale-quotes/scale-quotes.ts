@@ -107,7 +107,7 @@ export function formatDate(d: string | Date): string {
 export function formatMoney(n: number): string {
   return new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2, minimumFractionDigits: 0 })
     .format(n)
-    .replace(/[  ]/g, " ");
+    .replace(/[\u00a0\u202f]/g, " ");
 }
 
 export function quoteNumberLabel(n: number): string {
