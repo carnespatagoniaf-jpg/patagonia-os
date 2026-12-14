@@ -35,6 +35,7 @@ const QUEUE_KEY = "patagonia-pos-offline-queue";
 const DB_NAME = "patagonia-pos-sales";
 const SALES = "pending-sales";
 const IMPORTED = "imported-sales";
+const SYNCED = "synced-sales";
 const changes = new EventTarget();
 let channel: BroadcastChannel | undefined;
 let connection: Promise<IDBDatabase> | undefined;
@@ -61,10 +62,12 @@ function notifyChange() {
 
 function openDatabase(): Promise<IDBDatabase> {
   connection ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(DB_NAME, 2);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore(SALES, { keyPath: "localId" });
-      request.result.createObjectStore(IMPORTED);
+      const db = request.result;
+      if (!db.objectStoreNames.contains(SALES)) db.createObjectStore(SALES, { keyPath: "localId" });
+      if (!db.objectStoreNames.contains(IMPORTED)) db.createObjectStore(IMPORTED);
+      if (!db.objectStoreNames.contains(SYNCED)) db.createObjectStore(SYNCED);
     };
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -164,6 +167,30 @@ export async function addPendingSale(input: CreatePosSaleInput, extra: Pick<Pend
 
 export function removePendingSale(localId: string) {
   return writeSale(store => { store.delete(localId); });
+}
+
+/** Confirma el envío localmente de forma atómica: una venta no puede salir de
+ * la cola sin dejar una marca que permita actualizar el comprobante en otras pestañas. */
+export async function confirmPendingSaleSynced(localId: string, idempotencyKey: string, saleId: string) {
+  try {
+    const db = await database();
+    const tx = db.transaction([SALES, SYNCED], "readwrite", { durability: "strict" });
+    const done = completed(tx);
+    tx.objectStore(SALES).delete(localId);
+    tx.objectStore(SYNCED).put({ saleId, syncedAt: new Date().toISOString() }, idempotencyKey);
+    await done;
+  } catch (error) {
+    throw new OfflineQueueStorageError(error);
+  }
+  notifyChange();
+}
+
+export async function isPendingSaleSynced(idempotencyKey: string): Promise<boolean> {
+  const db = await database();
+  const tx = db.transaction(SYNCED, "readonly");
+  const request = tx.objectStore(SYNCED).get(idempotencyKey);
+  await completed(tx);
+  return request.result !== undefined;
 }
 
 export function markPendingSaleError(localId: string, message: string) {

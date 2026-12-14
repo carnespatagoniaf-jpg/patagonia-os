@@ -13,7 +13,7 @@ test("cola real en dos pestañas, migración, fallo de escritura y recuperación
       configureServer(server) {
         server.middlewares.use("/queue-test", (_req, res) => {
           res.setHeader("Content-Type", "text/html");
-          res.end("<!doctype html><title>Cola de prueba</title><output></output>");
+          res.end("<!doctype html><title>Cola de prueba</title><output id=queue></output><output id=receipt></output>");
         });
       }
     }]
@@ -43,6 +43,7 @@ test("cola real en dos pestañas, migración, fallo de escritura y recuperación
     await page.evaluate(async () => {
       window.queue = await import("/apps/web/src/features/sale/offline-queue.ts");
       window.sessionModule = await import("/apps/web/src/features/sale/pos-session.ts");
+      window.saleModel = await import("/apps/web/src/features/sale/sale-model.ts");
       window.input = key => ({
         idempotencyKey: key, branchId: "local", posShiftId: "turno",
         items: [], payments: [{ accountId: "caja", amount: 100, reference: "pago" }],
@@ -72,7 +73,7 @@ test("cola real en dos pestañas, migración, fallo de escritura y recuperación
 
   for (const page of [first, second]) {
     await page.evaluate(() => {
-      const refresh = async () => { document.querySelector("output").textContent = String((await window.queue.getPendingSales()).length); };
+      const refresh = async () => { document.querySelector("#queue").textContent = String((await window.queue.getPendingSales()).length); };
       window.queue.subscribePendingSales(refresh);
     });
   }
@@ -83,8 +84,20 @@ test("cola real en dos pestañas, migración, fallo de escritura y recuperación
   }, { at, index })));
   for (const page of [first, second]) {
     assert.deepEqual(await keys(page), ["venta-0", "venta-1"]);
-    await page.waitForFunction(() => document.querySelector("output").textContent === "2");
+    await page.waitForFunction(() => document.querySelector("#queue").textContent === "2");
   }
+
+  const failedConfirmation = await first.evaluate(async () => {
+    const original = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function () { this.transaction.abort(); };
+    try { await window.queue.confirmPendingSaleSynced("venta-0", "venta-0", "servidor-0"); }
+    catch { return true; }
+    finally { IDBObjectStore.prototype.put = original; }
+    return false;
+  });
+  assert.equal(failedConfirmation, true);
+  assert.deepEqual(await keys(first), ["venta-0", "venta-1"]);
+  assert.equal(await first.evaluate(() => window.queue.isPendingSaleSynced("venta-0")), false);
 
   const failed = await first.evaluate(async () => {
     const original = IDBObjectStore.prototype.put;
@@ -114,7 +127,8 @@ test("cola real en dos pestañas, migración, fallo de escritura y recuperación
         }
         return id;
       },
-      remove: q.removePendingSale, patch: q.updatePendingSale, markError: q.markPendingSaleError,
+      complete: (sale, saleId) => q.confirmPendingSaleSynced(sale.localId, sale.input.idempotencyKey, saleId),
+      patch: q.updatePendingSale, markError: q.markPendingSaleError,
       retryable: q.isRetryableError, closed: q.isShiftClosedError, afterUpload() {}
     }));
   }, pauseAfterCommit);
@@ -125,7 +139,37 @@ test("cola real en dos pestañas, migración, fallo de escritura y recuperación
   await interrupted;
   await recovered;
   assert.deepEqual(await keys(second), []);
-  await second.waitForFunction(() => document.querySelector("output").textContent === "0");
+  await second.waitForFunction(() => document.querySelector("#queue").textContent === "0");
   assert.deepEqual([...serverSales.keys()].sort(), ["venta-0", "venta-1"]);
   assert.equal(requests.length, 3);
+
+  await add(second, "venta-aviso");
+  await second.evaluate(() => {
+    window.receipt = { pending: true, idempotencyKey: "venta-aviso" };
+    document.querySelector("#receipt").textContent = "pendiente";
+    window.queue.subscribePendingSales(async () => {
+      await window.saleModel.reconcileReceiptFromSync(
+        () => window.receipt,
+        window.queue.isPendingSaleSynced,
+        receipt => { window.receipt = receipt; document.querySelector("#receipt").textContent = receipt.pending ? "pendiente" : "subida"; }
+      );
+    });
+  });
+  const third = await context.newPage();
+  await third.goto(url + "/queue-test");
+  await third.evaluate(async () => {
+    window.queue = await import("/apps/web/src/features/sale/offline-queue.ts");
+    window.sessionModule = await import("/apps/web/src/features/sale/pos-session.ts");
+    window.input = key => ({
+      idempotencyKey: key, branchId: "local", posShiftId: "turno",
+      items: [], payments: [{ accountId: "caja", amount: 100, reference: "pago" }],
+      discountAmount: 0, surchargeAmount: 0
+    });
+  });
+  await sync(third, false);
+  await second.waitForFunction(() => document.querySelector("#receipt").textContent === "subida");
+  assert.equal(await second.evaluate(() => window.receipt.pending), false);
+  assert.equal(await second.evaluate(() => window.queue.isPendingSaleSynced("venta-aviso")), true);
+  assert.deepEqual([...serverSales.keys()].sort(), ["venta-0", "venta-1", "venta-aviso"]);
+  assert.equal(requests.length, 4);
 });

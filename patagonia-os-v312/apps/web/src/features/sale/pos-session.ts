@@ -52,7 +52,7 @@ export interface PosSyncDependencies {
   origin(sale: PendingSale): Promise<PosScope>;
   upload(sale: PendingSale): Promise<string>;
   patch(id: string, patch: Partial<PendingSale>): void | Promise<void>;
-  remove(id: string): void | Promise<void>;
+  complete(sale: PendingSale, saleId: string): void | Promise<void>;
   markError(id: string, message: string): void | Promise<void>;
   retryable(error: unknown): boolean;
   closed(error: unknown): boolean;
@@ -96,7 +96,7 @@ export function syncPosSession(session: PosSession, companyId: string, deps: Pos
           await deps.patch(sale.localId, { input, originalShiftId });
           saleId = await deps.upload({ ...sale, input });
         }
-        await deps.remove(sale.localId);
+        await deps.complete(sale, saleId);
         deps.afterUpload(sale, saleId, originalShiftId);
       } catch (err) {
         if (err instanceof OfflineQueueStorageError) throw err;

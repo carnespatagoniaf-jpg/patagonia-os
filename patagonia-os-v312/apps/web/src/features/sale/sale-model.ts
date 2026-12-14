@@ -206,3 +206,17 @@ export function syncReceipt(receipt: ReceiptState | null, idempotencyKey: string
   if (!receipt?.pending || receipt.idempotencyKey !== idempotencyKey) return receipt;
   return { ...receipt, pending: false };
 }
+
+/** Reconciliación por clave, también válida al recibir un aviso desde otra pestaña. */
+export async function reconcileReceiptFromSync(
+  read: () => ReceiptState | null,
+  isSynced: (idempotencyKey: string) => Promise<boolean>,
+  save: (receipt: ReceiptState) => void
+): Promise<void> {
+  const receipt = read();
+  const idempotencyKey = receipt?.pending ? receipt.idempotencyKey : undefined;
+  if (!idempotencyKey || !await isSynced(idempotencyKey)) return;
+  const current = read();
+  const updated = syncReceipt(current, idempotencyKey);
+  if (updated && updated !== current) save(updated);
+}
