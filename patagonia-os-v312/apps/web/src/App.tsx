@@ -4,6 +4,7 @@ import { Layout, type Page } from "./components/Layout";
 import { Dashboard } from "./features/dashboard/Dashboard";
 import { RepartoHome } from "./features/route/RepartoHome";
 import { Sale } from "./features/sale/Sale";
+import { PosSessionProvider } from "./features/sale/PosSessionProvider";
 import { RouteSale } from "./features/route/RouteSale";
 import { Login } from "./features/auth/Login";
 import { ResetPassword } from "./features/auth/ResetPassword";
@@ -128,6 +129,7 @@ export default function App() {
 
   return (
     <BranchProvider>
+      <PosSessionProvider key={`${profile?.id}:${profile?.company_id}`}>
       <Layout page={page} onPageChange={goToPage}>
         {!allowed && (
           <div className="message warning">No tenés permiso para ver esta sección. Consultá con el dueño o administrador.</div>
@@ -184,6 +186,7 @@ export default function App() {
         {allowed && page === "audit" && <AuditLog />}
         </PageFrame>
       </Layout>
+      </PosSessionProvider>
     </BranchProvider>
   );
 }

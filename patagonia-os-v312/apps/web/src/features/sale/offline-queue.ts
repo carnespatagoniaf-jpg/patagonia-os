@@ -41,12 +41,19 @@ export function getPendingSales(): PendingSale[] {
   }
 }
 
-function saveQueue(queue: PendingSale[]): void {
+export class OfflineQueueStorageError extends Error {
+  constructor() {
+    super("La venta no quedó guardada en este equipo: falló el almacenamiento local. El carrito y los datos de cobro siguen abiertos. Reintentá guardar sin volver a cobrar al cliente.");
+    this.name = "OfflineQueueStorageError";
+  }
+}
+
+function saveQueue(queue: PendingSale[], requirePersistence = false): void {
   try {
     localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
   } catch {
-    // localStorage lleno o bloqueado -- no hay mucho más para hacer acá,
-    // pero no es motivo para cortar la venta que se está cobrando.
+    // Cobrar requiere persistencia; las otras operaciones conservan su manejo actual.
+    if (requirePersistence) throw new OfflineQueueStorageError();
   }
 }
 
@@ -58,7 +65,7 @@ export function addPendingSale(input: CreatePosSaleInput, extra: Pick<PendingSal
     status: "pending",
     ...extra
   };
-  saveQueue([...getPendingSales(), sale]);
+  saveQueue([...getPendingSales(), sale], true);
   return sale;
 }
 
@@ -93,6 +100,7 @@ export function isShiftClosedError(err: unknown): boolean {
  * cambio nunca tiene `code`, así que alcanza como diferenciador acá.
  */
 export function isNetworkError(err: unknown): boolean {
+  if (err instanceof OfflineQueueStorageError) return false;
   if (typeof err !== "object" || err === null) return false;
   return !("code" in err && (err as { code?: unknown }).code);
 }
