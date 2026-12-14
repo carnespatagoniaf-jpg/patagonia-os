@@ -46,8 +46,8 @@ create table public.scale_price_list (
   updated_by uuid default auth.uid() references auth.users(id) on delete set null
 );
 alter table public.scale_price_list enable row level security;
-create policy scale_price_list_all on public.scale_price_list for all to authenticated
-  using (public.can_manage_scale_quotes()) with check (public.can_manage_scale_quotes());
+create policy scale_price_list_read on public.scale_price_list for select to authenticated
+  using (public.can_manage_scale_quotes());
 
 -- Presupuestos. items: [{ "model": "...", "description": "...", "qty": 1, "unit_price": 0 }]
 create table public.scale_quotes (
@@ -70,8 +70,8 @@ create table public.scale_quotes (
 );
 create index scale_quotes_created_idx on public.scale_quotes (created_at desc);
 alter table public.scale_quotes enable row level security;
-create policy scale_quotes_all on public.scale_quotes for all to authenticated
-  using (public.can_manage_scale_quotes()) with check (public.can_manage_scale_quotes());
+create policy scale_quotes_read on public.scale_quotes for select to authenticated
+  using (public.can_manage_scale_quotes());
 
 create or replace function public.scale_touch_updated_at()
 returns trigger language plpgsql set search_path = public
@@ -81,8 +81,112 @@ create trigger scale_quotes_touch before update on public.scale_quotes
 create trigger scale_price_list_touch before update on public.scale_price_list
   for each row execute function public.scale_touch_updated_at();
 
-grant select, insert, update, delete on public.scale_price_list to authenticated;
-grant select, insert, update, delete on public.scale_quotes to authenticated;
+-- Como todas las tablas (175): se lee directo, se escribe solo por las funciones de abajo.
+grant select on public.scale_price_list to authenticated;
+grant select on public.scale_quotes to authenticated;
+
+create or replace function public.scale_require_manager()
+returns void language plpgsql stable security definer set search_path = public
+as $$
+begin
+  if not public.can_manage_scale_quotes() then
+    raise exception 'Solo quien vende balanzas puede hacer esto.' using errcode = '42501';
+  end if;
+end $$;
+
+-- Guarda una balanza de la lista (nueva si p_id es null). Devuelve su id.
+create or replace function public.scale_save_price_item(p_id uuid, p_model text, p_description text, p_price numeric, p_active boolean, p_sort_order int)
+returns uuid language plpgsql security definer set search_path = public
+as $$
+declare v_id uuid;
+begin
+  perform public.scale_require_manager();
+  if p_id is null then
+    insert into public.scale_price_list (model, description, price, active, sort_order, updated_by)
+    values (trim(p_model), coalesce(trim(p_description), ''), coalesce(p_price, 0), coalesce(p_active, true), coalesce(p_sort_order, 0), auth.uid())
+    returning id into v_id;
+  else
+    update public.scale_price_list
+       set model = trim(p_model), description = coalesce(trim(p_description), ''), price = coalesce(p_price, 0),
+           active = coalesce(p_active, true), sort_order = coalesce(p_sort_order, 0), updated_by = auth.uid()
+     where id = p_id
+    returning id into v_id;
+    if v_id is null then raise exception 'No se encontró esa balanza en la lista.'; end if;
+  end if;
+  return v_id;
+end $$;
+
+create or replace function public.scale_delete_price_item(p_id uuid)
+returns void language plpgsql security definer set search_path = public
+as $$
+begin
+  perform public.scale_require_manager();
+  delete from public.scale_price_list where id = p_id;
+end $$;
+
+-- Guarda un presupuesto (nuevo si p_id es null) y lo devuelve con su número. El total se calcula acá.
+-- p_data: { customer_name, customer_business, customer_phone, customer_locality, items, discount, notes, valid_days }
+create or replace function public.scale_save_quote(p_id uuid, p_data jsonb, p_status text)
+returns public.scale_quotes language plpgsql security definer set search_path = public
+as $$
+declare
+  v_items jsonb := coalesce(p_data->'items', '[]'::jsonb);
+  v_discount numeric := greatest(coalesce((p_data->>'discount')::numeric, 0), 0);
+  v_total numeric;
+  v_row public.scale_quotes;
+begin
+  perform public.scale_require_manager();
+  if jsonb_typeof(v_items) <> 'array' then raise exception 'Las balanzas del presupuesto vinieron mal.'; end if;
+  select greatest(coalesce(sum(round(greatest(coalesce((it->>'qty')::numeric, 0), 0) * greatest(coalesce((it->>'unit_price')::numeric, 0), 0), 2)), 0) - v_discount, 0)
+    into v_total from jsonb_array_elements(v_items) it;
+  if p_id is null then
+    insert into public.scale_quotes (customer_name, customer_business, customer_phone, customer_locality, items, discount, total, notes, valid_days, status, created_by)
+    values (trim(coalesce(p_data->>'customer_name', '')), trim(coalesce(p_data->>'customer_business', '')), trim(coalesce(p_data->>'customer_phone', '')),
+            trim(coalesce(p_data->>'customer_locality', '')), v_items, v_discount, v_total, trim(coalesce(p_data->>'notes', '')),
+            coalesce((p_data->>'valid_days')::int, 7), coalesce(p_status, 'enviado'), auth.uid())
+    returning * into v_row;
+  else
+    update public.scale_quotes
+       set customer_name = trim(coalesce(p_data->>'customer_name', '')), customer_business = trim(coalesce(p_data->>'customer_business', '')),
+           customer_phone = trim(coalesce(p_data->>'customer_phone', '')), customer_locality = trim(coalesce(p_data->>'customer_locality', '')),
+           items = v_items, discount = v_discount, total = v_total, notes = trim(coalesce(p_data->>'notes', '')),
+           valid_days = coalesce((p_data->>'valid_days')::int, 7), status = coalesce(p_status, status)
+     where id = p_id
+    returning * into v_row;
+    if v_row.id is null then raise exception 'No se encontró ese presupuesto.'; end if;
+  end if;
+  return v_row;
+end $$;
+
+create or replace function public.scale_set_quote_status(p_id uuid, p_status text, p_note text)
+returns void language plpgsql security definer set search_path = public
+as $$
+begin
+  perform public.scale_require_manager();
+  update public.scale_quotes set status = p_status, status_note = trim(coalesce(p_note, '')) where id = p_id;
+  if not found then raise exception 'No se encontró ese presupuesto.'; end if;
+end $$;
+
+create or replace function public.scale_delete_quote(p_id uuid)
+returns void language plpgsql security definer set search_path = public
+as $$
+begin
+  perform public.scale_require_manager();
+  delete from public.scale_quotes where id = p_id;
+end $$;
+
+revoke execute on function public.scale_require_manager() from public, anon;
+revoke execute on function public.scale_save_price_item(uuid, text, text, numeric, boolean, int) from public, anon;
+revoke execute on function public.scale_delete_price_item(uuid) from public, anon;
+revoke execute on function public.scale_save_quote(uuid, jsonb, text) from public, anon;
+revoke execute on function public.scale_set_quote_status(uuid, text, text) from public, anon;
+revoke execute on function public.scale_delete_quote(uuid) from public, anon;
+grant execute on function public.scale_require_manager() to authenticated;
+grant execute on function public.scale_save_price_item(uuid, text, text, numeric, boolean, int) to authenticated;
+grant execute on function public.scale_delete_price_item(uuid) to authenticated;
+grant execute on function public.scale_save_quote(uuid, jsonb, text) to authenticated;
+grant execute on function public.scale_set_quote_status(uuid, text, text) to authenticated;
+grant execute on function public.scale_delete_quote(uuid) to authenticated;
 
 -- Los cuatro modelos de la página, sin precio: Laura los completa.
 insert into public.scale_price_list (model, description, price, sort_order, updated_by) values

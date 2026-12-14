@@ -1,7 +1,7 @@
 // Presupuestos de balanzas: lectura y guardado en la base (migración 296). Solo para quien vende balanzas y el admin.
 import { supabase } from "../../lib/supabase";
 import { toError } from "../../lib/supabase-error";
-import { quoteTotal, type PriceListItem, type Quote, type QuoteDraft, type QuoteItem, type QuoteStatus } from "./scale-quotes";
+import { type PriceListItem, type Quote, type QuoteDraft, type QuoteItem, type QuoteStatus } from "./scale-quotes";
 
 function db() {
   if (!supabase) throw new Error("La base no está configurada.");
@@ -44,14 +44,14 @@ export async function listPriceList(): Promise<PriceListItem[]> {
 }
 
 export async function savePriceItem(item: Omit<PriceListItem, "id"> & { id?: string }): Promise<void> {
-  const row = { model: item.model.trim(), description: item.description.trim(), price: item.price, active: item.active, sort_order: item.sortOrder };
-  const q = item.id ? db().from("scale_price_list").update(row).eq("id", item.id) : db().from("scale_price_list").insert(row);
-  const { error } = await q;
+  const { error } = await db().rpc("scale_save_price_item", {
+    p_id: item.id ?? null, p_model: item.model.trim(), p_description: item.description.trim(), p_price: item.price, p_active: item.active, p_sort_order: item.sortOrder
+  });
   if (error) throw toError(error);
 }
 
 export async function deletePriceItem(id: string): Promise<void> {
-  const { error } = await db().from("scale_price_list").delete().eq("id", id);
+  const { error } = await db().rpc("scale_delete_price_item", { p_id: id });
   if (error) throw toError(error);
 }
 
@@ -71,7 +71,6 @@ function draftRow(d: QuoteDraft) {
     customer_locality: d.customerLocality.trim(),
     items: itemsJson(d.items),
     discount: d.discount,
-    total: quoteTotal(d),
     notes: d.notes.trim(),
     valid_days: d.validDays
   };
@@ -79,20 +78,20 @@ function draftRow(d: QuoteDraft) {
 
 /** Guarda un presupuesto nuevo (o cambia uno) y lo devuelve con su número. */
 export async function saveQuote(d: QuoteDraft, status: QuoteStatus, id?: string): Promise<Quote> {
-  const row = { ...draftRow(d), status };
-  const q = id ? db().from("scale_quotes").update(row).eq("id", id) : db().from("scale_quotes").insert(row);
-  const { data, error } = await q.select(QUOTE_COLUMNS).single();
+  // El total lo calcula la base (296) con la misma cuenta que quoteTotal.
+  const { data, error } = await db().rpc("scale_save_quote", { p_id: id ?? null, p_data: draftRow(d), p_status: status });
   if (error) throw toError(error);
+  if (!data) throw new Error("No se pudo guardar el presupuesto.");
   return toQuote(data as QuoteRow);
 }
 
 export async function setQuoteStatus(id: string, status: QuoteStatus, statusNote: string): Promise<void> {
-  const { error } = await db().from("scale_quotes").update({ status, status_note: statusNote.trim() }).eq("id", id);
+  const { error } = await db().rpc("scale_set_quote_status", { p_id: id, p_status: status, p_note: statusNote.trim() });
   if (error) throw toError(error);
 }
 
 export async function deleteQuote(id: string): Promise<void> {
-  const { error } = await db().from("scale_quotes").delete().eq("id", id);
+  const { error } = await db().rpc("scale_delete_quote", { p_id: id });
   if (error) throw toError(error);
 }
 

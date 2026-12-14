@@ -171,6 +171,39 @@ function rpc(name: string, args: Record<string, unknown> = {}): unknown {
 }
 
 // Presupuestos de balanzas (296): tablas en memoria, para probar la pestaña Balanzas sin base.
+// Funciones de guardado de presupuestos de balanzas (296), sobre las tablas en memoria.
+function scaleRpc(name: string, a: Record<string, unknown>): unknown {
+  const now = new Date().toISOString();
+  if (name === "scale_save_price_item") {
+    const row = { model: a.p_model, description: a.p_description, price: a.p_price, active: a.p_active, sort_order: a.p_sort_order, updated_at: now };
+    if (a.p_id) { Object.assign(memTables.scale_price_list.find((r) => r.id === a.p_id) ?? {}, row); return a.p_id; }
+    const id = `p${memTables.scale_price_list.length + 1}-${Date.now()}`;
+    memTables.scale_price_list.push({ id, ...row });
+    return id;
+  }
+  if (name === "scale_delete_price_item") { memTables.scale_price_list = memTables.scale_price_list.filter((r) => r.id !== a.p_id); return null; }
+  if (name === "scale_delete_quote") { memTables.scale_quotes = memTables.scale_quotes.filter((r) => r.id !== a.p_id); return null; }
+  if (name === "scale_set_quote_status") {
+    Object.assign(memTables.scale_quotes.find((r) => r.id === a.p_id) ?? {}, { status: a.p_status, status_note: a.p_note, updated_at: now });
+    return null;
+  }
+  if (name === "scale_save_quote") {
+    const d = a.p_data as Record<string, unknown>;
+    const items = (d.items as Array<{ qty: number; unit_price: number }>) ?? [];
+    const total = Math.max(0, items.reduce((s, it) => s + Math.max(0, it.qty) * Math.max(0, it.unit_price), 0) - Math.max(0, Number(d.discount) || 0));
+    const fields = { ...d, total, updated_at: now, ...(a.p_status ? { status: a.p_status } : {}) };
+    if (a.p_id) {
+      const row = memTables.scale_quotes.find((r) => r.id === a.p_id);
+      Object.assign(row ?? {}, fields);
+      return row;
+    }
+    const row = { id: `q${Date.now()}`, number: memTables.scale_quotes.length + 1, status_note: "", created_at: now, ...fields };
+    memTables.scale_quotes.push(row);
+    return row;
+  }
+  return null;
+}
+
 const memTables: Record<string, Array<Record<string, unknown>>> = {
   scale_sellers: [{ user_id: "demo", full_name: "Laura Ejemplo", phone: "11 7672-8221", email: "laura@ejemplo.com", created_at: "2026-12-14T12:00:00Z" }],
   scale_price_list: [
@@ -229,6 +262,7 @@ export const isSupabaseConfigured = true;
 export const supabase = {
   rpc: async (name: string, args?: Record<string, unknown>) => {
     await new Promise((r) => setTimeout(r, 250));
+    if (name.startsWith("scale_")) return { data: scaleRpc(name, args ?? {}), error: null };
     return { data: rpc(name, args), error: null };
   },
   from: (table: string) => (table.startsWith("scale_") ? memQuery(table) : query()),
