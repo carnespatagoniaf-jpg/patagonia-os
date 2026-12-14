@@ -5,7 +5,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { can } from "../auth/permissions";
 import { getConfirmedOpenPosShift, getPosShiftOrigin } from "./pos-shift-service";
 import { createPosSale, noteOfflineSaleMoved } from "./sale-service";
-import { getPendingSales, resetPendingSaleErrors, isRetryableError, isShiftClosedError, updatePendingSale, removePendingSale, markPendingSaleError } from "./offline-queue";
+import { subscribePendingSales, withPendingSalesSync, getPendingSales, resetPendingSaleErrors, isRetryableError, isShiftClosedError, updatePendingSale, removePendingSale, markPendingSaleError } from "./offline-queue";
 import { issueRemitoX } from "./remito-x-service";
 import { recordSalePromotions } from "../pricing/promotions-service";
 import { PosSession, syncPosSession } from "./pos-session";
@@ -20,14 +20,14 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
   const companyId = profile?.company_id;
   const sync = (manual = false) => {
     if (!enabled || !companyId) return Promise.resolve();
-    return syncPosSession(session, companyId, {
+    return withPendingSalesSync(() => syncPosSession(session, companyId, {
       queue: getPendingSales, reset: resetPendingSaleErrors,
       open: (scope) => getConfirmedOpenPosShift(scope.branchId, scope.registerNo),
       origin: (sale) => getPosShiftOrigin(sale.originalShiftId ?? sale.input.posShiftId, sale.input.branchId, companyId),
       upload: async (sale) => (await createPosSale(sale.input)).saleId,
       patch: updatePendingSale, remove: removePendingSale,
-      markError: (id, message) => {
-        markPendingSaleError(id, message);
+      markError: async (id, message) => {
+        await markPendingSaleError(id, message);
         Sentry.captureMessage(`Venta offline rechazada por el servidor: ${message}`, { level: "error", extra: { localId: id } });
       },
       retryable: isRetryableError, closed: isShiftClosedError,
@@ -45,14 +45,20 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
           session.write("notice", `Se subió una venta hecha sin conexión: su Remito X es el N° ${String(number).padStart(8, "0")}. Se reimprime en Caja → Remitos X.`);
         }).catch(() => undefined);
       }
-    }, manual).catch((err) => {
+    }, manual)).catch((err) => {
       Sentry.captureException(err);
     });
   };
   useEffect(() => {
     if (!enabled || !companyId) return;
     const reconnect = () => { void sync(); };
-    const beforeUnload = (event: BeforeUnloadEvent) => { if (getPendingSales().length) event.preventDefault(); };
+    let hasPending = true;
+    const refresh = () => {
+      void getPendingSales().then(sales => { hasPending = sales.length > 0; }).catch(() => { hasPending = true; });
+    };
+    const unsubscribe = subscribePendingSales(refresh);
+    refresh();
+    const beforeUnload = (event: BeforeUnloadEvent) => { if (hasPending) event.preventDefault(); };
     window.addEventListener("online", reconnect);
     window.addEventListener("beforeunload", beforeUnload);
     const interval = setInterval(reconnect, 30000);
@@ -61,6 +67,7 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("online", reconnect);
       window.removeEventListener("beforeunload", beforeUnload);
       clearInterval(interval);
+      unsubscribe();
     };
     // El proveedor pertenece a un único usuario/empresa (key en App).
     // eslint-disable-next-line react-hooks/exhaustive-deps

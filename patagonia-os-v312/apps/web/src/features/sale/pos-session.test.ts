@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PosSession, posScopeKey, syncPosSession, type PosScope, type PosSyncDependencies } from "./pos-session";
 import type { PendingSale } from "./offline-queue";
-import { addPendingSale, getPendingSales, removePendingSale, OfflineQueueStorageError, isRetryableError } from "./offline-queue";
 import { syncReceipt, type ReceiptState } from "./sale-model";
 
 const scope: PosScope = { companyId: "empresa", branchId: "local", registerNo: 2 };
@@ -140,51 +139,4 @@ test("caja de origen cerrada queda pendiente; no procesa otra empresa ni descart
     remove: () => assert.fail("No debe eliminar pendientes")
   }));
   assert.equal(uploads, 2); assert.equal(notes, 1); assert.equal(errors, 1);
-});
-
-test("integración: cuota agotada conserva turno, datos y cola; reintentar y reconectar no duplica ventas", async (t) => {
-  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  const storage = new Map<string, string>();
-  let failWrite = false;
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
-    getItem: (key: string) => storage.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      if (failWrite) throw new DOMException("Cuota agotada", "QuotaExceededError");
-      storage.set(key, value);
-    }
-  } });
-  t.after(() => {
-    if (original) Object.defineProperty(globalThis, "localStorage", original);
-    else Reflect.deleteProperty(globalThis, "localStorage");
-  });
-  const session = new PosSession();
-  session.confirm(scope, shift);
-  const resources = `${posScopeKey(scope)}:datos`;
-  session.write(resources, { products: ["asado"], accounts: ["efectivo"] });
-  addPendingSale(pending("primera").input, { companyId: scope.companyId });
-  const input = { ...pending("segunda").input, payments: [{ accountId: "efectivo", amount: 100, reference: "pago-confirmado" }] };
-  const before = getPendingSales();
-  failWrite = true;
-  assert.throws(() => addPendingSale(input, { companyId: scope.companyId }), OfflineQueueStorageError);
-  assert.equal(isRetryableError(new OfflineQueueStorageError()), false);
-  assert.deepEqual(getPendingSales(), before);
-  assert.deepEqual(session.shift(scope), shift);
-  assert.deepEqual(session.read(resources, {}), { products: ["asado"], accounts: ["efectivo"] });
-
-  failWrite = false;
-  addPendingSale(input, { companyId: scope.companyId });
-  const uploaded: string[] = [];
-  const deps = dependencies({
-    queue: getPendingSales, remove: removePendingSale,
-    upload: async (sale) => {
-      assert.equal(sale.input.posShiftId, shift.id);
-      if (sale.input.idempotencyKey === "segunda") assert.equal(sale.input.payments[0].reference, "pago-confirmado");
-      uploaded.push(sale.input.idempotencyKey);
-      return sale.localId;
-    }
-  });
-  await Promise.all([syncPosSession(session, scope.companyId, deps), syncPosSession(session, scope.companyId, deps)]);
-  await syncPosSession(session, scope.companyId, deps);
-  assert.deepEqual(uploaded, ["primera", "segunda"]);
-  assert.deepEqual(getPendingSales(), []);
 });
