@@ -9,6 +9,7 @@ import { getPendingSales, resetPendingSaleErrors, isRetryableError, isShiftClose
 import { issueRemitoX } from "./remito-x-service";
 import { recordSalePromotions } from "../pricing/promotions-service";
 import { PosSession, syncPosSession } from "./pos-session";
+import { loadStoredReceipt, saveStoredReceipt, syncReceipt, type ReceiptState } from "./sale-model";
 
 const Context = createContext<{ session: PosSession; sync: (manual?: boolean) => Promise<void> } | null>(null);
 
@@ -32,6 +33,12 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
       retryable: isRetryableError, closed: isShiftClosedError,
       authenticated: async () => (await supabase?.auth.getSession())?.data.session?.user.id === profile?.id,
       afterUpload: (sale, saleId, originalShiftId) => {
+        const receipt = session.read<ReceiptState | null>("receipt", loadStoredReceipt());
+        const syncedReceipt = syncReceipt(receipt, sale.input.idempotencyKey);
+        if (syncedReceipt !== receipt) {
+          saveStoredReceipt(syncedReceipt);
+          session.write("receipt", syncedReceipt);
+        }
         if (originalShiftId) void noteOfflineSaleMoved(saleId, originalShiftId, sale.createdAt).catch(() => undefined);
         if (sale.promos?.length) void recordSalePromotions(saleId, sale.promos).catch(() => undefined);
         if (sale.remito) void issueRemitoX(saleId, sale.remito.name, sale.remito.doc).then((number) => {

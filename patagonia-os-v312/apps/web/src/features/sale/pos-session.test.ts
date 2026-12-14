@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { PosSession, posScopeKey, syncPosSession, type PosScope, type PosSyncDependencies } from "./pos-session";
 import type { PendingSale } from "./offline-queue";
 import { addPendingSale, getPendingSales, removePendingSale, OfflineQueueStorageError, isRetryableError } from "./offline-queue";
+import { syncReceipt, type ReceiptState } from "./sale-model";
 
 const scope: PosScope = { companyId: "empresa", branchId: "local", registerNo: 2 };
 const shift = { id: "turno", openedAt: "2026-12-14", openingCash: 1000 };
@@ -20,6 +21,30 @@ function pending(id: string): PendingSale {
     branchId: "local", posShiftId: "turno", idempotencyKey: id, items: [], payments: [], discountAmount: 0, surchargeAmount: 0
   } };
 }
+
+test("el comprobante se actualiza solo al confirmar su propia venta, incluso fuera de Mostrador", async () => {
+  const session = new PosSession();
+  const receipt: ReceiptState = {
+    items: [], saleDiscount: 0, saleSurcharge: 0, total: 100,
+    soldAt: "2026-12-14", paymentSummary: "Efectivo", amountTendered: 100, change: 0,
+    pending: true, idempotencyKey: "ultima"
+  };
+  session.write("receipt", receipt);
+  const afterUpload = (sale: PendingSale) => {
+    session.write("receipt", syncReceipt(session.read<ReceiptState | null>("receipt", null), sale.input.idempotencyKey));
+  };
+  await syncPosSession(session, scope.companyId, dependencies({
+    queue: () => [pending("ultima")], upload: async () => { throw network; }, afterUpload
+  }));
+  assert.equal(session.read("receipt", null), receipt);
+  await syncPosSession(session, scope.companyId, dependencies({ queue: () => [pending("anterior")], afterUpload }));
+  assert.equal(session.read("receipt", null), receipt);
+  await syncPosSession(session, scope.companyId, dependencies({ queue: () => [pending("ultima")], afterUpload }));
+  assert.deepEqual(session.read("receipt", null), { ...receipt, pending: false });
+  assert.equal(syncReceipt(null, "ultima"), null);
+  const legacy = { ...receipt, idempotencyKey: undefined };
+  assert.equal(syncReceipt(legacy, "ultima"), legacy);
+});
 
 test("turno y datos cargados sobreviven a navegar; una falla de red no confirma un cierre", async () => {
   const session = new PosSession();

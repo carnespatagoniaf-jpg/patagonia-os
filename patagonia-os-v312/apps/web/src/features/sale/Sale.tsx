@@ -275,7 +275,7 @@ function SaleForBranch() {
    * no cuadra antes de dar el turno por cerrado. */
   const [accountReconcileInput, setAccountReconcileInput] = useState<Record<string, string>>({});
 
-  const [receipt, setReceipt] = useState<ReceiptState | null>(() => loadStoredReceipt());
+  const [receipt, setReceipt] = usePosSessionValue<ReceiptState | null>("receipt", loadStoredReceipt());
   const [movementReceipt, setMovementReceipt] = useState<MovementReceiptState | null>(null);
   const movementReceiptRef = useRef<HTMLDivElement | null>(null);
 
@@ -1065,7 +1065,8 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         paymentSummary,
         amountTendered: tenderedValue,
         change,
-        pending: queuedOffline
+        pending: queuedOffline,
+        idempotencyKey: salePayload.idempotencyKey
       };
       // Venta guardada (o en la cola con su clave): la próxima es otra venta, con otra clave.
       saleKeyRef.current = null;
