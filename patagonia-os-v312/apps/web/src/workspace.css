@@ -1,0 +1,328 @@
+/* Sistema visual de Patagonia: solo pantallas internas, no tienda pública ni impresión. */
+@media screen {
+  .patagonia-workspace {
+    --workspace-bg: var(--bg);
+    --workspace-paper: var(--surface);
+    --workspace-line: var(--line);
+    --workspace-ink: var(--ink);
+    --workspace-muted: var(--muted);
+    --workspace-rail: #15191f;
+    --workspace-rail-line: #333a45;
+    --workspace-rail-text: #cbd2dc;
+    --workspace-active: var(--brand);
+    --workspace-indicator: var(--brand-line);
+    --workspace-focus: var(--brand);
+    --workspace-gutter: clamp(16px, 2.6vw, 42px);
+    --workspace-radius: 14px;
+    background: var(--workspace-bg);
+  }
+
+  .patagonia-workspace .sidebar {
+    justify-content: flex-start;
+    gap: 16px;
+    background: var(--workspace-rail);
+    border-inline-end: 1px solid var(--workspace-rail-line);
+  }
+
+  .workspace-identity {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    margin-bottom: 12px;
+  }
+
+  .workspace-symbol {
+    display: grid;
+    flex: 0 0 36px;
+    place-items: center;
+    height: 36px;
+    border: 1px solid var(--workspace-rail-line);
+    border-radius: 10px;
+    background: var(--workspace-active);
+    color: #fff;
+  }
+
+  .workspace-identity .brand {
+    flex-shrink: 0;
+    font-size: 14px;
+    line-height: 1.2;
+    letter-spacing: .055em;
+    white-space: nowrap;
+  }
+
+  .workspace-account {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    padding: 0 2px;
+    color: #fff;
+  }
+
+  .workspace-account > strong {
+    font-size: 13px;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+  .workspace-account-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    color: var(--workspace-rail-text);
+    font-size: 11px;
+  }
+
+  .workspace-plan {
+    padding: 1px 6px;
+    border: 1px solid var(--workspace-rail-line);
+    border-radius: 6px;
+    background: #1f242c;
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  .workspace-location {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    min-height: 52px;
+    margin-top: 10px;
+    padding: 6px 9px;
+    border: 1px solid var(--workspace-rail-line);
+    border-radius: 10px;
+    background: #1f242c;
+  }
+
+  .workspace-location-icon {
+    display: grid;
+    flex: 0 0 30px;
+    height: 30px;
+    place-items: center;
+    border-radius: 7px;
+    background: var(--workspace-active);
+    color: #fff;
+  }
+
+  .workspace-location-text { min-width: 0; }
+
+  .workspace-location-label {
+    display: block;
+    color: var(--workspace-rail-text);
+    font-size: 11px;
+    line-height: 1.25;
+  }
+
+  .workspace-location-name {
+    display: block;
+    color: #fff;
+    font-size: 13px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .workspace-location--interactive:hover { border-color: var(--workspace-rail-text); }
+  .workspace-location--interactive > .workspace-location-label {
+    align-self: flex-start;
+    margin-top: 3px;
+  }
+
+  .workspace-location-select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    appearance: none;
+    padding: 19px 33px 5px 48px;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 750;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+
+  .workspace-location-select option { background: var(--workspace-rail); color: #fff; }
+  .workspace-location-chevron {
+    position: absolute;
+    inset-inline-end: 10px;
+    color: var(--workspace-rail-text);
+    pointer-events: none;
+  }
+
+  .patagonia-workspace .sidebar nav { margin-top: 0; }
+  .patagonia-workspace .sidebar .nav-heading { color: var(--workspace-rail-text); }
+  .patagonia-workspace .nav-item {
+    min-height: 40px;
+    border-inline-start: 3px solid transparent;
+    color: var(--workspace-rail-text);
+    overflow-wrap: anywhere;
+  }
+
+  .patagonia-workspace .nav-item svg { flex-shrink: 0; }
+  .patagonia-workspace .nav-item:hover { background: var(--brand-dark); color: #fff; }
+  .patagonia-workspace .nav-item.active {
+    background: var(--workspace-active);
+    border-inline-start-color: var(--workspace-indicator);
+    color: #fff;
+    font-weight: 750;
+  }
+
+  .patagonia-workspace .sidebar-footer {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--workspace-rail-line);
+  }
+
+  .patagonia-workspace :is(.sidebar, .mobile-topbar) :is(button, select, input, a):focus-visible {
+    outline: 3px solid var(--brand-line);
+    outline-offset: 2px;
+  }
+
+  .patagonia-workspace .main-content {
+    --line: var(--workspace-line);
+    --line-soft: #edf0f4;
+    --surface: var(--workspace-paper);
+    --surface-2: #f7f8fa;
+    --ink: var(--workspace-ink);
+    --muted: var(--workspace-muted);
+    --r-lg: var(--workspace-radius);
+    --shadow: 0 1px 2px #18202b0d, 0 3px 12px #18202b08;
+    padding-inline: var(--workspace-gutter);
+  }
+
+  .workspace-desktop-menu { display: none; }
+
+  .patagonia-workspace .page-header { gap: 12px 20px; flex-wrap: wrap; }
+  .patagonia-workspace .page-header h1 {
+    font-size: clamp(25px, 2.4vw, 37px);
+    line-height: 1.12;
+    letter-spacing: -.035em;
+  }
+
+  .patagonia-workspace .page-header > :not(:first-child) {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .patagonia-workspace .page-tabs {
+    gap: 5px;
+    padding: 4px 8px 0;
+    border: 1px solid var(--workspace-line);
+    border-radius: 10px;
+    background: var(--workspace-paper);
+  }
+  .patagonia-workspace .page-tab {
+    min-height: 40px;
+    border-radius: 8px 8px 0 0;
+    color: var(--workspace-muted);
+  }
+
+  .patagonia-workspace .page-tab.active {
+    background: #fff;
+    color: var(--brand-dark, #731818);
+    border-bottom-color: currentColor;
+  }
+
+  .patagonia-workspace .main-content :is(button, a, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--workspace-focus);
+    outline-offset: 2px;
+  }
+
+  .patagonia-workspace .data-table th { color: var(--workspace-muted); }
+  .patagonia-workspace .data-table td.num,
+  .patagonia-workspace .data-table th.num { font-variant-numeric: tabular-nums; }
+
+  .workspace-skip {
+    position: fixed;
+    inset: 12px auto auto 12px;
+    z-index: 80;
+    padding: 10px 14px;
+    border: 2px solid var(--workspace-focus);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--workspace-ink);
+  }
+
+  .workspace-skip:not(:focus-visible) { clip-path: inset(50%); }
+  .workspace-drawer-close { display: none; }
+
+  @media (min-width: 1025px) {
+    .workspace-identity { gap: 6px; }
+    .workspace-identity .brand { font-size: 13px; letter-spacing: .025em; }
+    .workspace-identity .workspace-symbol { flex-basis: 31px; height: 31px; }
+    .workspace-identity .workspace-symbol > svg { width: 19px; height: 19px; }
+
+    .workspace-desktop-menu {
+      display: grid;
+      flex: 0 0 33px;
+      place-items: center;
+      width: 33px;
+      height: 36px;
+      margin-inline-start: auto;
+      padding: 0;
+      border: 1px solid var(--workspace-rail-line);
+      border-radius: 8px;
+      background: #1f242c;
+      color: #fff;
+    }
+
+    .workspace-desktop-menu[aria-expanded="true"] { flex-basis: 28px; width: 28px; height: 30px; }
+    .workspace-desktop-menu[aria-expanded="true"] > svg { width: 17px; height: 17px; }
+
+    .workspace-desktop-menu:hover {
+      border-color: var(--brand-line);
+      background: var(--workspace-active);
+    }
+
+    .patagonia-workspace.workspace-nav-collapsed { grid-template-columns: 56px minmax(0, 1fr); }
+    .patagonia-workspace.workspace-nav-collapsed > .sidebar { padding-inline: 10px; }
+    .workspace-nav-collapsed .workspace-identity { justify-content: center; margin: 0; }
+    .workspace-nav-collapsed .workspace-desktop-menu { margin-inline-start: 0; }
+
+    .workspace-nav-collapsed .sidebar :is(
+      .workspace-symbol, .brand, .workspace-account, .workspace-location, nav, .sidebar-footer
+    ) { display: none; }
+  }
+
+  @media (max-width: 1024px) {
+    .patagonia-workspace .mobile-topbar {
+      background: var(--workspace-rail);
+      color: #fff;
+      border-bottom: 1px solid var(--workspace-rail-line);
+    }
+
+    .patagonia-workspace .mobile-menu-btn { min-width: 44px; min-height: 44px; }
+    .patagonia-workspace .mobile-topbar-brand { color: var(--workspace-rail-text); }
+    .patagonia-workspace .sidebar:not(.open) { visibility: hidden; }
+    .patagonia-workspace .nav-item { min-height: 44px; }
+
+    .workspace-drawer-close {
+      display: grid;
+      flex: 0 0 44px;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      margin-inline-start: auto;
+      border: 1px solid var(--workspace-rail-line);
+      border-radius: 9px;
+      background: var(--workspace-rail);
+      color: #fff;
+    }
+
+    .workspace-drawer-close:hover { background: var(--workspace-active); }
+  }
+
+  @media (max-width: 480px) {
+    .patagonia-workspace .page-tab { min-height: 44px; padding-inline: 11px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .patagonia-workspace .sidebar { transition: none; }
+  }
+}

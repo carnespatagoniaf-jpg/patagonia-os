@@ -1,6 +1,6 @@
 
-import { useEffect, useState, type ReactNode } from "react";
-import { Lock, LogOut, Menu, Pencil, PlayCircle, Plus } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, Lock, LogOut, MapPin, Menu, Mountain, Pencil, PlayCircle, Plus, X } from "lucide-react";
 import { envasadoNavGroups, fiambreriaNavGroups, frigoNavGroups, navGroups, repartoNavGroups, supermercadoNavGroups, visibleItem, type VisibleItem } from "./nav";
 import { TUTORIALS_PLAYLIST, tutorialsFor, youtubeUrl } from "./tutorials";
 import { useAuth } from "../features/auth/AuthProvider";
@@ -45,20 +45,33 @@ function BranchSwitcher({ actions = false }: { actions?: boolean }) {
 
   const currentName = branches.find((b) => b.id === branchId)?.name;
 
-  if (!actions && !canSwitch) {
-    return currentName ? <div className="branch-switcher-label">{currentName}</div> : null;
-  }
-
   // El selector queda arriba; las acciones de administración van al pie del menú.
   if (!actions) {
+    const pin = <span className="workspace-location-icon"><MapPin size={17} aria-hidden="true" /></span>;
+    if (!canSwitch) {
+      return currentName ? (
+        <div className="workspace-location">
+          {pin}
+          <div className="workspace-location-text">
+            <span className="workspace-location-label">Sucursal activa</span>
+            <strong className="workspace-location-name">{currentName}</strong>
+          </div>
+        </div>
+      ) : null;
+    }
+    if (!branches.length) return null;
     return (
-      <div className="branch-switcher">
-        <select value={branchId ?? ""} onChange={(e) => setBranchId(e.target.value)}>
+      <label className="workspace-location workspace-location--interactive">
+        {pin}
+        <span className="workspace-location-label">Sucursal activa</span>
+        <select className="workspace-location-select" value={branchId ?? ""} onChange={(e) => setBranchId(e.target.value)}>
+          {branchId === null && <option value="" disabled>Elegí una sucursal</option>}
           {branches.map((b) => (
             <option key={b.id} value={b.id}>{b.name}</option>
           ))}
         </select>
-      </div>
+        <ChevronDown className="workspace-location-chevron" size={15} aria-hidden="true" />
+      </label>
     );
   }
 
@@ -203,6 +216,20 @@ export function Layout({ page, onPageChange, children }: Props) {
   const { profile, signOut } = useAuth();
   const { branchId } = useActiveBranch();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapseDesktopNav, setCollapseDesktopNav] = useState(false);
+  const desktopMenuLabel = collapseDesktopNav ? "Mostrar menú" : "Plegar menú";
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const content = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (menuOpen) closeButton.current?.focus();
+  }, [menuOpen]);
+
+  function closeMenu() {
+    setMenuOpen(false);
+    menuButton.current?.focus();
+  }
   // Pedidos (migración 187): contador en el menú y aviso arriba, solo si la empresa tiene la pantalla.
   const ordersEnabled = canAccessPage(profile, "orders");
   const ordersToday = useOrdersToday(branchId, ordersEnabled);
@@ -217,12 +244,15 @@ export function Layout({ page, onPageChange, children }: Props) {
   const visibleGroups = menus[companySystem(profile)]
     .map((group) => ({ ...group, items: group.items.map((item) => visibleItem(item, allowed)).filter((item): item is VisibleItem => item !== null) }))
     .filter((group) => group.items.length > 0);
-  const currentItem = visibleGroups.flatMap((g) => g.items).find((i) => i.pages.includes(page));
+  const currentItem = visibleGroups.flatMap((group) => group.items).find((item) => item.pages.includes(page));
   const currentTabs = currentItem && currentItem.tabs.length > 1 ? currentItem.tabs : null;
   const currentLabel = currentTabs?.find((t) => t.page === page)?.label ?? currentItem?.label ?? "Patagonia OS";
   function goTo(target: Page) {
     onPageChange(target);
-    setMenuOpen(false);
+    if (menuOpen) {
+      setMenuOpen(false);
+      content.current?.focus();
+    }
   }
   // Si se pasa a un local donde esta pantalla está escondida (ej. Mostrador en la Planta), va a la primera que tenga.
   const hiddenHere = hiddenInBranch(profile, page, branchId);
@@ -232,28 +262,60 @@ export function Layout({ page, onPageChange, children }: Props) {
   }, [hiddenHere, firstHere, onPageChange]);
 
   return (
-    <div className="app-shell">
+    <div className={collapseDesktopNav ? "app-shell patagonia-workspace workspace-nav-collapsed" : "app-shell patagonia-workspace"}>
+      <button type="button" className="workspace-skip no-print" onClick={() => content.current?.focus()}>
+        Ir al contenido
+      </button>
       <header className="mobile-topbar no-print">
-        <button className="mobile-menu-btn" onClick={() => setMenuOpen(true)} aria-label="Abrir menú">
+        <button ref={menuButton} type="button" className="mobile-menu-btn" aria-expanded={menuOpen} aria-controls="workspace-navigation" onClick={() => setMenuOpen(true)} aria-label="Abrir menú">
           <Menu size={22} />
         </button>
         <strong className="mobile-topbar-title">{currentLabel}</strong>
         <span className="mobile-topbar-brand">PATAGONIA OS</span>
       </header>
-      {menuOpen && <div className="drawer-backdrop no-print" onClick={() => setMenuOpen(false)} />}
-      <aside className={menuOpen ? "sidebar open" : "sidebar"}>
+      {menuOpen && <div className="drawer-backdrop no-print" onClick={closeMenu} />}
+      <aside
+        id="workspace-navigation"
+        className={menuOpen ? "sidebar open" : "sidebar"}
+        onKeyDown={(event) => {
+          if (menuOpen && event.key === "Escape") {
+            event.preventDefault();
+            closeMenu();
+          }
+        }}
+      >
         <div>
-          <div className="brand">PATAGONIA OS</div>
-          <div className="branch">
-            {profile?.full_name ?? "Usuario"} · {roleLabel(profile?.role)}
+          <div className="workspace-identity">
+            <span className="workspace-symbol" aria-hidden="true"><Mountain size={21} /></span>
+            <div className="brand">PATAGONIA OS</div>
+            <button
+              type="button"
+              className="workspace-desktop-menu"
+              aria-controls="workspace-navigation-links"
+              aria-expanded={!collapseDesktopNav}
+              aria-label={desktopMenuLabel}
+              title={desktopMenuLabel}
+              onClick={() => setCollapseDesktopNav((collapsed) => !collapsed)}
+            >
+              {collapseDesktopNav ? <Menu size={22} aria-hidden="true" /> : <X size={20} aria-hidden="true" />}
+            </button>
+            <button type="button" className="workspace-drawer-close" ref={closeButton} onClick={closeMenu} aria-label="Cerrar menú">
+              <X size={20} aria-hidden="true" />
+            </button>
           </div>
-          {(profile?.role === "owner" || profile?.role === "admin") && profile?.plan && (
-            <div className="branch" style={{ marginTop: 2 }}>Plan {PLAN_LABELS[profilePlan(profile)]}</div>
-          )}
+          <div className="workspace-account">
+            <strong>{profile?.full_name ?? "Usuario"}</strong>
+            <div className="workspace-account-meta">
+              <span>{roleLabel(profile?.role)}</span>
+              {(profile?.role === "owner" || profile?.role === "admin") && profile?.plan && (
+                <span className="workspace-plan">Plan {PLAN_LABELS[profilePlan(profile)]}</span>
+              )}
+            </div>
+          </div>
           <BranchSwitcher />
         </div>
 
-        <nav>
+        <nav id="workspace-navigation-links" aria-label="Navegación principal">
           {visibleGroups.map((group) => (
             <div key={group.heading ?? "root"} className="nav-group">
               {group.heading && <p className="nav-heading">{group.heading}</p>}
@@ -261,6 +323,7 @@ export function Layout({ page, onPageChange, children }: Props) {
                 <button
                   key={target}
                   className={pages.includes(page) ? "nav-item active" : "nav-item"}
+                  aria-current={pages.includes(page) ? (page === target ? "page" : "location") : undefined}
                   onClick={() => goTo(target)}
                 >
                   <Icon size={19} />
@@ -288,14 +351,14 @@ export function Layout({ page, onPageChange, children }: Props) {
         </div>
       </aside>
 
-      <main className="main-content">
+      <main className="main-content" ref={content} tabIndex={-1}>
         <TrialBanner />
         <NewsBanner onPageChange={onPageChange} />
         {ordersEnabled && page !== "orders" && (
           <OrdersAlert today={ordersToday.today} tomorrow={ordersToday.tomorrow} now={ordersToday.now} onOpen={() => onPageChange("orders")} />
         )}
         {currentTabs && (
-          <div className="page-tabs no-print" role="tablist">
+          <div className="page-tabs no-print" role="tablist" aria-label={currentItem?.label ?? "Vistas de la sección"}>
             {currentTabs.map((t) => (
               <button key={t.page} role="tab" aria-selected={t.page === page} className={t.page === page ? "page-tab active" : "page-tab"} onClick={() => onPageChange(t.page)}>
                 {t.label}

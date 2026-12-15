@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/react";
 import App from "./App";
 import { AuthProvider } from "./features/auth/AuthProvider";
 import "./styles.css";
+import "./workspace.css";
 import { installSerialTabResponder } from "./features/inventory/kretz/serial-tabs";
 import { installTableLabels } from "./lib/table-labels";
 import { registerOfflineCajaIfEnabled } from "./lib/offline-caja";
