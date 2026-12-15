@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { isOfflineCaja, offlineShellReady, readSnapshot, setOfflineCaja } from "../../lib/offline-caja";
+import { isOfflineCaja, offlineShellReady, readCachedSnapshot, setOfflineCaja } from "../../lib/offline-caja";
 
 // Caja sin internet (Supermercado, etapa 5a): prenderla en esta PC y ver qué quedó guardado.
 
@@ -23,7 +23,7 @@ export function OfflineCajaPanel({ branchId, pendingSales }: { branchId: string;
 
   useEffect(() => {
     if (!on) return setSaved(null);
-    void readSnapshot<unknown[]>(`products:${branchId}:active`).then((s) => setSaved(s ? { at: s.savedAt, products: Array.isArray(s.value) ? s.value.length : 0 } : null));
+    void readCachedSnapshot<unknown[]>(`products:${branchId}:active`).then((s) => setSaved(s ? { at: s.savedAt, products: Array.isArray(s.value) ? s.value.length : 0 } : null));
     const t = setInterval(() => setReady(offlineShellReady()), 2000);
     return () => clearInterval(t);
   }, [on, branchId]);
