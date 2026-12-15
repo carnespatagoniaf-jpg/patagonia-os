@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseAmount } from "../../lib/money";
-import { buildDeclared, countIsOk, findPaymentSwaps, parseCountResult, type CountResult } from "./cash-close";
+import { buildDeclared, countIsOk, findPaymentSwaps, parseCountResult, transferTotalsFromSales, type CountResult } from "./cash-close";
 
 const CASH = "acc-efectivo";
 const TRANSFER = "acc-transferencia";
@@ -110,5 +110,22 @@ describe("respuesta del servidor", () => {
     const r = parseCountResult({ attempt: 2, cash_declared: 24000, cash_expected: 25000, cash_difference: -1000, locked: true, accounts: [] });
     assert.equal(r.locked, true);
     assert.equal(r.cashDeclared, 24000);
+  });
+});
+
+describe("transferTotalsFromSales (cierre con 'cierre_transferencia_sola')", () => {
+  const accounts = [{ id: "ef", name: "efectivo" }, { id: "tr", name: "transferencia" }, { id: "tc", name: "tarjeta de credito" }];
+  it("suma lo cobrado por transferencia, sin las ventas anuladas ni otras cuentas", () => {
+    const sales = [
+      { voidedAt: null, payments: [{ accountId: "tr", amount: 1500.5 }, { accountId: "ef", amount: 200 }] },
+      { voidedAt: null, payments: [{ accountId: "tr", amount: 3000 }] },
+      { voidedAt: "2026-12-14", payments: [{ accountId: "tr", amount: 99999 }] },
+      { voidedAt: null, payments: [{ accountId: "tc", amount: 700 }] }
+    ];
+    assert.deepEqual(transferTotalsFromSales(accounts, sales), { tr: 4500.5 });
+  });
+  it("sin ventas por transferencia da 0; sin cuenta de transferencia no llena nada", () => {
+    assert.deepEqual(transferTotalsFromSales(accounts, []), { tr: 0 });
+    assert.deepEqual(transferTotalsFromSales([{ id: "ef", name: "Efectivo" }], []), {});
   });
 });

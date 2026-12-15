@@ -253,6 +253,8 @@ function SaleForBranch() {
   const scaleCloseControl = scaleCloseOverride ?? (profile?.features?.includes("control_balanza") ?? false);
   /** Cierre sin volver atrás (companies.features 'caja_primer_conteo', migración 281; por ahora solo Carnes Patagonia). */
   const firstCountLocked = profile?.features?.includes("caja_primer_conteo") ?? false;
+  // Súper carnes luma (14/12/2026): en el cierre la transferencia viene llena con lo vendido por transferencia.
+  const autoFillTransferClose = profile?.features?.includes("cierre_transferencia_sola") ?? false;
   const [closeDetail, setCloseDetail] = useState<PosShiftSale[]>([]);
   /** Foto de los "Movimiento de caja" (egresos a la caja fuerte, ingresos,
    * traspasos) del turno que se acaba de cerrar -- para que el dueño pueda
@@ -1798,6 +1800,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             onSafeDeposit={publishSafeDeposit}
             scaleCloseControl={scaleCloseControl}
             firstCountLocked={firstCountLocked}
+            autoFillTransferClose={autoFillTransferClose}
             onCreateSupplier={async (name) => (await createSupplier({ name, category: "" })).id}
             onMessage={setMessage}
             publishReceipt={publishMovementReceipt}

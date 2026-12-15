@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import type { TreasuryAccount } from "@patagonia/domain";
-import { parseAmount } from "../../lib/money";
+import { amountInputText, parseAmount } from "../../lib/money";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { formatMoney } from "../shifts/format";
-import { buildDeclared, CLOSE_OK_TOLERANCE, countIsOk, findPaymentSwaps, isOk, type CountResult, type SalePaymentRef } from "./cash-close";
+import { buildDeclared, CLOSE_OK_TOLERANCE, countIsOk, findPaymentSwaps, isOk, transferTotalsFromSales, type CountResult, type SalePaymentRef } from "./cash-close";
 import { changePosSalePaymentAccount, checkPosShiftCount, type PosCashier, type PosShift, type PosShiftSale } from "./pos-shift-service";
 
 // Cierre de caja a ciegas (migración 117). La cajera cuenta el cajón y pone
@@ -32,6 +32,9 @@ export interface BlindCloseFormProps {
   oneShot?: boolean;
   /** Sin "Volver a contar" ni "Cancelar" después de controlar (companies.features 'caja_primer_conteo', 281). */
   firstCountLocked?: boolean;
+  /** La transferencia viene llena con lo vendido por transferencia en el turno y no se toca (companies.features
+   * 'cierre_transferencia_sola'); la cajera cuenta el efectivo y llena lo demás. */
+  autoFillTransfer?: boolean;
 }
 
 function diffClass(diff: number | null) {
@@ -61,6 +64,16 @@ export function BlindCloseForm(p: BlindCloseFormProps) {
   const [fixingPaymentId, setFixingPaymentId] = useState<string | null>(null);
 
   const needsCashier = p.cashiers.length > 0;
+  const autoTransfer = useMemo(
+    () => (p.autoFillTransfer ? transferTotalsFromSales(otherAccounts, p.shiftSales) : {}),
+    [p.autoFillTransfer, otherAccounts, p.shiftSales]
+  );
+  // Lo que se manda al controlar: lo tipeado + la transferencia calculada (manda la calculada).
+  const declaredInputs = useMemo(() => {
+    const out = { ...accountInputs };
+    for (const [id, total] of Object.entries(autoTransfer)) out[id] = amountInputText(total);
+    return out;
+  }, [accountInputs, autoTransfer]);
 
   async function runCheck() {
     setError("");
@@ -68,14 +81,14 @@ export function BlindCloseForm(p: BlindCloseFormProps) {
       setError("Elegí quién cierra la caja y poné su PIN.");
       return;
     }
-    const built = buildDeclared({ cash: cashInput, accounts: accountInputs }, otherAccounts.map((a) => a.id), parseAmount);
+    const built = buildDeclared({ cash: cashInput, accounts: declaredInputs }, otherAccounts.map((a) => a.id), parseAmount);
     if ("error" in built) {
       setError(built.error);
       return;
     }
     if (!isSupabaseConfigured) {
       // Modo demo: sin servidor no hay control, se cierra con lo contado.
-      p.onConfirmClose(built.payload.cash, accountInputs);
+      p.onConfirmClose(built.payload.cash, declaredInputs);
       return;
     }
     setChecking(true);
@@ -163,7 +176,12 @@ export function BlindCloseForm(p: BlindCloseFormProps) {
           Plata en el cajón (efectivo) $
           <input type="text" inputMode="decimal" placeholder="Contá los billetes" value={cashInput} onChange={(e) => setCashInput(e.target.value)} style={{ display: "block", width: "100%", marginTop: 4 }} />
         </label>
-        {otherAccounts.map((a) => (
+        {otherAccounts.map((a) => a.id in autoTransfer ? (
+          <label key={a.id} className="muted" style={{ fontSize: 13 }}>
+            Total de {a.name} $ <span style={{ fontSize: 12 }}>(lo vendido por {a.name} en el turno, se pone solo)</span>
+            <input type="text" readOnly value={formatMoney(autoTransfer[a.id])} style={{ display: "block", width: "100%", marginTop: 4, background: "var(--surface-2, #f4f4f4)" }} />
+          </label>
+        ) : (
           <label key={a.id} className="muted" style={{ fontSize: 13 }}>
             Total de {a.name} $
             <input
