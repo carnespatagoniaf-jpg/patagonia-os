@@ -438,7 +438,7 @@ function SaleForBranch() {
       setProducts(await listProductsForBranch(branchId));
       catalogLoadedAtRef.current = Date.now();
     } catch {
-      // Conservar el catálogo ya cargado en esta sesión durante el corte.
+      setMessage("No se pudo actualizar el catálogo. Si todavía no tenés productos cargados en esta sesión, conectate para obtener una copia local propia.");
     } finally {
       setLoading(false);
     }

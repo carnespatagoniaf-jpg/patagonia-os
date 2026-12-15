@@ -148,7 +148,7 @@ export async function withPendingSalesSync(task: () => Promise<void>): Promise<v
 
 export class OfflineQueueStorageError extends Error {
   constructor(cause?: unknown) {
-    super("La venta no quedó guardada en este equipo: falló el almacenamiento local. El carrito y los datos de cobro siguen abiertos. Reintentá guardar sin volver a cobrar al cliente.", { cause });
+    super("No se pudo guardar la venta. El carrito y los datos de cobro siguen abiertos. Tocá Cobrar de nuevo para registrar la venta.", { cause });
     this.name = "OfflineQueueStorageError";
   }
 }

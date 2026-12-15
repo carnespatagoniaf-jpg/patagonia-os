@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { isNetworkError, isOfflineCaja, readSnapshot, saveSnapshot } from "../../lib/offline-caja";
+import { isNetworkError, isOfflineCaja, readSnapshot, saveSnapshot, setOfflineReadContext } from "../../lib/offline-caja";
 import type { Session, User } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabase } from "../../lib/supabase";
 import { clearStoredPosReceipt } from "../../lib/pos-receipt-storage";
@@ -76,6 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfileState] = useState<UserProfile | null>(isSupabaseConfigured ? null : DEMO_PROFILE);
   // Los ajustes de balanza de la empresa (scale-flags.ts) quedan cargados en el mismo momento que el perfil.
   const setProfile = (next: UserProfile | null) => {
+    setOfflineReadContext(next);
     setScaleFeatures(next?.features);
     setProfileState(next);
   };
@@ -94,8 +95,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // ahí adentro daría siempre su valor viejo del montaje inicial.
   const loadedProfileUserIdRef = useRef<string | null>(null);
 
+  const profileRequestRef = useRef(0);
   async function loadProfile(userId: string) {
     if (!supabase) return;
+    const request = ++profileRequestRef.current;
+    const current = async () => {
+      const { data } = await supabase!.auth.getSession();
+      return request === profileRequestRef.current && data.session?.user.id === userId;
+    };
     // Si el usuario cambió (login con otra cuenta en la misma pestaña, sin
     // pasar por signOut()), limpiar datos de sesión que no están scopeados
     // por empresa -- por ej. el "Último comprobante" de Mostrador, que
@@ -128,7 +135,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Caja sin internet (etapa 5a): sin red, el último perfil guardado en esta PC (solo si la PC lo tiene prendido).
     if (error && isOfflineCaja() && isNetworkError(error)) {
       const snap = await readSnapshot<{ profile: UserProfile; province?: string | null }>(`profile:${userId}`);
-      if (snap) {
+      if (!await current()) return;
+      if (snap && snap.value.profile.id === userId) {
         setIsPlatformAdmin(false);
         setIsScaleSeller(false);
         setCompanyProvince(snap.value.province ?? undefined);
@@ -138,6 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    if (!await current()) return;
     if (error) throw toError(error);
 
     if (!data) {
@@ -148,6 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Si la consulta falló, no se sabe si es admin -- no es lo mismo que
       // "no es admin", y no tiene que terminar en cerrar la sesión.
       if (adminError) throw toError(adminError);
+      if (!await current()) return;
       setIsPlatformAdmin(Boolean(isAdmin));
       setProfile(null);
       // Ni empresa ni admin: puede ser quien vende balanzas (296). Base sin la 296: la función no existe y no es vendedora.
@@ -187,6 +197,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       extraBranchIds = ((extra ?? []) as Array<{ branch_id: string }>).map((r) => r.branch_id).filter((id) => id !== data.branch_id);
     }
     const loaded: UserProfile = { ...(data as unknown as UserProfile), plan: company?.plan, features: company?.features ?? [], extra_branch_ids: extraBranchIds };
+    if (!await current()) return;
     setProfile(loaded);
     loadedProfileUserIdRef.current = userId;
     if (isOfflineCaja()) void saveSnapshot(`profile:${userId}`, { profile: loaded, province: company?.province ?? null });
@@ -234,6 +245,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event === "PASSWORD_RECOVERY") setPasswordRecovery(true);
+      if (nextSession?.user.id !== loadedProfileUserIdRef.current) {
+        profileRequestRef.current++;
+        setOfflineReadContext(null);
+      }
       setSession(nextSession);
       if (signingInRef.current) {
         // signIn() está manejando este login directamente; evitar una
@@ -267,6 +282,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function signIn(email: string, password: string) {
     if (!supabase) throw new Error("Supabase todavía no está configurado.");
+    setProfile(null);
     signingInRef.current = true;
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
@@ -284,6 +300,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function signOut() {
+    profileRequestRef.current++;
+    setOfflineReadContext(null);
     if (supabase) await supabase.auth.signOut(LOCAL_SIGN_OUT);
     setSession(null);
     setProfile(null);
