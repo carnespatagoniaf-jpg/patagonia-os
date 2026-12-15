@@ -1249,15 +1249,38 @@ tr.carcass-missing select { border-color: #b4232a; color: #8c1a20; }
 .admin-features summary { cursor: pointer; font-size: 14px; }
 
 /* Hoy en tus locales (Inicio, dueño/administrador) */
-.owner-today ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
-.owner-today li { border: 1px solid #e5e7eb; border-radius: 12px; padding: 10px 12px; min-width: 0; }
-.owner-today .panel-title h2 { display: flex; align-items: center; gap: 6px; }
-.owner-today-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-bottom: 4px; }
-.owner-today-line { margin: 2px 0 0; font-size: 14px; }
-.owner-today-line.ok { color: #176329; }
-.owner-today-line.warn { color: #8a4b00; }
-.owner-today-line.bad { color: #b42318; font-weight: 600; }
-.owner-today-line.muted { color: #697386; }
+.owner-today .panel-title { gap: 8px 16px; }
+.owner-today .panel-title h2 { display: flex; align-items: center; gap: 7px; }
+.owner-today .panel-title h2 > svg { flex-shrink: 0; }
+.owner-today-total {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px;
+  padding: 5px 10px; border-radius: 8px; background: var(--brand-soft); color: var(--brand-dark); font-size: 12px;
+}
+.owner-today-total strong { font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.owner-today-grid {
+  list-style: none; margin: 0; padding: 0; display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr));
+}
+.owner-today-card {
+  min-width: 0; padding: 12px 14px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--surface);
+}
+.owner-today-card h3 { margin: 0 0 5px; font-size: 14px; font-weight: 750; overflow-wrap: anywhere; }
+.owner-today-line { margin: 2px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.owner-today-line.ok { color: var(--ok); }
+.owner-today-line.warn { color: var(--warn); }
+.owner-today-line.bad { color: var(--danger); font-weight: 650; }
+.owner-today-line.muted { color: var(--muted); }
+.owner-today-voided {
+  display: table; max-width: 100%; margin: 6px 0 0; padding: 3px 7px; border-radius: 6px;
+  background: var(--warn-soft); color: var(--warn); font-size: 12px; overflow-wrap: anywhere;
+}
+.owner-today-sales {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px;
+  margin: 8px 0 0; padding-top: 6px; border-top: 1px solid var(--line-soft);
+  color: var(--muted); font-size: 12px;
+}
+.owner-today-sales strong { color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 /* Pestañas de un botón del menú que junta varias pantallas (Stock/Recetas, Bancos, Contable/Facturas, Reportes, Importar/Exportar) */
 .page-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; border-bottom: 1px solid #e5e7eb; }

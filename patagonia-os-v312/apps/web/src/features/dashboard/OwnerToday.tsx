@@ -44,32 +44,53 @@ export function OwnerToday() {
     };
   }, []);
 
-  if (!rows) return null;
+  return rows ? <OwnerTodaySummary rows={rows} /> : null;
+}
+
+export function OwnerTodaySummary({ rows }: { rows: OwnerTodayRow[] }) {
   const shown = visibleBranches(rows);
   if (shown.length === 0) return null;
   const total = ownerTodayTotal(shown);
 
   return (
-    <section className="panel owner-today">
+    <section className="panel owner-today" aria-labelledby="owner-today-title">
       <div className="panel-title">
-        <h2><Store size={18} /> Hoy en tus locales</h2>
-        {shown.length > 1 && <strong>{formatMoney(total.total)}</strong>}
+        <h2 id="owner-today-title"><Store size={18} aria-hidden="true" /> Hoy en tus locales</h2>
+        <div className="owner-today-total">
+          <span>Ventas de hoy:</span>
+          <strong>{formatMoney(total.total)}</strong>
+        </div>
       </div>
-      <ul>
-        {shown.map((r) => (
-          <li key={r.branchId}>
-            <div className="owner-today-head">
-              <strong>{r.branchName}</strong>
-              <span>
-                {formatMoney(r.salesTotal)}
-                <span className="muted"> · {r.salesCount === 1 ? "1 venta" : `${r.salesCount} ventas`}</span>
-              </span>
-            </div>
-            {ownerTodayLines(r).map((l) => (
-              <p key={l.text} className={`owner-today-line ${l.tone}`}>{l.text}</p>
-            ))}
-          </li>
-        ))}
+      <ul className="owner-today-grid">
+        {shown.map((r) => {
+          const noShiftToday = !r.openSince && r.closesToday === 0 && r.salesCount === 0;
+          const hasActivity = r.voidedCount > 0 || Boolean(r.lastSaleAt);
+          const showSales = r.salesCount > 0 || r.salesTotal !== 0;
+          // Los cierres y sus diferencias conservan el texto, el tono y el umbral existentes.
+          const lines = ownerTodayLines({ ...r, voidedCount: 0 });
+          return (
+            <li key={r.branchId} className="owner-today-card">
+              <h3>{r.branchName}</h3>
+              {lines.map((line, index) => (
+                <p key={line.text} className={`owner-today-line ${line.tone}`}>
+                  {index === 0 && noShiftToday ? (hasActivity ? "Caja cerrada" : "Caja sin abrir") : line.text}
+                </p>
+              ))}
+              {r.voidedCount > 0 && (
+                <p className="owner-today-voided">
+                  {r.voidedCount === 1 ? "1 venta anulada" : `${r.voidedCount} ventas anuladas`}
+                  {" · "}<strong>{formatMoney(r.voidedTotal)}</strong>
+                </p>
+              )}
+              {showSales && (
+                <p className="owner-today-sales">
+                  <strong>{formatMoney(r.salesTotal)}</strong>
+                  <span>{r.salesCount === 1 ? "1 venta" : `${r.salesCount} ventas`}</span>
+                </p>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
