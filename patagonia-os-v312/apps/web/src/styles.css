@@ -1,3 +1,4 @@
+
 :root {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: #18202b;
@@ -8,7 +9,6 @@
 body { margin: 0; min-width: 320px; }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
-
 /* Base pareja para todos los botones y campos (2026-09-30: el dueño veía la
    app "despareja": muchos botones salían con el estilo gris de Windows porque
    solo los que estaban dentro de .cash-banner-form tenían diseño, y
@@ -80,7 +80,7 @@ details > summary { cursor: pointer; }
   text-align: left;
 }
 .nav-item:hover, .nav-item.active { background: #8b1e1e; color: white; }
-.sidebar-footer { display: grid; gap: 6px; }
+.sidebar-footer, .sidebar-branch-actions { display: grid; gap: 6px; }
 /* clip (no hidden): recorta igual pero no es contenedor de scroll, así el total
    de Mostrador y el panel Turno pueden quedar "sticky" mientras baja la página. */
 .main-content { padding: 34px; overflow: hidden; overflow: clip; min-width: 0; }

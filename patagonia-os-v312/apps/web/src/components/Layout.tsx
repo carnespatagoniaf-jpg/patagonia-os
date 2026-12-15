@@ -1,5 +1,6 @@
+
 import { useEffect, useState, type ReactNode } from "react";
-import { LogOut, Menu, PlayCircle } from "lucide-react";
+import { Lock, LogOut, Menu, Pencil, PlayCircle, Plus } from "lucide-react";
 import { envasadoNavGroups, fiambreriaNavGroups, frigoNavGroups, navGroups, repartoNavGroups, supermercadoNavGroups, visibleItem, type VisibleItem } from "./nav";
 import { TUTORIALS_PLAYLIST, tutorialsFor, youtubeUrl } from "./tutorials";
 import { useAuth } from "../features/auth/AuthProvider";
@@ -30,7 +31,7 @@ interface Props {
   children: ReactNode;
 }
 
-function BranchSwitcher() {
+function BranchSwitcher({ actions = false }: { actions?: boolean }) {
   const { branchId, branches, canSwitch, canManage: canManageBranches, setBranchId, addBranch, renameBranch } = useActiveBranch();
   // Sistema de Reparto (246): sin sucursales. Se puede mirar el depósito o un camión, pero no crear ni renombrar acá.
   const { profile } = useAuth();
@@ -44,12 +45,12 @@ function BranchSwitcher() {
 
   const currentName = branches.find((b) => b.id === branchId)?.name;
 
-  if (!canSwitch) {
+  if (!actions && !canSwitch) {
     return currentName ? <div className="branch-switcher-label">{currentName}</div> : null;
   }
 
-  // A cargo de varios locales (plan Empresa), o un Reparto: elige entre los suyos, sin crear ni renombrar.
-  if (!canManage) {
+  // El selector queda arriba; las acciones de administración van al pie del menú.
+  if (!actions) {
     return (
       <div className="branch-switcher">
         <select value={branchId ?? ""} onChange={(e) => setBranchId(e.target.value)}>
@@ -60,6 +61,8 @@ function BranchSwitcher() {
       </div>
     );
   }
+
+  if (!canManage || !canSwitch) return null;
 
   async function handleAdd() {
     try {
@@ -90,36 +93,31 @@ function BranchSwitcher() {
   }
 
   return (
-    <div className="branch-switcher">
-      <select value={branchId ?? ""} onChange={(e) => setBranchId(e.target.value)}>
-        {branches.map((b) => (
-          <option key={b.id} value={b.id}>{b.name}</option>
-        ))}
-      </select>
-
-
-      {showRename ? (
+    <div className="sidebar-branch-actions">
+      <button type="button" className={showRename ? "nav-item active" : "nav-item"} aria-expanded={showRename}
+        onClick={() => { setRenameValue(currentName ?? ""); setShowRename(!showRename); setShowNewForm(false); setError(""); }}>
+        <Pencil size={19} aria-hidden="true" />
+        Cambiar nombre
+      </button>
+      {showRename && (
         <div className="branch-switcher-new">
           <input placeholder="Nuevo nombre" value={renameValue} maxLength={60} onChange={(e) => setRenameValue(e.target.value)} />
           <button className="secondary" disabled={renameBusy} onClick={handleRename}>Guardar</button>
           <button className="secondary" onClick={() => { setShowRename(false); setError(""); }}>Cancelar</button>
         </div>
-      ) : (
-        !showNewForm && (
-          <button className="branch-switcher-add" onClick={() => { setRenameValue(currentName ?? ""); setShowRename(true); setError(""); }}>
-            Cambiar nombre
-          </button>
-        )
       )}
 
-      {showRename ? null : showNewForm ? (
+      <button type="button" className={showNewForm ? "nav-item active" : "nav-item"} aria-expanded={showNewForm}
+        onClick={() => { setShowNewForm(!showNewForm); setShowRename(false); setError(""); }}>
+        <Plus size={19} aria-hidden="true" />
+        Nueva sucursal
+      </button>
+      {showNewForm && (
         <div className="branch-switcher-new">
           <input placeholder="Nombre de la sucursal" value={newName} onChange={(e) => setNewName(e.target.value)} />
           <button className="secondary" onClick={handleAdd}>Guardar</button>
           <button className="secondary" onClick={() => { setShowNewForm(false); setError(""); }}>Cancelar</button>
         </div>
-      ) : (
-        <button className="branch-switcher-add" onClick={() => setShowNewForm(true)}>+ Nueva sucursal</button>
       )}
       {error && <p className="branch-switcher-error">{error}</p>}
     </div>
@@ -151,19 +149,21 @@ function ChangePasswordForm() {
     }
   }
 
-  if (!open) {
-    return (
-      <button className="branch-switcher-add" onClick={() => setOpen(true)}>Cambiar contraseña</button>
-    );
-  }
-
   return (
-    <div className="branch-switcher-new">
-      <input type="password" placeholder="Contraseña nueva" value={password} onChange={(e) => setPassword(e.target.value)} />
-      <input type="password" placeholder="Confirmar" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-      <button className="secondary" disabled={busy} onClick={handleSave}>{busy ? "Guardando…" : "Guardar"}</button>
-      <button className="secondary" onClick={() => { setOpen(false); setMessage(""); }}>Cancelar</button>
-      {message && <p className="branch-switcher-error">{message}</p>}
+    <div>
+      <button type="button" className={open ? "nav-item active" : "nav-item"} aria-expanded={open} onClick={() => { setOpen(!open); setMessage(""); }}>
+        <Lock size={19} aria-hidden="true" />
+        Cambiar contraseña
+      </button>
+      {open && (
+        <div className="branch-switcher-new">
+          <input type="password" placeholder="Contraseña nueva" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <input type="password" placeholder="Confirmar" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          <button className="secondary" disabled={busy} onClick={handleSave}>{busy ? "Guardando…" : "Guardar"}</button>
+          <button className="secondary" onClick={() => { setOpen(false); setMessage(""); }}>Cancelar</button>
+          {message && <p className="branch-switcher-error">{message}</p>}
+        </div>
+      )}
     </div>
   );
 }
@@ -277,7 +277,9 @@ export function Layout({ page, onPageChange, children }: Props) {
           ))}
         </nav>
 
-        <div className="sidebar-footer">
+        <div className="sidebar-footer" role="group" aria-labelledby="sidebar-settings-heading">
+          <p id="sidebar-settings-heading" className="nav-heading">Configuración</p>
+          <BranchSwitcher actions />
           <ChangePasswordForm />
           <button className="nav-item" onClick={() => void signOut()}>
             <LogOut size={19} />
