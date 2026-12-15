@@ -7,6 +7,7 @@ import type { CloseShiftResult, PosShiftAdjustment, PosShiftSale, PosShiftSuppli
 import { formatMoney } from "../shifts/format";
 import { parseAmount } from "../../lib/money";
 import { isThermalPrintSupported } from "./thermal-printer";
+import { ticketDateTime } from "./sale-tickets";
 import { UNIT_LABELS, type MovementReceiptState, type ReceiptState } from "./sale-model";
 import { compareScaleControl } from "./scale-control";
 import type { ScaleControlState } from "./scale-control-service";
@@ -160,7 +161,7 @@ export function CloseSummaryView({ summary, accounts, adjustments, vales, suppli
           <button className="secondary" onClick={() => onPrint()}>Imprimir</button>
         </div>
       </div>
-      <p className="muted print-only-header">Cerrado {new Date().toLocaleString("es-AR", { hourCycle: "h23" })}</p>
+      <p className="muted print-only-header">Cerrado {ticketDateTime(summary.closedAt)}</p>
       <p><strong>Total del turno: {formatMoney(summary.total)}</strong></p>
       <div className="panel" style={{ padding: 14, marginBottom: 16 }}>
         <p className="muted" style={{ margin: 0, marginBottom: 6, fontWeight: 800, textTransform: "uppercase", fontSize: 12 }}>Arqueo de caja</p>

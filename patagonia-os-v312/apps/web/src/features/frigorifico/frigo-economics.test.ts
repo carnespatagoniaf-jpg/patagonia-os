@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NO_ECONOMICS, recPrefillFromSalida, tropaEconomics, type FrigoByproduct, type FrigoDt, type FrigoMedia, type FrigoSalida } from "./frigo-logic";
+import { NO_COMPRA, NO_ECONOMICS, recPrefillFromSalida, tropaEconomics, type FrigoByproduct, type FrigoDt, type FrigoMedia, type FrigoSalida } from "./frigo-logic";
 
 const dt = (p: Partial<FrigoDt> = {}): FrigoDt => ({
   id: "d1", branchId: "b1", dtNumber: "DT-1", dtDate: "2026-11-20", producer: "Productor", renspa: null, origin: null, category: "Novillo",
-  heads: 2, tropa: 101, slaughterDate: "2026-11-21", status: "faenado", notes: null, ...NO_ECONOMICS, ...p
+  heads: 2, tropa: 101, slaughterDate: "2026-11-21", status: "faenado", notes: null, ...NO_ECONOMICS, ...NO_COMPRA, ...p
 });
 const media = (id: string, kg: number, salidaId: string | null = null, tropa = 101): FrigoMedia => ({
-  id, dtId: "d1", tropa, garron: Number(id.slice(1)), slaughterDate: "2026-11-21", animal: 1, side: 1, kg, camaraId: "c1", salidaId
+  id, dtId: "d1", tropa, garron: Number(id.slice(1)), slaughterDate: "2026-11-21", animal: 1, side: 1, kg, camaraId: "c1", salidaId, extGarron: null
 });
 const salida = (id: string, p: Partial<FrigoSalida> = {}): FrigoSalida => ({
   id, number: 7, salidaDate: "2026-11-22", kind: "cliente", customerId: "cli", customerName: "Carnicería B", destBranchName: null, productName: null,

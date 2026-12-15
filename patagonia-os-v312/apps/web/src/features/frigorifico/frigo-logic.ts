@@ -36,7 +36,13 @@ export interface FrigoDt {
   serviceBasis: ServiceBasis | null;
   servicePrice: number | null;
   serviceChargeId: string | null;
+  /** Migración 295: 'compra' = medias compradas en el gancho (frigo_buy_medias), sin faena propia. */
+  originKind: OriginKind;
+  supplierId: string | null;
+  purchaseId: string | null;
 }
+
+export type OriginKind = "faena" | "compra";
 
 /** Cómo se paga la hacienda propia: por kilo vivo, por kilo al gancho o por cabeza. */
 export type PriceBasis = "vivo" | "gancho" | "cabeza";
@@ -54,6 +60,18 @@ export const NO_ECONOMICS: Pick<
   ownerCustomerId: null, liveKg: null, priceBasis: null, price: null, commissionPct: 0, freight: 0, otherCosts: 0,
   serviceBasis: null, servicePrice: null, serviceChargeId: null
 };
+
+/** Valores de la 295 para un DT de una base que todavía no la tiene: todo es faena. */
+export const NO_COMPRA: Pick<FrigoDt, "originKind" | "supplierId" | "purchaseId"> = { originKind: "faena", supplierId: null, purchaseId: null };
+
+export function isCompra(dt: Pick<FrigoDt, "originKind"> | undefined | null): boolean {
+  return dt?.originKind === "compra";
+}
+
+/** La tropa de una media comprada puede no saberse (0). */
+export function tropaLabel(tropa: number): string {
+  return tropa > 0 ? String(tropa) : "—";
+}
 
 export type ByproductKind = "menudencias" | "cuero" | "grasa" | "cabeza" | "patas" | "otro";
 export const BYPRODUCT_KINDS: { id: ByproductKind; label: string; unit: "kg" | "u" }[] = [
@@ -91,6 +109,8 @@ export interface FrigoMedia {
   kg: number;
   camaraId: string;
   salidaId: string | null;
+  /** Migración 295: garrón con el que la trajo el proveedor (compra en el gancho). */
+  extGarron: string | null;
 }
 
 export interface FrigoSalida {
@@ -363,9 +383,37 @@ export function recPrefillFromSalida(salida: FrigoSalida, medias: FrigoMedia[]):
       .sort((a, b) => a[0] - b[0])
       .map(([tropa, r]) => ({
         productName: "Media res",
-        tropa: String(tropa),
+        tropa: tropa > 0 ? String(tropa) : "",
         kilos: String(Math.round(r.kg * 10) / 10).replace(".", ","),
         unidades: String(r.count)
       }))
   };
+}
+
+/* ---------------- Compra en el gancho (migración 295) ---------------- */
+
+export interface CompraRow {
+  kg: string;
+  tropa: string;
+  garron: string;
+  camaraId: string;
+}
+
+/** Filas vacías para cargar N medias, con la tropa y la cámara de arriba. */
+export function compraRows(count: number, tropa: string, camaraId: string): CompraRow[] {
+  return Array.from({ length: Math.max(0, Math.min(1000, Math.floor(count))) }, () => ({ kg: "", tropa, garron: "", camaraId }));
+}
+
+/** Cambia la cantidad de filas sin perder lo ya cargado. */
+export function resizeCompraRows(rows: CompraRow[], count: number, tropa: string, camaraId: string): CompraRow[] {
+  const n = Math.max(0, Math.min(1000, Math.floor(count)));
+  if (n <= rows.length) return rows.slice(0, n);
+  return [...rows, ...compraRows(n - rows.length, tropa, camaraId)];
+}
+
+/** Totales de la compra: kilos de las medias pesadas, lo que sale la carne y con impuestos. */
+export function compraTotals(kgs: number[], pricePerKg: number, tax: number) {
+  const totalKg = Math.round(kgs.filter((k) => k > 0).reduce((t, k) => t + Math.round(k * 10) / 10, 0) * 10) / 10;
+  const lines = Math.round(totalKg * pricePerKg * 100) / 100;
+  return { totalKg, lines, total: Math.round((lines + (tax > 0 ? tax : 0)) * 100) / 100, average: kgs.filter((k) => k > 0).length ? totalKg / kgs.filter((k) => k > 0).length : 0 };
 }
