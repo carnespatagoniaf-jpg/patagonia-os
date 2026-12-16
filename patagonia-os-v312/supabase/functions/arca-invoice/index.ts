@@ -38,6 +38,7 @@
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import forge from "npm:node-forge@1.3.1";
+import { processPosFiscalTasks, type FiscalTaskClaim } from "./pos-fiscal-worker.ts";
 import {
   ARCA_ENDPOINTS,
   arDate,
@@ -114,7 +115,7 @@ function fingerprintOf(cert: forge.pki.Certificate): string {
 
 /** "CUIT 27182448902" → "27182448902" (atributo serialNumber del sujeto). */
 function cuitOf(cert: forge.pki.Certificate): string {
-  const field = cert.subject.attributes.find((a) => a.type === "2.5.4.5");
+  const field = cert.subject.attributes.find((a: { type: string }) => a.type === "2.5.4.5");
   return String(field?.value ?? "").replace(/\D/g, "");
 }
 
@@ -555,6 +556,30 @@ async function authorize(admin: SupabaseClient, companyId: string, invoiceId: st
   return { env: ARCA_ENV, results };
 }
 
+/** Trabajo programado: las RPC limitan las tareas a carnicerías y aíslan cada empresa. */
+function runPosFiscalWorker(admin: SupabaseClient) {
+  return processPosFiscalTasks({
+    claim: async (limit) => {
+      const { data, error } = await admin.rpc("claim_pos_fiscal_tasks", { p_limit: limit });
+      if (error) throw error;
+      return (data ?? []) as FiscalTaskClaim[];
+    },
+    ensure: async (task) => {
+      const { data, error } = await admin.rpc("ensure_pos_fiscal_invoice", { p_task_id: task.id, p_token: task.claim_token });
+      if (error) throw error;
+      return data;
+    },
+    authorize: async (companyId, invoiceId) =>
+      (await authorize(admin, companyId, invoiceId)).results.find((entry: Outcome) => entry.id === invoiceId),
+    finish: async (task, status, message) => {
+      const { error } = await admin.rpc("finish_pos_fiscal_task", {
+        p_task_id: task.id, p_token: task.claim_token, p_status: status, p_error: message
+      });
+      if (error) throw error;
+    }
+  });
+}
+
 // ---------- certificado propio del negocio ----------
 
 async function certStatus(admin: SupabaseClient, companyId: string) {
@@ -649,6 +674,15 @@ Deno.serve(async (req) => {
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
   try {
     const body = await req.json().catch(() => ({}));
+    if (body.action === "process_pos_fiscal_tasks") {
+      const { data: schedule } = await admin.from("pos_fiscal_schedule").select("token").eq("id", 1).maybeSingle();
+      if (!schedule?.token || req.headers.get("x-pos-fiscal-worker-token") !== schedule.token) {
+        throw new UserError("Trabajador fiscal no autorizado.");
+      }
+      const result = await runPosFiscalWorker(admin);
+      await admin.from("pos_fiscal_schedule").update({ last_run_at: new Date().toISOString(), last_result: result }).eq("id", 1);
+      return jsonResponse(result);
+    }
     const who = await caller(req, admin);
     if (body.action === "check") {
       if (who.role !== "owner" && who.role !== "admin") throw new UserError("Solo el dueño o un administrador prueba la conexión.");

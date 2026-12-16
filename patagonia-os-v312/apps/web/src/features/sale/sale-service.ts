@@ -1,5 +1,6 @@
 import { supabase } from "../../lib/supabase";
 import { toError } from "../../lib/supabase-error";
+import type { InvoiceDraft } from "../invoicing/invoicing-view";
 
 export interface CreatePosSaleItemInput {
   productId?: string;
@@ -45,6 +46,8 @@ export interface CreatePosSaleInput {
    * si el servidor ya tiene una venta con esta clave, devuelve esa misma
    * en vez de crear otra, así un reintento nunca duplica la venta. */
   idempotencyKey: string;
+  /** Solo carnicerías: viaja en la misma RPC que registra la venta. */
+  fiscalIntent?: InvoiceDraft;
   /**
    * Papeles de la balanza de esta venta (artículos + TOTAL, migración 119). Con esto la venta va por
    * create_pos_scale_sale, que vuelve a validar todo en el servidor y no deja cobrar dos veces el mismo papel.
@@ -61,7 +64,7 @@ export interface CreatePosSaleResult {
 export async function createPosSale(input: CreatePosSaleInput): Promise<CreatePosSaleResult> {
   if (!supabase) throw new Error("Supabase no está configurado.");
 
-  const { data, error } = await supabase.rpc(input.scale ? "create_pos_scale_sale" : "create_pos_sale", {
+  const { data, error } = await supabase.rpc(input.fiscalIntent?.wanted ? "create_pos_sale_with_fiscal" : input.scale ? "create_pos_scale_sale" : "create_pos_sale", {
     p_branch_id: input.branchId,
     p_items: input.items.map((item) => ({
       ...(item.productId
@@ -79,6 +82,7 @@ export async function createPosSale(input: CreatePosSaleInput): Promise<CreatePo
     p_discount_amount: input.discountAmount,
     p_surcharge_amount: input.surchargeAmount,
     p_idempotency_key: input.idempotencyKey,
+    ...(input.fiscalIntent?.wanted ? { p_fiscal_intent: input.fiscalIntent } : {}),
     ...(input.scale
       ? {
           p_scale_key: input.scale.scaleKey,

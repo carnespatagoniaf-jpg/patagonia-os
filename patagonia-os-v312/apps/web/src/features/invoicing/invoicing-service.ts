@@ -168,6 +168,64 @@ export interface UninvoicedSale {
   createdAt: string;
 }
 
+export interface PosFiscalTask {
+  id: string;
+  saleId: string;
+  status: "pendiente" | "procesando" | "factura_pendiente" | "autorizada" | "rechazada";
+  invoiceId: string | null;
+  customerCondition: InvoiceDraft["customerCondition"];
+  doc: string;
+  name: string;
+  errorMessage: string | null;
+  total: number;
+  createdAt: string;
+}
+
+export async function listPosFiscalTasks(branchId: string, offset = 0): Promise<PosFiscalTask[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from("pos_fiscal_tasks")
+    .select("id,sale_id,status,invoice_id,customer_tax_condition,customer_doc,customer_name,error_message,created_at,pos_sales!inner(total,branch_id)")
+    .eq("pos_sales.branch_id", branchId).in("status", ["pendiente", "procesando", "factura_pendiente", "rechazada"])
+    .order("created_at", { ascending: false }).range(offset, offset + 19);
+  if (error) throw toError(error);
+  const rows = (data ?? []) as unknown as Array<{
+    id: string; sale_id: string; status: PosFiscalTask["status"]; invoice_id: string | null;
+    customer_tax_condition: InvoiceDraft["customerCondition"]; customer_doc: string; customer_name: string;
+    error_message: string | null; created_at: string; pos_sales: { total: number };
+  }>;
+  return rows.map((row) => ({
+    id: row.id, saleId: row.sale_id, status: row.status, invoiceId: row.invoice_id,
+    customerCondition: row.customer_tax_condition, doc: row.customer_doc, name: row.customer_name,
+    errorMessage: row.error_message, total: Number(row.pos_sales.total), createdAt: row.created_at
+  }));
+}
+
+export async function correctPosFiscalTask(taskId: string, draft: InvoiceDraft): Promise<void> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { error } = await supabase.rpc("correct_pos_fiscal_task", {
+    p_task_id: taskId, p_condition: draft.customerCondition, p_doc: draft.doc, p_name: draft.name
+  });
+  if (error) throw toError(error);
+}
+
+export async function resumePosFiscalTask(taskId: string): Promise<{ invoiceId?: string; status: string }> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { data, error } = await supabase.rpc("resume_pos_fiscal_task", { p_task_id: taskId });
+  if (error) throw toError(error);
+  return { invoiceId: data.invoice_id ?? undefined, status: data.status };
+}
+
+export async function listUninvoicedButcherSales(branchId: string, amount = "", offset = 0): Promise<UninvoicedSale[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.rpc("list_uninvoiced_pos_sales", {
+    p_branch_id: branchId, p_amount: amount, p_offset: offset, p_limit: 20
+  });
+  if (error) throw toError(error);
+  return (data ?? []).map((row: { id: string; total: number; created_at: string }) => ({
+    id: row.id, total: Number(row.total), createdAt: row.created_at
+  }));
+}
+
 /** Ventas de Mostrador de los últimos días que no tienen factura (para facturar después de cobrar). */
 export async function listUninvoicedSales(branchId: string, days = 7): Promise<UninvoicedSale[]> {
   if (!supabase) return [];
@@ -194,7 +252,7 @@ export async function listUninvoicedSales(branchId: string, days = 7): Promise<U
   return (sales ?? []).filter((s) => !taken.has(s.id)).map((s) => ({ id: s.id, total: Number(s.total), createdAt: s.created_at }));
 }
 
-export async function requestInvoice(saleId: string, draft: InvoiceDraft): Promise<{ invoiceId: string; letter: InvoiceLetter }> {
+export async function requestInvoice(saleId: string, draft: InvoiceDraft, recoverExisting = false): Promise<{ invoiceId: string; letter: InvoiceLetter }> {
   if (!supabase) throw new Error("Supabase no está configurado.");
   const { data, error } = await supabase.rpc("request_invoice", {
     p_sale_id: saleId,
@@ -202,8 +260,24 @@ export async function requestInvoice(saleId: string, draft: InvoiceDraft): Promi
     p_customer_doc: draft.doc,
     p_customer_name: draft.name
   });
-  if (error) throw toError(error);
+  if (error) {
+    if (recoverExisting) {
+      const existing = await getSaleInvoice(saleId);
+      if (existing && existing.status !== "rechazada") return { invoiceId: existing.id, letter: existing.letter };
+    }
+    throw toError(error);
+  }
   return { invoiceId: data.invoice_id, letter: data.letter };
+}
+
+export async function getSaleInvoice(saleId: string): Promise<Invoice | null> {
+  if (!supabase) return null;
+  const db = supabase;
+  const { data, error } = await selectInvoices((columns) => db.from("invoices").select(columns)
+    .eq("pos_sale_id", saleId).eq("kind", "factura").neq("status", "rechazada")
+    .order("created_at", { ascending: false }).limit(1).maybeSingle());
+  if (error) throw toError(error);
+  return data ? mapInvoice(data) : null;
 }
 
 /** Texto de error de una Edge Function (viene en el cuerpo, no en error.message). */

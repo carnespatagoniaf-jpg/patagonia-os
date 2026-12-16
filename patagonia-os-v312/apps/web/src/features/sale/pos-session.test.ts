@@ -120,6 +120,21 @@ test("dos ventas se suben una sola vez en su turno con reconexiones simultáneas
   assert.deepEqual(queue, []);
 });
 
+test("la venta offline conserva la intención fiscal en el reintento y acepta registros viejos", async () => {
+  const session = new PosSession();
+  const fiscal = pending("con-factura");
+  fiscal.input.fiscalIntent = { wanted: true, customerCondition: "monotributo", doc: "20123456789", name: "Ana" };
+  const legacy = pending("anterior");
+  const received: PendingSale[] = [];
+  await syncPosSession(session, scope.companyId, dependencies({
+    queue: () => [fiscal, legacy],
+    upload: async (sale) => { received.push(sale); return sale.localId; }
+  }));
+  assert.deepEqual(received[0].input.fiscalIntent, fiscal.input.fiscalIntent);
+  assert.equal(received[0].input.idempotencyKey, "con-factura");
+  assert.equal(received[1].input.fiscalIntent, undefined);
+});
+
 test("turno cerrado: reubica solo en la caja de origen y mantiene idempotencia", async () => {
   const session = new PosSession();
   session.confirm({ ...scope, registerNo: 1, branchId: "pantalla-actual" }, shift);

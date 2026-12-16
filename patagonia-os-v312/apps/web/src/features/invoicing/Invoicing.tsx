@@ -14,6 +14,11 @@ import {
   type ArcaCertificateStatus,
   listInvoices,
   listUninvoicedSales,
+  listUninvoicedButcherSales,
+  listPosFiscalTasks,
+  correctPosFiscalTask,
+  resumePosFiscalTask,
+  type PosFiscalTask,
   loadInvoiceItems,
   requestCreditNote,
   requestInvoice,
@@ -46,7 +51,7 @@ import { ArcaSetup } from "./ArcaSetup";
 import { listInWords, missingRemitoIssuerFields } from "./remito-r";
 import { OPEN_FISCAL_KEY } from "../../lib/navigate";
 import { useAuth } from "../auth/AuthProvider";
-import { planAllows } from "../auth/permissions";
+import { companySystem, planAllows } from "../auth/permissions";
 
 // Facturas (factura electrónica ARCA, migraciones 113/121/136, planes Estándar y Full).
 // Pantalla del dueño: datos fiscales, conexión con ARCA, ventas sin factura y
@@ -85,15 +90,22 @@ const STATUS_LABEL: Record<Invoice["status"], string> = { pendiente: "Pendiente"
 export function Invoicing() {
   const { branchId } = useActiveBranch();
   const { profile } = useAuth();
+  const butcher = companySystem(profile) === "comercial" && !profile?.features?.includes("sin_carniceria");
   const [settings, setSettings] = useState<FiscalSettings | null>(null);
   const [form, setForm] = useState<Form>(formFrom(null));
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [sales, setSales] = useState<UninvoicedSale[]>([]);
   const [invoicing, setInvoicing] = useState<{ saleId: string; draft: InvoiceDraft } | null>(null);
   const [saleFilter, setSaleFilter] = useState("");
+  const [salePage, setSalePage] = useState(0);
+  const [tasks, setTasks] = useState<PosFiscalTask[]>([]);
+  const [taskPage, setTaskPage] = useState(0);
   // Por importe: "24656", "24.656" o "24656,00" encuentran la venta de $24.656.
   const filterDigits = saleFilter.replace(/[.\s]/g, "").split(",")[0].replace(/\D/g, "");
-  const filteredSales = filterDigits ? sales.filter((s) => String(Math.round(s.total)).includes(filterDigits)) : sales;
+  const serverFilter = butcher ? filterDigits : "";
+  const serverSalePage = butcher ? salePage : 0;
+  const serverTaskPage = butcher ? taskPage : 0;
+  const filteredSales = butcher ? sales : filterDigits ? sales.filter((s) => String(Math.round(s.total)).includes(filterDigits)) : sales;
   const [loading, setLoading] = useState(isSupabaseConfigured);
   // Llegó desde Clientes → "Remito R" porque faltaban datos (lib/navigate.ts): se abre la sección y se dice qué falta.
   const [fromRemito] = useState(() => {
@@ -134,13 +146,14 @@ export function Invoicing() {
         }
       }
       setInvoices(list);
-      setSales(s?.enabled && branchId ? await listUninvoicedSales(branchId) : []);
+      setSales(s?.enabled && branchId ? butcher ? await listUninvoicedButcherSales(branchId, serverFilter, serverSalePage * 20) : await listUninvoicedSales(branchId) : []);
+      setTasks(s?.enabled && butcher && branchId ? await listPosFiscalTasks(branchId, serverTaskPage * 20) : []);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudo cargar la facturación.");
     } finally {
       setLoading(false);
     }
-  }, [branchId]);
+  }, [branchId, butcher, serverFilter, serverSalePage, serverTaskPage]);
 
   useEffect(() => {
     void reload();
@@ -324,8 +337,15 @@ export function Invoicing() {
     setBusy(true);
     setMessage("");
     try {
-      const result = await requestInvoice(sale.id, invoicing.draft);
-      const outcome = (await authorizeInvoices(result.invoiceId)).find((r) => r.id === result.invoiceId);
+      const result = await requestInvoice(sale.id, invoicing.draft, butcher);
+      let outcome;
+      try { outcome = (await authorizeInvoices(result.invoiceId)).find((r) => r.id === result.invoiceId); }
+      catch (err) {
+        setMessage(`Factura ${result.letter} solicitada; la autorización sigue pendiente (${err instanceof Error ? err.message : "error"}).`);
+        setInvoicing(null);
+        await reload();
+        return;
+      }
       setMessage(
         outcome?.status === "autorizada"
           ? `Factura ${result.letter} por ${formatMoney(sale.total)} autorizada (CAE ${outcome.cae}). Para imprimirla, tocá Imprimir en la lista de abajo.`
@@ -424,7 +444,7 @@ export function Invoicing() {
       {settings?.enabled && (
         <section className="panel" style={{ marginBottom: 18 }}>
           <div className="panel-title">
-            <h2>Ventas sin factura (últimos 7 días)</h2>
+            <h2>{butcher ? "Ventas sin factura" : "Ventas sin factura (últimos 7 días)"}</h2>
             <span>{sales.length}</span>
           </div>
           <p className="muted" style={{ marginTop: -6 }}>Si el cliente pidió la factura después de pagar, buscá su venta por el importe del ticket.</p>
@@ -435,15 +455,15 @@ export function Invoicing() {
             inputMode="decimal"
             placeholder="Importe del ticket (ej. 24656)"
             value={saleFilter}
-            onChange={(e) => setSaleFilter(e.target.value)}
+            onChange={(e) => { setSaleFilter(e.target.value); setSalePage(0); }}
             style={{ width: 260, marginBottom: 8 }}
           />
           {sales.length === 0 && <p className="muted">No hay ventas sin factura.</p>}
           {filteredSales.length === 0 && sales.length > 0 && <p className="muted">Ninguna venta sin factura con ese importe.</p>}
-          {filteredSales.length > SALES_SHOWN && (
+          {!butcher && filteredSales.length > SALES_SHOWN && (
             <p className="muted" style={{ fontSize: 12 }}>Mostrando las {SALES_SHOWN} más recientes de {filteredSales.length}. Escribí el importe para encontrar otra.</p>
           )}
-          {filteredSales.slice(0, SALES_SHOWN).map((sale) => (
+          {(butcher ? filteredSales : filteredSales.slice(0, SALES_SHOWN)).map((sale) => (
             <div key={sale.id} className="list-row" style={{ flexWrap: "wrap" }}>
               <span>
                 {new Date(sale.createdAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short", hourCycle: "h23" })} · <strong>{formatMoney(sale.total)}</strong>
@@ -459,6 +479,53 @@ export function Invoicing() {
               )}
             </div>
           ))}
+          {butcher && <div style={{ display: "flex", gap: 8 }}>
+            <button className="secondary" disabled={salePage === 0 || loading} onClick={() => setSalePage((page) => page - 1)}>Anterior</button>
+            <span>Página {salePage + 1}</span>
+            <button className="secondary" disabled={sales.length < 20 || loading} onClick={() => setSalePage((page) => page + 1)}>Siguiente</button>
+          </div>}
+        </section>
+      )}
+
+      {butcher && settings?.enabled && (
+        <section className="panel" style={{ marginBottom: 18 }}>
+          <div className="panel-title"><h2>Facturas de Mostrador por resolver</h2><span>{tasks.length}</span></div>
+          <p className="muted">La venta ya está registrada. Las pendientes se procesan desde el servidor; los rechazos necesitan corrección.</p>
+          <button className="secondary" onClick={() => void reload()}>Actualizar</button>
+          {tasks.map((task) => (
+            <div key={task.id} className="list-row" style={{ flexWrap: "wrap" }}>
+              <span>{new Date(task.createdAt).toLocaleString("es-AR")} · {formatMoney(task.total)} · {task.status === "rechazada" ? "Rechazada" : task.invoiceId ? "Factura pendiente de autorización" : "Factura pendiente de solicitar"}
+                {task.errorMessage ? `: ${task.errorMessage}` : ""}</span>
+              {task.invoiceId && task.status !== "rechazada" && <button className="secondary" disabled={busy} onClick={() => void handleRetry(task.invoiceId!)}>Reintentar autorización</button>}
+              {!task.invoiceId && task.status !== "rechazada" && <button className="secondary" disabled={busy || task.status === "procesando"} onClick={() => void (async () => {
+                setBusy(true);
+                try {
+                  const resumed = await resumePosFiscalTask(task.id);
+                  setMessage(resumed.invoiceId ? "Solicitud fiscal recuperada. La autorización continúa pendiente." : "Otra caja está procesando esta factura.");
+                  await reload();
+                } catch (err) { setMessage(err instanceof Error ? err.message : "No se pudo retomar la tarea."); }
+                finally { setBusy(false); }
+              })()}>Solicitar ahora</button>}
+              {task.status === "rechazada" && (invoicing?.saleId === task.saleId ? (
+                <div style={{ flexBasis: "100%" }}>
+                  <InvoiceRequestFields issuer={settings.taxCondition} draft={invoicing.draft} total={task.total} onChange={(draft) => setInvoicing({ saleId: task.saleId, draft })} />
+                  <button disabled={busy} onClick={() => void (async () => {
+                    const error = invoiceDraftError(settings.taxCondition, invoicing.draft, task.total);
+                    if (error) { setMessage(error); return; }
+                    setBusy(true);
+                    try { await correctPosFiscalTask(task.id, invoicing.draft); setInvoicing(null); setMessage("Datos corregidos; la factura se volverá a procesar."); await reload(); }
+                    catch (err) { setMessage(err instanceof Error ? err.message : "No se pudo corregir."); }
+                    finally { setBusy(false); }
+                  })()}>Guardar corrección</button>
+                </div>
+              ) : <button className="secondary" onClick={() => setInvoicing({ saleId: task.saleId, draft: { wanted: true, customerCondition: task.customerCondition, doc: task.doc, name: task.name } })}>Corregir</button>)}
+            </div>
+          ))}
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="secondary" disabled={taskPage === 0 || loading} onClick={() => setTaskPage((page) => page - 1)}>Anterior</button>
+            <span>Página {taskPage + 1}</span>
+            <button className="secondary" disabled={tasks.length < 20 || loading} onClick={() => setTaskPage((page) => page + 1)}>Siguiente</button>
+          </div>
         </section>
       )}
 

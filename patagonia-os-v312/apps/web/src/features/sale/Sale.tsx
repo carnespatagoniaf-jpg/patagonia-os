@@ -10,7 +10,7 @@ import { isSupabaseConfigured } from "../../lib/supabase";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { hasScaleFlag, SCALE_FLAG } from "../scales/scale-flags";
-import { can, deliveryEnabled, isSupermercado, planAllows } from "../auth/permissions";
+import { can, companySystem, deliveryEnabled, isSupermercado, planAllows } from "../auth/permissions";
 import { barcodeMap, type ProductBarcode } from "../products/barcode-scan";
 import { listBarcodes } from "../products/barcodes-service";
 import { readRegisterNo, saveRegisterNo } from "./register-no";
@@ -1040,6 +1040,8 @@ function SaleForBranch() {
       let queuedOffline = false;
       let saleId: string | null = null;
       const invoiceSnapshot = invoiceDraft;
+      const butcherInvoice = wantsInvoice && companySystem(profile) === "comercial" && !profile?.features?.includes("sin_carniceria");
+      if (butcherInvoice) salePayload.fiscalIntent = { ...invoiceSnapshot };
       try {
         let result;
         try {
@@ -1108,23 +1110,38 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       let invoiceText = "";
       if (wantsInvoice) {
         if (queuedOffline || !saleId) {
-          invoiceText = " La factura NO se pidió (sin conexión): cuando vuelva internet, pedila en Facturas → Ventas sin factura.";
+          invoiceText = butcherInvoice
+            ? " Venta pendiente de subir; los datos de la factura quedaron guardados y se procesarán al reconectar."
+            : " La factura NO se pidió (sin conexión): cuando vuelva internet, pedila en Facturas → Ventas sin factura.";
         } else {
           try {
-            const inv = await requestInvoice(saleId, invoiceSnapshot);
-            const result = (await authorizeInvoices(inv.invoiceId)).find((r) => r.id === inv.invoiceId);
+            const inv = await requestInvoice(saleId, invoiceSnapshot, butcherInvoice);
+            let result;
+            try {
+              result = (await authorizeInvoices(inv.invoiceId)).find((r) => r.id === inv.invoiceId);
+            } catch (err) {
+              invoiceText = ` Factura ${inv.letter} solicitada; la autorización está pendiente (${err instanceof Error ? err.message : "error"}). Se retoma desde Facturas.`;
+            }
             if (result?.status === "autorizada" && fiscal) {
-              const full = await getInvoice(inv.invoiceId);
-              const print = full ? invoicePrintFrom(full, fiscal) : null;
-              if (print) newReceipt.invoice = print;
-              invoiceText = ` Factura ${inv.letter} autorizada por ARCA (CAE ${result.cae}).`;
+              try {
+                const full = await getInvoice(inv.invoiceId);
+                const print = full ? invoicePrintFrom(full, fiscal) : null;
+                if (print) newReceipt.invoice = print;
+                invoiceText = ` Factura ${inv.letter} autorizada por ARCA (CAE ${result.cae}).${print ? "" : " Recuperá el comprobante desde Facturas."}`;
+              } catch (err) {
+                invoiceText = ` Factura ${inv.letter} autorizada por ARCA (CAE ${result.cae}); no se pudo preparar la impresión (${err instanceof Error ? err.message : "error"}). Reimprimila desde Facturas.`;
+              }
             } else if (result?.status === "rechazada") {
-              invoiceText = ` La venta se cobró, pero ARCA rechazó la factura: ${result.message ?? "sin motivo"} Pedila de nuevo en Facturas → Ventas sin factura.`;
-            } else {
-              invoiceText = ` Factura ${inv.letter} pedida, pero ARCA todavía no respondió${result?.message ? ` (${result.message})` : ""}. Se reintenta desde Facturas; ahí la reimprimís.`;
+              invoiceText = ` La venta se cobró, pero ARCA rechazó la factura: ${result.message ?? "sin motivo"} Corregí los datos en Facturas.`;
+            } else if (result) {
+              invoiceText = ` Factura ${inv.letter} solicitada, pendiente de autorización${result.message ? ` (${result.message})` : ""}. Se retoma desde Facturas.`;
+            } else if (!invoiceText) {
+              invoiceText = ` Factura ${inv.letter} solicitada, pendiente de autorización. Se retoma desde Facturas.`;
             }
           } catch (err) {
-            invoiceText = ` La venta se cobró, pero la factura no se pudo pedir (${err instanceof Error ? err.message : "error"}). Pedila en Facturas → Ventas sin factura.`;
+            invoiceText = butcherInvoice
+              ? ` La venta quedó registrada con la tarea fiscal guardada. No se pudo confirmar la solicitud (${err instanceof Error ? err.message : "error"}); se retomará desde el servidor.`
+              : ` La venta se cobró, pero la factura no se pudo pedir (${err instanceof Error ? err.message : "error"}). Pedila en Facturas → Ventas sin factura.`;
           }
         }
       }
@@ -1163,7 +1180,10 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       // antes de refrescar stock/turno, y un error de impresión nunca se
       // muestra como "no se pudo registrar la venta".
       void autoPrintReceipt(newReceipt).catch((err) => {
-        setMessage(err instanceof Error ? `La venta se cobró, pero el ticket no salió: ${err.message}` : "La venta se cobró, pero el ticket no salió.");
+        const detail = err instanceof Error ? `: ${err.message}` : ".";
+        setMessage(newReceipt.invoice
+          ? `La factura ya está autorizada por ARCA (CAE ${newReceipt.invoice.cae}), pero no se pudo imprimir${detail} Reimprimila desde Facturas.`
+          : `La venta se cobró, pero el ticket no salió${detail}`);
       });
       // Puntos (258): se suman (y se descuenta lo canjeado) con la venta ya guardada. Sin conexión no hay número de
       // venta: no se suman y el canje queda sin descontar (se avisa para cargarlo a mano).

@@ -12,6 +12,7 @@ export interface PendingSale {
   localId: string;
   createdAt: string;
   input: CreatePosSaleInput;
+  /** input.fiscalIntent es opcional: las ventas anteriores a la migración no lo tienen. */
   status: "pending" | "error";
   errorMessage?: string;
   /** Empresa del usuario que la cobró -- si en esta PC después entra
