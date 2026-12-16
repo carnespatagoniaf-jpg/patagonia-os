@@ -10,7 +10,7 @@ import { isSupabaseConfigured } from "../../lib/supabase";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { hasScaleFlag, SCALE_FLAG } from "../scales/scale-flags";
-import { can, deliveryEnabled, isSupermercado, planAllows } from "../auth/permissions";
+import { can, companySystem, deliveryEnabled, isSupermercado, planAllows } from "../auth/permissions";
 import { barcodeMap, type ProductBarcode } from "../products/barcode-scan";
 import { listBarcodes } from "../products/barcodes-service";
 import { readRegisterNo, saveRegisterNo } from "./register-no";
@@ -34,7 +34,7 @@ import { deletePosShiftOutflow, getEmployeeDiscount, listPosShiftVales, type Pos
 import { createPosSale, type CreatePosSaleInput } from "./sale-service";
 import { repeatedPaperTime } from "../scales/sale/scale-sale-service";
 import { authorizeInvoices, getFiscalSettings, getInvoice, invoicePrintFrom, requestInvoice, type FiscalSettings } from "../invoicing/invoicing-service";
-import { emptyInvoiceDraft, invoiceDraftError, type InvoiceDraft } from "../invoicing/invoicing-view";
+import { emptyInvoiceDraft, invoiceDraftError, toOfflineInvoiceDraft, type InvoiceDraft } from "../invoicing/invoicing-view";
 import { InvoiceRequestFields } from "../invoicing/InvoiceRequestFields";
 import { subscribePendingSales, addPendingSale, getPendingSales, isRetryableError, removePendingSale, type PendingSale } from "./offline-queue";
 import { closePosShift, deletePosShiftAdjustment, getConfirmedOpenPosShift, listPosCashiers, listPosShiftAdjustments, listPosShiftSupplierPayments, type PosShiftSupplierPayment, listPosShiftSales, openPosShift, voidPosSale, hasPosVoidPin, type CloseShiftResult, type PosCashier, type PosShift, type PosShiftAdjustment, type PosShiftSale, type SafeDepositResult } from "./pos-shift-service";
@@ -1040,6 +1040,7 @@ function SaleForBranch() {
       let queuedOffline = false;
       let saleId: string | null = null;
       const invoiceSnapshot = invoiceDraft;
+      const saveInvoiceDraftOffline = wantsInvoice && companySystem(profile) === "comercial" && !profile?.features?.includes("sin_carniceria");
       try {
         let result;
         try {
@@ -1067,7 +1068,10 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         if (!isRetryableError(err)) throw err;
         // Si falla la escritura, sale al catch exterior antes de emitir, limpiar
         // el ticket o descontar stock. Las refs de idempotencia y cobro se conservan.
-        await addPendingSale(salePayload, { companyId: profile?.company_id, total, ...(wantsRemito ? { remito: { name: remitoSnapshot.name, doc: remitoSnapshot.doc } } : {}), ...(supermercado ? { promos: promoUsage(promoSnapshot) } : {}) });
+        const pendingPayload = saveInvoiceDraftOffline
+          ? { ...salePayload, offlineInvoiceDraft: toOfflineInvoiceDraft(invoiceSnapshot) }
+          : salePayload;
+        await addPendingSale(pendingPayload, { companyId: profile?.company_id, total, ...(wantsRemito ? { remito: { name: remitoSnapshot.name, doc: remitoSnapshot.doc } } : {}), ...(supermercado ? { promos: promoUsage(promoSnapshot) } : {}) });
         queuedOffline = true;
       }
 
@@ -1108,7 +1112,9 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       let invoiceText = "";
       if (wantsInvoice) {
         if (queuedOffline || !saleId) {
-          invoiceText = " La factura NO se pidió (sin conexión): cuando vuelva internet, pedila en Facturas → Ventas sin factura.";
+          invoiceText = queuedOffline && saveInvoiceDraftOffline
+            ? " La factura no se pidió. Guardamos los datos: cuando se suba la venta, buscala en Facturas → Ventas sin factura y elegí Facturar."
+            : " La factura NO se pidió (sin conexión): cuando vuelva internet, pedila en Facturas → Ventas sin factura.";
         } else {
           try {
             const inv = await requestInvoice(saleId, invoiceSnapshot);
