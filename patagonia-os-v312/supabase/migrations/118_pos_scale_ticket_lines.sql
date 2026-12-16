@@ -63,8 +63,8 @@ begin
   if position(v_a1 in v_def) = 0 then raise exception '118: no se encontró el punto de %', v_step; end if;
   v_new := replace(v_def, v_a1, v_b1);
   v_step := 'inserción';
-  if position(v_a2 in v_new) = 0 then raise exception '118: no se encontró el punto de %', v_step; end if;
-  v_new := replace(v_new, v_a2, v_b2);
+  if position(replace(v_a2, E'\r\n', E'\n') in v_new) = 0 then raise exception '118: no se encontró el punto de %', v_step; end if;
+  v_new := replace(v_new, replace(v_a2, E'\r\n', E'\n'), replace(v_b2, E'\r\n', E'\n'));
   execute v_new;
 end
 $mig$;
