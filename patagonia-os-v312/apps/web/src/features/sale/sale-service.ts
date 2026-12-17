@@ -1,5 +1,6 @@
 import { supabase } from "../../lib/supabase";
 import { toError } from "../../lib/supabase-error";
+import type { OfflineInvoiceDraft } from "../invoicing/invoicing-view";
 
 export interface CreatePosSaleItemInput {
   productId?: string;
@@ -45,6 +46,8 @@ export interface CreatePosSaleInput {
    * si el servidor ya tiene una venta con esta clave, devuelve esa misma
    * en vez de crear otra, así un reintento nunca duplica la venta. */
   idempotencyKey: string;
+  /** Solo se agrega a la venta que quedó en la cola offline. No solicita factura. */
+  offlineInvoiceDraft?: OfflineInvoiceDraft;
   /**
    * Papeles de la balanza de esta venta (artículos + TOTAL, migración 119). Con esto la venta va por
    * create_pos_scale_sale, que vuelve a validar todo en el servidor y no deja cobrar dos veces el mismo papel.
@@ -61,7 +64,10 @@ export interface CreatePosSaleResult {
 export async function createPosSale(input: CreatePosSaleInput): Promise<CreatePosSaleResult> {
   if (!supabase) throw new Error("Supabase no está configurado.");
 
-  const { data, error } = await supabase.rpc(input.scale ? "create_pos_scale_sale" : "create_pos_sale", {
+  const route = input.offlineInvoiceDraft
+    ? "create_pos_sale_with_offline_invoice_draft"
+    : input.scale ? "create_pos_scale_sale" : "create_pos_sale";
+  const { data, error } = await supabase.rpc(route, {
     p_branch_id: input.branchId,
     p_items: input.items.map((item) => ({
       ...(item.productId
@@ -79,6 +85,7 @@ export async function createPosSale(input: CreatePosSaleInput): Promise<CreatePo
     p_discount_amount: input.discountAmount,
     p_surcharge_amount: input.surchargeAmount,
     p_idempotency_key: input.idempotencyKey,
+    ...(input.offlineInvoiceDraft ? { p_invoice_draft: input.offlineInvoiceDraft } : {}),
     ...(input.scale
       ? {
           p_scale_key: input.scale.scaleKey,

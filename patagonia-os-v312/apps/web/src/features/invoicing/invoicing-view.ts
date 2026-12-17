@@ -55,6 +55,12 @@ export interface InvoiceDraft {
   name: string;
 }
 
+export type OfflineInvoiceDraft = Pick<InvoiceDraft, "customerCondition" | "doc" | "name">;
+
+export function toOfflineInvoiceDraft({ customerCondition, doc, name }: InvoiceDraft): OfflineInvoiceDraft {
+  return { customerCondition, doc, name };
+}
+
 export const emptyInvoiceDraft = (): InvoiceDraft => ({ wanted: false, customerCondition: "consumidor_final", doc: "", name: "" });
 
 /** null si se puede pedir; si no, el motivo en palabras de la cajera. */
