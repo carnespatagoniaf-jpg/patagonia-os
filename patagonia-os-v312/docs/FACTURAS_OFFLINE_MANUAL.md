@@ -8,8 +8,8 @@ En **Facturas → Ventas sin factura → Facturar**, el formulario existente pre
 
 ## Preparación y pruebas
 
-- La migración de esta rama es **303**, no la 301 experimental ni la 302 del piloto de balanzas. No depende de ellas ni las borra. Si la 301 se aplicó antes en pruebas, su trabajador no lee los borradores de la 303. Revisar que futuras ramas no intenten introducir migraciones anteriores después de la 303.
-- Primero probar con la 303 en una base local descartable. Al preparar una publicación futura, confirmar que la 303 se aplicó en la base de destino antes de habilitar el frontend nuevo. No aplicar migraciones ni desplegar para la prueba local.
-- SQL: `tests/sql/303_pos_offline_invoice_drafts.sql` comprueba cobro, reintento, borrador por empresa y rol, y ausencia de factura hasta que se usa la operación manual. No llama a ARCA.
+- La migración de esta rama es **301_pos_offline_invoice_drafts**. No depende de la 301 experimental (`301_pos_fiscal_tasks`) ni de la 302 del piloto de balanzas. No incluir las dos migraciones con número 301 en una misma rama.
+- Primero probar con esta 301 en una base local descartable. Antes del despliegue, verificar `301_pos_offline_invoice_drafts` en la base de destino. Si la base de pruebas ya registró `301_pos_fiscal_tasks` o `303_pos_offline_invoice_drafts`, no reaplicar ni editar su registro a mano: seleccionar una base de prueba limpia o acordar la conciliación antes de usar el despliegue automático. No aplicar migraciones ni desplegar para la prueba local.
+- SQL: `tests/sql/301_pos_offline_invoice_drafts.sql` comprueba cobro, reintento, borrador por empresa y rol, y ausencia de factura hasta que se usa la operación manual. No llama a ARCA.
 - Navegador local: `node tests/e2e/pos-offline-invoice-manual.local.mjs` usa IndexedDB y la pantalla de Facturas con Supabase y ARCA simulados.
 - Prueba manual en entorno ficticio: Mostrador ya abierto, cargar producto y marcar Factura; desconectar, cobrar una sola vez, reconectar y esperar el guardado. Confirmar que no hay factura. Ir a **Ventas sin factura**, tocar **Facturar** y verificar el formulario precargado. Cancelar no debe crear factura. Volver a abrir, ajustar un dato y verificar que **Pedir factura** usa el dato corregido. Además, comprobar una venta online y una offline sin Factura, sin usar comprobantes reales.

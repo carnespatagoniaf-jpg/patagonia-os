@@ -1,5 +1,5 @@
 -- Borrador fiscal de una venta cobrada offline. No es una factura ni programa su emisión.
--- Independiente de la 301 experimental: esa migración no forma parte de este cambio.
+-- No incluye la variante experimental 301_pos_fiscal_tasks: es una migración distinta.
 create table public.pos_offline_invoice_drafts (
   sale_id uuid primary key references public.pos_sales(id) on delete cascade,
   customer_condition text not null check (customer_condition in ('consumidor_final','responsable_inscripto','monotributo','exento')),
@@ -78,4 +78,4 @@ revoke all on function public.get_pos_offline_invoice_draft(uuid) from public, a
 grant execute on function public.get_pos_offline_invoice_draft(uuid) to authenticated;
 
 notify pgrst, 'reload schema';
-insert into public.schema_migrations(version) values ('303_pos_offline_invoice_drafts') on conflict do nothing;
+insert into public.schema_migrations(version) values ('301_pos_offline_invoice_drafts') on conflict do nothing;
