@@ -12,6 +12,8 @@ import { NetQuickConnect } from "./network/NetQuickConnect";
 import { netWatchText, useNetScaleWatch } from "./network/net-watch";
 import { choiceForPort } from "./network/net-wizard";
 import { LabelTestBox } from "./LabelTestBox";
+import { StandardBarcodeBench } from "./StandardBarcodeBench";
+import { benchPermitted } from "./engine/standard-barcode-bench";
 import type { Product } from "@patagonia/domain";
 import { adaptersForChoice } from "./engine/live";
 import { ALREADY_SAME, friendlyKind, friendlyMessage } from "./engine/friendly";
@@ -405,6 +407,7 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
 
       {showList && (
         <div className="my-scale-body">
+          {benchPermitted(import.meta.env.DEV, import.meta.env.MODE, import.meta.env.VITE_SCALE_BARCODE_BENCH, isSupabaseConfigured) && <StandardBarcodeBench products={products} branchId={branchId} />}
           {loaded && list.length === 0 && <p className="my-scale-status">Todavía no agregaste ninguna balanza.</p>}
           {list.length > 0 && (
             <ul className="my-scale-list">

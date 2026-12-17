@@ -2,7 +2,7 @@ import { Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Product } from "@patagonia/domain";
 import { marginPercent } from "@patagonia/domain";
 import { LOW_MARGIN_ALERT } from "./price-tools";
-import { demoProducts } from "../../lib/demo-data";
+import { demoCatalog } from "../scales/standard-bench-catalog";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useBranchZone } from "../pricing/useBranchZone";
@@ -131,7 +131,7 @@ export function Inventory() {
   const { branchId, activeBranch } = useActiveBranch();
   const { profile } = useAuth();
 
-  const [products, setProducts] = useState<Product[]>(isSupabaseConfigured ? [] : demoProducts);
+  const [products, setProducts] = useState<Product[]>(isSupabaseConfigured ? [] : demoCatalog);
   // A la balanza de este local van los precios de su zona (plan Empresa, migración 192); Stock edita el precio general.
   const branchZone = useBranchZone(branchId);
   const scaleProducts = branchZone.withZonePrices(products);

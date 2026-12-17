@@ -1,4 +1,6 @@
 import type { SystelClient } from "./systel-client";
+import { buildSystelWeighedFormat } from "../../scales/engine/standard-native-format";
+import type { ItemBarcodeFormat } from "../../scales/sale/standard-item-barcode";
 import { describeSystelError } from "./systel-frame";
 import { LAYOUT_INFO, pluEanSetting, type SystelLayout } from "./systel-plu";
 
@@ -112,11 +114,36 @@ export function sameIgnoringLotePadding(a: string, b: string, i: number, end: nu
 }
 
 export async function rewriteProductBarcode(client: SystelClient, layout: SystelLayout, number: number, saleType: string, mode: TypeByteMode = "binario"): Promise<BarcodeRewriteResult> {
-  const base = { number, before: null as string | null, after: null as string | null };
   const target = targetCodeFor(saleType);
-  if (!target) return { ...base, verdict: "no_soportado", ok: false, detail: `forma de venta "${saleType}" sin código definido` };
+  if (!target) return { ...emptyRewrite(number), verdict: "no_soportado", ok: false, detail: `forma de venta "${saleType}" sin código definido` };
+  return rewriteBarcode(client, layout, number, target, mode);
+}
+
+function emptyRewrite(number: number) {
+  return { number, before: null, after: null };
+}
+
+/** Candidato por PLU para Cuora Max. No modifica E_P, unitarios ni TOTAL. Solo validado con simulador. */
+export async function rewriteStandardSystelWeighedBarcode(
+  client: SystelClient, layout: SystelLayout, number: number, expectedCode: number, format: ItemBarcodeFormat, mode: TypeByteMode,
+): Promise<BarcodeRewriteResult> {
+  const target = buildSystelWeighedFormat(format);
+  if (layout === "cuora2" || !target || format.pluDigits !== 5 || format.gramsDigits !== 5 ||
+      !Number.isInteger(expectedCode) || expectedCode < 1 || expectedCode > Math.min(99999, LAYOUT_INFO[layout].maxCode)) {
+    return { ...emptyRewrite(number), verdict: "no_soportado", ok: false, detail: "modelo, formato o código de artículo incompatible" };
+  }
+  return rewriteBarcode(client, layout, number, target, mode, expectedCode);
+}
+
+async function rewriteBarcode(
+  client: SystelClient, layout: SystelLayout, number: number, target: string, mode: TypeByteMode, expectedCode?: number,
+): Promise<BarcodeRewriteResult> {
+  const base = emptyRewrite(number);
   const current = await client.readPlu(layout, number);
   if (!current) return { ...base, verdict: "sin_lectura", ok: false, detail: "no se pudo leer el producto; no se escribió nada" };
+  if (expectedCode !== undefined && (current.code !== expectedCode || (current.saleType !== "P" && current.saleType !== "C"))) {
+    return { ...base, before: current.raw, verdict: "no_soportado", ok: false, detail: "el código impreso no corresponde al artículo pesado esperado" };
+  }
   const ean = pluEanSetting(current.raw);
   if (ean.type === 1 && ean.config === target) return { ...base, before: current.raw, after: current.raw, verdict: "ya_estaba", ok: true, detail: `ya tenía ${target}` };
   const data = buildBarcodeRewrite(current.raw, layout, target, mode);

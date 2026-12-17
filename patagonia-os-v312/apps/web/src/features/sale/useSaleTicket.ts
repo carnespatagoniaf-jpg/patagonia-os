@@ -8,6 +8,8 @@ import type { ProductCategory } from "../inventory/product-categories-service";
 import { parseTicketTotalBarcode, parseWeightBarcode, TICKET_TOTAL_CONFIRM_FROM, type ScaleConfig } from "./scale-config-service";
 import { isWeightScaleEnabled, readScaleWeight } from "./scale-weight";
 import { labelWeightProblem, MAX_COUNTER_SCALE_KG, resolveScan } from "./scan-resolve";
+import { benchFormatForCheckout, benchPermitted } from "../scales/engine/standard-barcode-bench";
+import { resolveStandardCheckout } from "../scales/sale/standard-checkout";
 import { boxProblem, boxTicket, resolveBoxScan } from "./box-label";
 import { useBoxLabelFormats } from "./box-label-service";
 import { noteLabelRead } from "../scales/label-read";
@@ -520,7 +522,11 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
     // propia línea (cada caja pesa distinto). Solo si la empresa cargó el formato, el código no es un producto, el
     // número de caja tiene producto (si no, null y sigue como siempre) y no es una etiqueta de la balanza de un
     // producto que existe (con los números del medio libres, una etiqueta "20…" también tiene forma de caja).
-    const box = boxFormats.length > 0 && !products.some((p) => (p.active ?? true) && p.code === raw) ? resolveBoxScan(raw, boxFormats, products) : null;
+    const standard = resolveStandardCheckout(raw, products, benchFormatForCheckout(
+      !supermarketKeys && benchPermitted(import.meta.env.DEV, import.meta.env.MODE, import.meta.env.VITE_SCALE_BARCODE_BENCH, isSupabaseConfigured),
+      scaleBranchId,
+    ));
+    const box = !standard && boxFormats.length > 0 && !products.some((p) => (p.active ?? true) && p.code === raw) ? resolveBoxScan(raw, boxFormats, products) : null;
     if (box && resolveScan(raw, products, scaleConfig).type !== "label") {
       setSearch("");
       setHighlightedIndex(-1);
@@ -540,7 +546,7 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
     }
 
     // Balanza "artículos + TOTAL" de la sucursal (si tiene): sus códigos los lee useScalePapers.
-    if (!products.some((p) => p.code === raw) && papers.handleScan(raw)) {
+    if (!standard && !products.some((p) => p.code === raw) && papers.handleScan(raw)) {
       setSearch("");
       setHighlightedIndex(-1);
       return;
@@ -550,7 +556,7 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
     // lógica pura y probada con etiquetas reales. Acá solo quedan los avisos y el carrito.
     // Systel piloto: el código de cada producto se lee con el formato que informó la balanza (no con el
     // de la sucursal, que puede haber quedado viejo: real Los gringos 09/10 → 13/10).
-    const systelConfig = systelTicketPilot ? systelConfigForCodeAcross(raw, systelTemplatesList()) : null;
+    const systelConfig = !standard && systelTicketPilot ? systelConfigForCodeAcross(raw, systelTemplatesList()) : null;
     if (systelConfig === "no_soportado") {
       setMessage("La balanza imprime el código de los productos con un formato que Patagonia no puede leer sin riesgo de cargar mal los kilos. No se agregó nada: buscá el producto y escribí los kilos del ticket, y avisá a soporte.");
       setSearch("");
@@ -560,7 +566,7 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
     // Con el formato de la balanza, un producto sin precio en Patagonia se carga con el precio de lista 1 de la
     // balanza (provisorio: el importe real sale del TOTAL del ticket).
     const scanProducts = systelTicketPilot && systelConfig ? withScalePrices(products, mergedPerPlu(systelTemplatesList())) : products;
-    const resolved = resolveScan(raw, scanProducts, systelConfig ?? scaleConfig);
+    const resolved = standard ?? resolveScan(raw, scanProducts, systelConfig ?? scaleConfig);
     const done = () => {
       setSearch("");
       setHighlightedIndex(-1);

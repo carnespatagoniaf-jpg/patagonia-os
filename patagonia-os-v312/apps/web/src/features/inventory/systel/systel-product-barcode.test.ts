@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { SystelClient } from "./systel-client";
 import { FakeCuora } from "./systel-fake";
 import { pluEanSetting } from "./systel-plu";
-import { buildBarcodeRewrite, compareWithBackup, onlyBarcodeChanged, restoreFromBackup, rewriteAllProductBarcodes, rewriteProductBarcode, takeProductBackup, verifyBackup } from "./systel-product-barcode";
+import { buildBarcodeRewrite, compareWithBackup, onlyBarcodeChanged, restoreFromBackup, rewriteAllProductBarcodes, rewriteProductBarcode, rewriteStandardSystelWeighedBarcode, takeProductBackup, verifyBackup } from "./systel-product-barcode";
 import { REAL_PLU_13_PECHUGA_SH, REAL_PLU_2_GRINGO_CAJON } from "../../sale/systel-real-plu-records";
 
 // [SIMULADO] Cuora que guarda y devuelve los registros REALES de Los gringos (14/10).
@@ -150,5 +150,34 @@ describe("[SIMULADO con registros REALES] respaldo, corte de conexión y restaur
     const { backup } = await takeProductBackup(client(f, false), "max60", [2]);
     f.plus.set(2, f.plus.get(2)!.replace("000000000000N", "21PPPPCCCCCCN"));
     assert.deepEqual(await restoreFromBackup(client(f, false), backup), [{ number: 2, verdict: "bloqueado" }]);
+  });
+});
+
+describe("Formato único 2-5-5 en una Cuora Max simulada con registros reales", () => {
+  const desired = { prefix: "29", pluDigits: 5, gramsDigits: 5 };
+  it("relee, escribe y comprueba solo el código propio de un PLU pesado", async () => {
+    const f = scale();
+    const c = client(f);
+    const article = await c.readPlu("max60", 13);
+    assert.ok(article && (article.saleType === "P" || article.saleType === "C"));
+    const written = await rewriteStandardSystelWeighedBarcode(c, "max60", 13, article.code, desired, "binario");
+    assert.equal(written.verdict, "confirmado", written.detail);
+    assert.deepEqual(pluEanSetting(f.plus.get(13)!), { type: 1, config: "29PPPPPCCCCC" });
+    assert.ok(onlyBarcodeChanged(article.raw, f.plus.get(13)!, "max60"));
+    assert.equal(f.plus.get(2), REAL_PLU_2_GRINGO_CAJON);
+    const writes = f.received.filter(x => x.fn === 61).length;
+    assert.equal((await rewriteStandardSystelWeighedBarcode(c, "max60", 13, article.code, desired, "binario")).verdict, "ya_estaba");
+    assert.equal(f.received.filter(x => x.fn === 61).length, writes);
+  });
+
+  it("no toca un PLU de otro artículo ni la configuración general de una Cuora 2", async () => {
+    const f = scale();
+    const c = client(f);
+    const article = await c.readPlu("max60", 13);
+    assert.ok(article);
+    assert.equal((await rewriteStandardSystelWeighedBarcode(c, "max60", 13, article.code + 1, desired, "binario")).verdict, "no_soportado");
+    assert.equal((await rewriteStandardSystelWeighedBarcode(c, "cuora2", 13, article.code, desired, "binario")).verdict, "no_soportado");
+    assert.equal((await rewriteStandardSystelWeighedBarcode(c, "max60", 13, 100000, desired, "binario")).verdict, "no_soportado");
+    assert.ok(!f.received.some(x => x.fn === 61 || x.fn === 4));
   });
 });

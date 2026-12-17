@@ -5,7 +5,7 @@ import { posScopeKey } from "./pos-session";
 import { Settings } from "lucide-react";
 import * as Sentry from "@sentry/react";
 import type { TreasuryAccount, Product } from "@patagonia/domain";
-import { demoProducts } from "../../lib/demo-data";
+import { demoCatalog } from "../scales/standard-bench-catalog";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
@@ -119,7 +119,7 @@ function SaleForBranch() {
   // en pantalla mientras atiende.
   const canSeeShiftTotals = can(profile, "treasury.manage");
 
-  const [products, setProducts] = usePosSessionValue<Product[]>(`${resourceKey}:products`, isSupabaseConfigured ? [] : demoProducts);
+  const [products, setProducts] = usePosSessionValue<Product[]>(`${resourceKey}:products`, isSupabaseConfigured ? [] : demoCatalog);
   // Sistema Supermercado (migración 252): los códigos de barras de cada producto, guardados también para leerlos sin internet.
   const supermercado = isSupermercado(profile);
   const [barcodeList, setBarcodeList] = usePosSessionValue<ProductBarcode[]>(`${resourceKey}:barcodeList`, []);
