@@ -997,7 +997,7 @@ export function Inventory() {
         <div>
           <p className="eyebrow">STOCK</p>
           <h1>Productos, costos y márgenes</h1>
-          <p className="muted">Costo, margen y precio de venta por producto: se usa en Mostrador, Compras y Rentabilidad.</p>
+          <p className="muted">Costo, margen y precio de venta por producto: se puede usar en Mostrador, Compras y Rentabilidad.</p>
           {profile?.features?.includes("productos_por_local") && activeBranch && (
             <p className="muted">Productos de <strong>{activeBranch.name}</strong>: lo que cargues o importes acá queda solo para este local.</p>
           )}
