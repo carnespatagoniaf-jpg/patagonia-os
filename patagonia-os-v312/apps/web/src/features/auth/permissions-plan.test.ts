@@ -110,3 +110,19 @@ describe("pantalla suelta escondida (no:page:<página>, 2026-11-20)", () => {
     assert.equal(canAccessPage(p, "profitability"), true);
   });
 });
+
+describe("Clientes para los cajeros (companies.features 'clientes_cajero', migración 294)", () => {
+  const cashier: UserProfile = { ...owner("estandar"), role: "cashier" };
+  it("sin la pantalla a pedido el cajero no ve Clientes; con ella sí, pero no los pagos", () => {
+    assert.equal(canAccessPage(cashier, "customers"), false);
+    const on: UserProfile = { ...cashier, features: ["clientes_cajero"] };
+    assert.equal(canAccessPage(on, "customers"), true);
+    assert.equal(can(on, "customers.payments"), false);
+  });
+  it("no se lo da a otros roles, ni en Básico, ni si se lo sacaron a la persona", () => {
+    const features = ["clientes_cajero"];
+    assert.equal(canAccessPage({ ...owner("estandar"), role: "production", features }, "customers"), false);
+    assert.equal(canAccessPage({ ...cashier, plan: "basico", features }, "customers"), false);
+    assert.equal(canAccessPage({ ...cashier, features, denied_permissions: ["customers.manage"] }, "customers"), false);
+  });
+});

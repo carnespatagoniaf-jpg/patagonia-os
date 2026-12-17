@@ -1,0 +1,32 @@
+/* Presupuestos de balanzas: encima de los estilos del panel (pa). */
+.sq { display: grid; gap: var(--pa-4, 16px); }
+.sq-form { display: grid; gap: var(--pa-4, 16px); }
+.sq-grid { display: grid; gap: var(--pa-3, 12px); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.sq-item { display: grid; gap: var(--pa-2, 8px); align-items: end; grid-template-columns: minmax(150px, 1.4fr) minmax(150px, 1.6fr) 80px 130px 120px auto; padding: var(--pa-2, 8px) 0; border-bottom: 1px dashed var(--pa-line, #e5e5e5); }
+.sq-item-total { display: grid; gap: 2px; padding-bottom: 8px; font-size: 14px; }
+@media (max-width: 860px) {
+  .sq-item { grid-template-columns: 1fr 1fr; }
+}
+.sq-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.sq-table th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--pa-muted); padding: 8px; border-bottom: 1px solid var(--pa-line, #e5e5e5); }
+.sq-table td { padding: 8px; border-bottom: 1px solid var(--pa-line, #e5e5e5); vertical-align: top; }
+.sq-table th:nth-child(n+2), .sq-table td:nth-child(n+2) { text-align: right; white-space: nowrap; }
+.sq-table tfoot td { border-bottom: 0; }
+.sq-prices { display: grid; gap: var(--pa-3, 12px); }
+.sq-price-row { display: grid; gap: var(--pa-2, 8px); align-items: end; grid-template-columns: minmax(160px, 1.2fr) minmax(200px, 2fr) 150px auto auto; padding-bottom: var(--pa-3, 12px); border-bottom: 1px dashed var(--pa-line, #e5e5e5); }
+@media (max-width: 860px) {
+  .sq-price-row { grid-template-columns: 1fr 1fr; }
+}
+.sq-app-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+
+.sq-sellers { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
+.sq-sellers li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--pa-border, #e5ded6); border-radius: 10px; }
+.sq-sellers li div { display: grid; gap: 2px; }
+.sq-sellers li span { font-size: 13px; opacity: .7; }
+.sq-seller-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end; }
+.sq-welcome { white-space: pre-wrap; font: inherit; margin: 6px 0 10px; }
+
+.sq-seller-edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; width: 100%; }
+.sq-cost-line { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; }
+.sq-profit-ok { color: var(--pa-ok, #1f7a3a); font-weight: 600; }
+.sq-profit-bad { color: var(--pa-danger, #b42318); font-weight: 600; }

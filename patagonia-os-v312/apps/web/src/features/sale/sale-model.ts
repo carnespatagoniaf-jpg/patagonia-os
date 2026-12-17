@@ -124,6 +124,8 @@ export interface ReceiptState {
    * cobrar -- todavía no llegó al servidor, se sube sola cuando vuelva
    * internet (ver features/sale/offline-queue.ts). */
   pending?: boolean;
+  /** Identifica la venta para actualizar su comprobante al sincronizarla. */
+  idempotencyKey?: string;
   /** Factura de ARCA autorizada de esta venta: el papel sale como factura
    * (datos del negocio, CAE y QR) en vez de "no válido como factura". */
   invoice?: InvoicePrint;
@@ -198,4 +200,23 @@ export function saveStoredReceipt(receipt: ReceiptState | null): void {
   } catch {
     // sessionStorage lleno o bloqueado -- no es crítico.
   }
+}
+
+export function syncReceipt(receipt: ReceiptState | null, idempotencyKey: string): ReceiptState | null {
+  if (!receipt?.pending || receipt.idempotencyKey !== idempotencyKey) return receipt;
+  return { ...receipt, pending: false };
+}
+
+/** Reconciliación por clave, también válida al recibir un aviso desde otra pestaña. */
+export async function reconcileReceiptFromSync(
+  read: () => ReceiptState | null,
+  isSynced: (idempotencyKey: string) => Promise<boolean>,
+  save: (receipt: ReceiptState) => void
+): Promise<void> {
+  const receipt = read();
+  const idempotencyKey = receipt?.pending ? receipt.idempotencyKey : undefined;
+  if (!idempotencyKey || !await isSynced(idempotencyKey)) return;
+  const current = read();
+  const updated = syncReceipt(current, idempotencyKey);
+  if (updated && updated !== current) save(updated);
 }

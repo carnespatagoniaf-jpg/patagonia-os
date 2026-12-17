@@ -1,6 +1,6 @@
 import { supabase } from "../../lib/supabase";
 import { fetchProductNames } from "../products/product-names";
-import { NO_ECONOMICS, type ByproductKind, type FrigoByproduct, type FrigoCamara, type FrigoDt, type FrigoMedia, type FrigoSalida, type PriceBasis, type SalidaKind, type ServiceBasis } from "./frigo-logic";
+import { NO_COMPRA, NO_ECONOMICS, type ByproductKind, type OriginKind, type FrigoByproduct, type FrigoCamara, type FrigoDt, type FrigoMedia, type FrigoSalida, type PriceBasis, type SalidaKind, type ServiceBasis } from "./frigo-logic";
 import { toError } from "../../lib/supabase-error";
 
 // Frigorífico (migración 169): las tablas se leen directo (RLS por empresa y
@@ -35,12 +35,14 @@ export async function listCamaras(): Promise<FrigoCamara[]> {
 const DT_COLUMNS = "id,branch_id,dt_number,dt_date,producer,renspa,origin,category,heads,tropa,slaughter_date,status,notes";
 // Migración 248: costo de la hacienda y faena a terceros.
 const DT_ECONOMICS_COLUMNS = "owner_customer_id,live_kg,price_basis,price,commission_pct,freight,other_costs,service_basis,service_price,service_charge_id";
+// Migración 295: compra de medias en el gancho.
+const DT_COMPRA_COLUMNS = "origin_kind,supplier_id,purchase_id";
 
 /** La base todavía sin una migración: columna o tabla que no existe. */
 function isMissing(err: unknown): boolean {
   const code = (err as { code?: string } | null)?.code;
   const msg = String((err as { message?: string } | null)?.message ?? "");
-  return code === "42703" || code === "42P01" || code === "PGRST205" || code === "PGRST204" || /does not exist|could not find/i.test(msg);
+  return code === "42703" || code === "42P01" || code === "PGRST205" || code === "PGRST204" || code === "PGRST202" || /does not exist|could not find/i.test(msg);
 }
 
 type DtRow = {
@@ -49,20 +51,32 @@ type DtRow = {
   owner_customer_id?: string | null; live_kg?: number | string | null; price_basis?: PriceBasis | null; price?: number | string | null;
   commission_pct?: number | string | null; freight?: number | string | null; other_costs?: number | string | null;
   service_basis?: ServiceBasis | null; service_price?: number | string | null; service_charge_id?: string | null;
+  origin_kind?: OriginKind; supplier_id?: string | null; purchase_id?: string | null;
 };
+
+/** Lee con las columnas más nuevas y, si la base todavía no tiene una migración, con menos. */
+async function rowsWithFallback<T>(table: string, columnSets: string[], order: string): Promise<T[]> {
+  for (let i = 0; ; i++) {
+    try {
+      return await allRows<T>(table, columnSets[i], order);
+    } catch (err) {
+      if (!isMissing(err) || i === columnSets.length - 1) throw err;
+    }
+  }
+}
 
 const numOrNull = (v: number | string | null | undefined) => (v === null || v === undefined ? null : Number(v));
 
 export async function listDts(): Promise<FrigoDt[]> {
-  let rows: DtRow[];
-  try {
-    rows = await allRows<DtRow>("frigo_dts", `${DT_COLUMNS},${DT_ECONOMICS_COLUMNS}`, "created_at");
-  } catch (err) {
-    if (!isMissing(err)) throw err;
-    rows = await allRows<DtRow>("frigo_dts", DT_COLUMNS, "created_at");
-  }
+  const rows = await rowsWithFallback<DtRow>(
+    "frigo_dts",
+    [`${DT_COLUMNS},${DT_ECONOMICS_COLUMNS},${DT_COMPRA_COLUMNS}`, `${DT_COLUMNS},${DT_ECONOMICS_COLUMNS}`, DT_COLUMNS],
+    "created_at"
+  );
   return rows.map((r) => ({
     ...NO_ECONOMICS,
+    ...NO_COMPRA,
+    ...(r.origin_kind !== undefined && { originKind: r.origin_kind, supplierId: r.supplier_id ?? null, purchaseId: r.purchase_id ?? null }),
     id: r.id, branchId: r.branch_id, dtNumber: r.dt_number, dtDate: r.dt_date, producer: r.producer, renspa: r.renspa, origin: r.origin,
     category: r.category, heads: r.heads, tropa: r.tropa, slaughterDate: r.slaughter_date, status: r.status, notes: r.notes,
     ...(r.commission_pct !== undefined && {
@@ -143,13 +157,14 @@ export async function voidByproduct(id: string, reason: string) {
 }
 
 export async function listMedias(): Promise<FrigoMedia[]> {
-  const rows = await allRows<{
+  const base = "id,dt_id,tropa,garron,slaughter_date,animal,side,kg,camara_id,salida_id";
+  const rows = await rowsWithFallback<{
     id: string; dt_id: string; tropa: number; garron: number; slaughter_date: string; animal: number; side: 1 | 2;
-    kg: number | string; camara_id: string; salida_id: string | null;
-  }>("frigo_medias", "id,dt_id,tropa,garron,slaughter_date,animal,side,kg,camara_id,salida_id", "slaughter_date");
+    kg: number | string; camara_id: string; salida_id: string | null; ext_garron?: string | null;
+  }>("frigo_medias", [`${base},ext_garron`, base], "slaughter_date");
   return rows.map((r) => ({
     id: r.id, dtId: r.dt_id, tropa: r.tropa, garron: r.garron, slaughterDate: r.slaughter_date, animal: r.animal, side: r.side,
-    kg: Number(r.kg), camaraId: r.camara_id, salidaId: r.salida_id
+    kg: Number(r.kg), camaraId: r.camara_id, salidaId: r.salida_id, extGarron: r.ext_garron ?? null
   }));
 }
 
@@ -232,5 +247,36 @@ export async function createSalida(input: {
 
 export async function voidSalida(salidaId: string, reason: string) {
   const { error } = await requireClient().rpc("frigo_void_salida", { p_salida_id: salidaId, p_reason: reason });
+  if (error) throw toError(error);
+}
+
+/* ---------------- Compra en el gancho (migración 295) ---------------- */
+
+/** Proveedores activos para elegir en una compra (la deuda se ve en Proveedores). */
+export async function listActiveSuppliers(): Promise<{ id: string; name: string }[]> {
+  const { data, error } = await requireClient().from("suppliers").select("id,name").eq("active", true).order("name").limit(2000);
+  if (error) throw toError(error);
+  return (data ?? []) as { id: string; name: string }[];
+}
+
+export async function buyMedias(input: {
+  branchId: string; supplierId: string; date: string; invoiceNumber: string; category: string; pricePerKg: number; tax: number; freight: number;
+  medias: { kg: number; camaraId: string; tropa: string; garron: string }[]; notes: string;
+}) {
+  const { data, error } = await requireClient().rpc("frigo_buy_medias", {
+    p_branch_id: input.branchId, p_supplier_id: input.supplierId, p_purchase_date: input.date, p_invoice_number: input.invoiceNumber,
+    p_category: input.category, p_price_per_kg: input.pricePerKg, p_tax_amount: input.tax, p_freight: input.freight,
+    p_medias: input.medias.map((m) => ({ kg: m.kg, camara_id: m.camaraId, tropa: m.tropa.trim() || null, garron: m.garron.trim() || null })),
+    p_notes: input.notes
+  });
+  if (error) {
+    if (isMissing(error)) throw new Error("Falta actualizar la base (migración 295) para cargar compras en el gancho.");
+    throw toError(error);
+  }
+  return data as { dt_id: string; purchase_id: string; medias: number; total_kg: number; total: number; first_number: number; last_number: number };
+}
+
+export async function voidCompra(dtId: string, reason: string) {
+  const { error } = await requireClient().rpc("frigo_void_compra", { p_dt_id: dtId, p_reason: reason });
   if (error) throw toError(error);
 }

@@ -9,6 +9,43 @@ const FLAG_KEY = "patagonia-offline-caja";
 const DB_NAME = "patagonia-offline";
 const STORE = "snapshots";
 
+/** Identidad y autorizaciones confirmadas del perfil actual. No contiene datos de la cola. */
+export interface OfflineReadContext {
+  id: string;
+  company_id: string;
+  branch_id: string | null;
+  role: string;
+  active: boolean;
+  denied_permissions?: string[];
+  extra_branch_ids?: string[];
+  features?: string[];
+  plan?: string;
+}
+let readContext: string | null = null;
+let contextRevision = 0;
+
+export function setOfflineReadContext(profile: OfflineReadContext | null): void {
+  const next = profile?.active ? JSON.stringify([
+    profile.company_id, profile.id, profile.branch_id, profile.role, profile.plan ?? null,
+    [...(profile.denied_permissions ?? [])].sort(),
+    [...(profile.extra_branch_ids ?? [])].sort(), [...(profile.features ?? [])].sort()
+  ]) : null;
+  if (next !== readContext) contextRevision++;
+  readContext = next;
+}
+
+function scopedReadKey(key: string): string | null {
+  return readContext ? JSON.stringify(["read-v2", readContext, key]) : null;
+}
+
+/** El panel offline consulta exactamente la misma copia que los servicios. */
+export async function readCachedSnapshot<T>(key: string): Promise<Snapshot<T> | null> {
+  const revision = contextRevision;
+  const scoped = scopedReadKey(key);
+  const snapshot = scoped ? await readSnapshot<T>(scoped) : null;
+  return revision === contextRevision ? snapshot : null;
+}
+
 export function isOfflineCaja(): boolean {
   try {
     return localStorage.getItem(FLAG_KEY) === "1";
@@ -82,14 +119,22 @@ export async function clearSnapshots(): Promise<void> {
  * Apagada, es exactamente `fetcher()`.
  */
 export async function withOfflineCache<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
-  if (!isOfflineCaja()) return fetcher();
+  const revision = contextRevision;
+  const scoped = isOfflineCaja() ? scopedReadKey(key) : null;
+  const assertCurrent = () => {
+    if (revision !== contextRevision) throw new Error("La sesión cambió durante la consulta. Volvé a cargar los datos.");
+  };
   try {
     const value = await fetcher();
-    void saveSnapshot(key, value);
+    assertCurrent();
+    if (scoped) await saveSnapshot(scoped, value);
+    assertCurrent();
     return value;
   } catch (err) {
-    if (!isNetworkError(err)) throw err;
-    const snap = await readSnapshot<T>(key);
+    assertCurrent();
+    if (!scoped || !isNetworkError(err)) throw err;
+    const snap = await readSnapshot<T>(scoped);
+    assertCurrent();
     if (snap) return snap.value;
     throw err;
   }

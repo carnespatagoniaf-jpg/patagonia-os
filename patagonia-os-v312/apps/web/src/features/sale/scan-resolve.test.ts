@@ -511,3 +511,21 @@ describe("REAL El Abastero 25/11: la Aura imprime con 22 y la Nalga vuelve al 1"
     assert.notEqual(missing.type, "label", "producto 147 inexistente en la Report: no se agrega nada (antes podía dar NALGA)");
   });
 });
+
+describe("[REAL] Granja vital 14/12/2026: etiqueta 2-3-7 sin el N.º del producto", () => {
+  const G237 = { prefixLength: 2, pluLength: 3, weightLength: 7, weightDivisor: 100, totalLength: 13, payloadType: "amount" as const };
+  const products = [product("7", "Costilla", "kg", 9800), product("41", "Costeleta/carre", "kg", 7500)];
+
+  it("2000007537507 (producto 0, $7.537,50) no se carga como Costilla por $53.750", () => {
+    assert.ok(validEan13("2000007537507"));
+    const r = resolveScan("2000007537507", products, G237);
+    assert.equal(r.type, "error");
+    if (r.type === "error") assert.match(r.message, /no trae el número del producto/);
+  });
+
+  it("la misma etiqueta con el N.º 41 se cobra bien: Costeleta/carre 1,005 kg por $7.537,50", () => {
+    const r = resolveScan(withCheck("200410753750"), products, G237);
+    assert.equal(r.type, "label");
+    if (r.type === "label") assert.deepEqual([r.product.code, r.quantity, r.amount], ["41", 1.005, 7537.5]);
+  });
+});

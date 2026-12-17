@@ -11,6 +11,16 @@ export interface CompanyUser {
   branchName: string | null;
   active: boolean;
   deniedPermissions: string[];
+  /** Titular de la cuenta (companies.owner_profile_id, 300): nadie más que él mismo lo edita, desactiva ni borra. */
+  isAccountHolder?: boolean;
+}
+
+/** Titulares de las empresas de estos usuarios. Sin la 300 aplicada (o si falla) devuelve vacío: la pantalla sigue igual. */
+async function listAccountHolders(companyIds: string[]): Promise<Set<string>> {
+  if (!supabase || companyIds.length === 0) return new Set();
+  const { data, error } = await supabase.from("companies").select("owner_profile_id").in("id", companyIds);
+  if (error) return new Set();
+  return new Set((data ?? []).map((row) => row.owner_profile_id as string | null).filter((id): id is string => !!id));
 }
 
 export async function listCompanyUsers(): Promise<CompanyUser[]> {
@@ -21,9 +31,11 @@ export async function listCompanyUsers(): Promise<CompanyUser[]> {
     // Hay dos caminos de profiles a branches (branch_id y la tabla profile_branches
     // de la migración 191): sin nombrar la FK, PostgREST contesta 300 y la lista
     // de Usuarios quedaba vacía para todos (arreglado 09/11).
-    .select("id,full_name,role,active,branch_id,denied_permissions,branches!profiles_branch_id_fkey(name)")
+    .select("id,company_id,full_name,role,active,branch_id,denied_permissions,branches!profiles_branch_id_fkey(name)")
     .order("full_name");
   if (error) throw toError(error);
+
+  const holders = await listAccountHolders([...new Set((data ?? []).map((row) => row.company_id as string).filter(Boolean))]);
 
   return (data ?? []).map((row) => {
     const branch = row.branches as unknown as { name: string } | { name: string }[] | null;
@@ -35,7 +47,8 @@ export async function listCompanyUsers(): Promise<CompanyUser[]> {
       branchId: row.branch_id,
       branchName,
       active: row.active,
-      deniedPermissions: row.denied_permissions ?? []
+      deniedPermissions: row.denied_permissions ?? [],
+      isAccountHolder: holders.has(row.id)
     };
   });
 }
