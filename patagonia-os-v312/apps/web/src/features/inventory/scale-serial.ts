@@ -285,7 +285,28 @@ async function ensureOpen(port: SerialPort, baudRate: number): Promise<void> {
   if (port.readable || port.writable) {
     await port.close();
   }
-  await port.open({ baudRate, dataBits: 8, stopBits, parity: "none" });
+  // Recién cerrado por la búsqueda, Windows a veces todavía no suelta el adaptador USB a serie y el open falla con
+  // NetworkError (real Darío, RPX + CH340, 02/12/2026: la búsqueda la encontró y el paso siguiente no pudo abrir).
+  // Se reintenta unas veces con una pausa corta; cualquier otro error sale enseguida.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await port.open({ baudRate, dataBits: 8, stopBits, parity: "none" });
+      break;
+    } catch (err) {
+      if (attempt >= 4 || !(err instanceof Error) || err.name !== "NetworkError") throw err;
+      // Truco del CH340 (igual que "destrabar" en kretz/port-session.ts): Windows rechaza esa velocidad pero abre en
+      // otra; abrir un instante en otra velocidad y cerrar lo destraba. Real Darío 02/12: con solo esperar no alcanzó.
+      const prime = attempt % 2 === 0 ? (baudRate === 4800 ? 115200 : 4800) : baudRate === 115200 ? 4800 : 115200;
+      try {
+        await port.open({ baudRate: prime, dataBits: 8, stopBits: 1, parity: "none" });
+        await new Promise((r) => setTimeout(r, 150));
+        await port.close();
+      } catch {
+        // si tampoco abre en otra velocidad, se espera y se reintenta igual
+      }
+      await new Promise((r) => setTimeout(r, 300 + 300 * attempt));
+    }
+  }
   cachedPortOpenKey = key;
   // Report por adaptador USB a serie (DB9): DTR y RTS activos, igual que en la búsqueda (kretz/discovery.ts).
   // Las Report por Bluetooth (sin vendedor USB) y la Aura ("H") quedan como siempre.
@@ -789,19 +810,35 @@ function splitPluFields(data: string): string[] {
  * ningún registro con ESE número exacto (5005 puede devolver otro
  * registro más adelante en la tabla si el pedido no existe; se descarta
  * si el Campo 01 del que vino no coincide con lo que se pidió). */
+/** Lecturas de un PLU antes de rendirse. REAL FRICAR 16/12/2026: Report por FTDI a 115200 devuelve basura de vez en
+ * cuando (1 de cada ~10 lecturas), en un producto distinto cada vez; sin reintento, ningún envío de 50+ productos
+ * llegaba al final y la balanza se quedaba con los precios viejos. */
+const PLU_READ_ATTEMPTS = 3;
+const PLU_READ_RETRY_PAUSE_MS = 250;
+
 async function readExistingPluFields(port: SerialPort, settings: ScaleSerialSettings, pluDigits: number): Promise<string[] | null> {
   const argument = fixedDigits(pluDigits - 1, 6);
   const frame = buildFrame(settings.deviceType, settings.equipmentId, "5005", argument);
-  const response = await writeFrameResilient(port, frame, settings.baudRate);
-  // Sin respuesta (o basura) NO es "libre": tomarlo así pisaba el producto que tenía ese número sin preguntar
-  // (auditoría 29/10/2026, crítico C4). Se frena todo; un número libre es una respuesta de Kretz sin ese PLU.
-  if (!isKretzResponse(response)) throw new Error(`La balanza no contestó al leer el producto ${pluDigits}. No se mandó nada: revisá la conexión y probá de nuevo.`);
-  if (extractResponseCode(response) !== "01") return null;
-  const dataBytes = response.length > 10 ? response.slice(8, -3) : new Uint8Array();
-  const dataStr = Array.from(dataBytes).map((b) => String.fromCharCode(b)).join("");
-  const fields = splitPluFields(dataStr);
-  if (Number(fields[0]) !== pluDigits) return null; // 5005 encontró otro registro distinto, no el pedido
-  return fields;
+  for (let attempt = 1; ; attempt++) {
+    const response = await writeFrameResilient(port, frame, settings.baudRate);
+    const code = isKretzResponse(response) ? extractResponseCode(response) : null;
+    const dataBytes = code === "01" && response.length > 10 ? response.slice(8, -3) : new Uint8Array();
+    const fields = splitPluFields(Array.from(dataBytes).map((b) => String.fromCharCode(b)).join(""));
+    // Basura = no es una respuesta de Kretz, o dice "01" pero el número de PLU que trae no son 6 dígitos.
+    const garbled = code === null || (code === "01" && !/^\d{6}$/.test(fields[0] ?? ""));
+    if (garbled) {
+      if (attempt < PLU_READ_ATTEMPTS) {
+        await new Promise((resolve) => setTimeout(resolve, PLU_READ_RETRY_PAUSE_MS));
+        continue;
+      }
+      // Sin respuesta (o basura) NO es "libre": tomarlo así pisaba el producto que tenía ese número sin preguntar
+      // (auditoría 29/10/2026, crítico C4). Se frena todo; un número libre es una respuesta de Kretz sin ese PLU.
+      throw new Error(`La balanza no contestó al leer el producto ${pluDigits}. No se mandó nada: revisá la conexión y probá de nuevo.`);
+    }
+    if (code !== "01") return null;
+    if (Number(fields[0]) !== pluDigits) return null; // 5005 encontró otro registro distinto, no el pedido
+    return fields;
+  }
 }
 
 /**
@@ -922,7 +959,7 @@ async function buildPluFrame(
   // código antes de este incidente. El bug real nunca fue este valor por
   // defecto: fue que antes se heredaba el flag viejo de iTegra en vez de
   // forzar "2" siempre.
-  const posicionDecimal = fixedDigits(2, 6);
+  const posicionDecimal = fixedDigits(reportDecimalFlag, 6);
   // Impuestos siempre en 0: el precio de Patagonia es el precio final que se cobra. Si la balanza tiene
   // un impuesto cargado en el PLU, se lo suma al imprimir (real: $10.000 → $12.100 con 21%).
   const impuesto1 = fixedDigits(0, 6);
@@ -1384,6 +1421,17 @@ export function isFactoryPluName(name: string | null | undefined): boolean {
 /** Formato de etiqueta (campo 15) con el que se graban los productos en la Report conectada. Ver kretz/report-label.ts. */
 let reportLabelCode: string = DEFAULT_REPORT_LABEL;
 
+/**
+ * Flag decimal (campo 10) con el que se graba el precio. En la Report LT "2" = pesos enteros (ver buildPluFrame).
+ * La Report vieja RPX lo interpreta al revés: con "2" imprimió $/kg 240.00 para $24.000 (real Darío 02/12/2026), así
+ * que para esa balanza se usa "0". Lo fija "Mis balanzas" según la empresa.
+ */
+let reportDecimalFlag = 2;
+
+export function setReportDecimalFlag(flag: number): void {
+  reportDecimalFlag = flag;
+}
+
 export function setReportLabelCode(code: string): void {
   reportLabelCode = /^\d{2}$/.test(code) && code !== "00" ? code : DEFAULT_REPORT_LABEL;
 }
@@ -1410,7 +1458,7 @@ export async function readReportLabelSample(max = 40): Promise<ReportLabelSample
     const fields = splitPluFields(Array.from(dataBytes).map((b) => String.fromCharCode(b)).join(""));
     const plu = Number(fields[0]);
     if (!Number.isFinite(plu) || plu <= after) break;
-    out.push({ plu, name: (fields[3] ?? "").trimEnd(), label: fields[15] ?? "" });
+    out.push({ plu, name: (fields[3] ?? "").trimEnd(), label: fields[15] ?? "", decimals: fields[10], price: fields[8] });
     after = plu;
   }
   return out;
@@ -1438,7 +1486,7 @@ export async function readReportProduct(code: string): Promise<ReportProductFiel
 /** Report: cómo tiene que quedar grabado un producto de Patagonia (mismo armado que buildPluFrame). */
 export function expectedReportProduct(product: ScaleSyncableProduct): ReportProductFields {
   // El precio es el de Stock tal cual (reportSkipReason ya descartó centavos o precios que no entran).
-  return { name: fixedAscii(product.name, 26).trimEnd(), byWeight: product.unit === "kg", price: product.priceRetail, taxes: 0, code: Number(product.code), label: reportLabelCode, decimals: fixedDigits(2, 6), expiryDays: 0, description: "" };
+  return { name: fixedAscii(product.name, 26).trimEnd(), byWeight: product.unit === "kg", price: product.priceRetail, taxes: 0, code: Number(product.code), label: reportLabelCode, decimals: fixedDigits(reportDecimalFlag, 6), expiryDays: 0, description: "" };
 }
 
 /** Aura: ¿entrega lo vendido por producto? SOLO LECTURA (5008/5001, nunca borra). Ver kretz/aura-totals-probe.ts. */

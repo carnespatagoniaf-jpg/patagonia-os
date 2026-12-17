@@ -103,6 +103,10 @@ export function kretzWeightLabel(raw: string, config: ScaleConfig, active: Produ
   if (isKretzPlu5Weight(config)) return null;
   const parsed = kretzPlu5Label(raw);
   if (!parsed || (parsed.kind === "weight" && parsed.weightKg > MAX_COUNTER_SCALE_KG)) return null;
+  // Si el formato de la sucursal ya trae el IMPORTE, un "20" es de ese formato: nunca se relee como 2-5-5 con importe.
+  // REAL Granja vital 14/12/2026 (2-3-7): "20 000 0753750 7" = producto 0 (la balanza no tenía el N.º del producto)
+  // por $7.537,50; releído como 2-5-5 daba "producto 7 + $53.750" y cargaba Costilla 5,485 kg por $53.750.
+  if (parsed.kind === "amount" && config.payloadType === "amount") return null;
   const product = findByPlu(active, parsed.plu, "kg");
   return product && product.unit === "kg" ? { label: parsed, product } : null;
 }
@@ -197,7 +201,7 @@ export function resolveScan(rawInput: string, products: Product[], config: Scale
   const exact = active.find((p) => p.code === raw);
   if (exact) return { type: "product", product: exact };
 
-  // Aura con inicio "22" en un local que tiene además otra balanza (AURA_PREFIX_22_BRANCHES, El Abastero 25/11/2026).
+  // Aura con inicio "22" en un local que tiene además otra balanza (companies.features balanza_aura_22@<sucursal>, El Abastero 25/11/2026).
   if (config.auraPrefix22 && /^22\d{11}$/.test(raw) && validEan13(raw)) return resolveAura22(raw, products);
   // Sin lectura doble de los "20": la Aura de El Abastero ya imprime con "22" (REAL 25/11/2026, "22 001 2126600 4" =
   // NALGA $21.266). Probar un "20" también como Aura podía cruzarse con la Report (su Nalga es el 1). Un "20" es de la Report.
@@ -277,7 +281,9 @@ export function resolveScan(rawInput: string, products: Product[], config: Scale
         type: "error",
         message: inactive
           ? `La etiqueta es del producto N.º ${label.plu} (${inactive.name}), que está desactivado en Patagonia. No se agregó nada.`
-          : `La etiqueta de la balanza es del producto N.º ${label.plu}, y en Patagonia no hay ningún producto con ese código. No se agregó nada: revisá que el número del producto en la balanza sea el mismo código que en Patagonia.`
+          : label.plu === "0"
+            ? `La etiqueta no trae el número del producto (en el código de barras sale 0): en la balanza ese producto no tiene su código cargado. No se agregó nada: buscalo por nombre y cargá lo que dice el papel. Para arreglarlo, mandá los productos de nuevo a la balanza desde Productos → "Balanza por cable".`
+            : `La etiqueta de la balanza es del producto N.º ${label.plu}, y en Patagonia no hay ningún producto con ese código. No se agregó nada: revisá que el número del producto en la balanza sea el mismo código que en Patagonia.`
       };
     }
     const p = labelProduct;

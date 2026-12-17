@@ -8,7 +8,7 @@ import * as Sentry from "@sentry/react";
  */
 const loaders: (() => Promise<unknown>)[] = [];
 
-export function lazyPage<K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) {
+export function lazyPage<K extends string, P extends object = object>(load: () => Promise<Record<K, ComponentType<P>>>, name: K) {
   loaders.push(load);
   return lazy(() => load().then((m) => ({ default: m[name] })));
 }

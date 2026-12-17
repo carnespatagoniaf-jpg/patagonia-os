@@ -73,6 +73,14 @@ Deno.serve(async (req) => {
     if (target.company_id !== callerProfile.company_id) throw new Error("Usuario inválido");
     if (target.role === "owner") throw new Error("No se puede eliminar al dueño");
 
+    // 300: al titular de la cuenta no lo borra nadie (ni otro administrador).
+    const { data: company } = await admin
+      .from("companies")
+      .select("owner_profile_id")
+      .eq("id", callerProfile.company_id)
+      .maybeSingle();
+    if (company?.owner_profile_id === targetId) throw new Error("Es el titular de la cuenta: no se puede borrar");
+
     const { error: deleteErr } = await admin.auth.admin.deleteUser(targetId);
     if (deleteErr) {
       const raw = deleteErr.message ?? "";

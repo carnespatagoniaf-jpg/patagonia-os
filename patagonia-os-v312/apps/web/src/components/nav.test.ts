@@ -27,7 +27,9 @@ describe("Menú más simple (aprobado por el dueño 30/10)", () => {
     assert.deepEqual(item(admin, "Stock")!.tabs.map((t) => t.label), ["Stock", "Recetas"]);
     assert.deepEqual(item(admin, "Bancos")!.tabs.map((t) => t.label), ["Conciliación", "Cheques"]);
     assert.deepEqual(item(admin, "Contable")!.tabs.map((t) => t.label), ["Contable", "Facturas"]);
-    assert.deepEqual(item(admin, "Reportes")!.tabs.map((t) => t.label), ["Reportes", "Rentabilidad"]);
+    assert.deepEqual(item(admin, "Reportes")!.tabs.map((t) => t.label), ["¿Cómo voy?", "Reportes", "Rentabilidad"]);
+    // El encargado no tiene Rentabilidad: el botón abre "¿Cómo voy?" (solo ventas).
+    assert.deepEqual(item(profile("manager"), "Reportes")!.tabs.map((t) => t.label), ["¿Cómo voy?", "Reportes"]);
     assert.deepEqual(item(admin, "Importar y exportar")!.tabs.map((t) => t.label), ["Importar", "Exportar"]);
   });
 

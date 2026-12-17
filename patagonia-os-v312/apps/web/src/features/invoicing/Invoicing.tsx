@@ -14,6 +14,7 @@ import {
   type ArcaCertificateStatus,
   listInvoices,
   listUninvoicedSales,
+  getOfflineInvoiceDraft,
   loadInvoiceItems,
   requestCreditNote,
   requestInvoice,
@@ -46,7 +47,7 @@ import { ArcaSetup } from "./ArcaSetup";
 import { listInWords, missingRemitoIssuerFields } from "./remito-r";
 import { OPEN_FISCAL_KEY } from "../../lib/navigate";
 import { useAuth } from "../auth/AuthProvider";
-import { planAllows } from "../auth/permissions";
+import { companySystem, planAllows } from "../auth/permissions";
 
 // Facturas (factura electrónica ARCA, migraciones 113/121/136, planes Estándar y Full).
 // Pantalla del dueño: datos fiscales, conexión con ARCA, ventas sin factura y
@@ -89,7 +90,7 @@ export function Invoicing() {
   const [form, setForm] = useState<Form>(formFrom(null));
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [sales, setSales] = useState<UninvoicedSale[]>([]);
-  const [invoicing, setInvoicing] = useState<{ saleId: string; draft: InvoiceDraft } | null>(null);
+  const [invoicing, setInvoicing] = useState<{ saleId: string; draft: InvoiceDraft; loadingDraft?: boolean; draftError?: boolean } | null>(null);
   const [saleFilter, setSaleFilter] = useState("");
   // Por importe: "24656", "24.656" o "24656,00" encuentran la venta de $24.656.
   const filterDigits = saleFilter.replace(/[.\s]/g, "").split(",")[0].replace(/\D/g, "");
@@ -314,6 +315,25 @@ export function Invoicing() {
     }
   }
 
+  async function openInvoiceForm(saleId: string) {
+    const initial = { saleId, draft: { ...emptyInvoiceDraft(), wanted: true } };
+    if (companySystem(profile) !== "comercial" || profile?.features?.includes("sin_carniceria")) {
+      setInvoicing(initial);
+      return;
+    }
+    const opening = { ...initial, loadingDraft: true };
+    setInvoicing(opening);
+    try {
+      const draft = await getOfflineInvoiceDraft(saleId);
+      // Si canceló o abrió otra venta mientras cargaba, no sobrescribir el nuevo formulario.
+      setInvoicing((current) => current === opening
+        ? { saleId, draft: draft ? { ...draft, wanted: true } : initial.draft }
+        : current);
+    } catch {
+      setInvoicing((current) => current === opening ? { ...initial, draftError: true } : current);
+    }
+  }
+
   async function handleInvoiceSale(sale: UninvoicedSale) {
     if (!invoicing || !settings) return;
     const error = invoiceDraftError(settings.taxCondition, invoicing.draft, sale.total);
@@ -450,12 +470,18 @@ export function Invoicing() {
               </span>
               {invoicing?.saleId === sale.id ? (
                 <div style={{ flexBasis: "100%" }}>
-                  <InvoiceRequestFields issuer={settings.taxCondition} draft={invoicing.draft} total={sale.total} onChange={(draft) => setInvoicing({ saleId: sale.id, draft })} />
-                  <button disabled={busy} onClick={() => void handleInvoiceSale(sale)}>Pedir factura</button>{" "}
+                  {invoicing.loadingDraft ? <p role="status">Buscando datos de la factura…</p> : (
+                    <>
+                      {invoicing.draftError && <p role="status">No pudimos recuperar si había datos guardados. Revisá el documento y la condición fiscal antes de pedir la factura.</p>}
+                      <InvoiceRequestFields issuer={settings.taxCondition} draft={invoicing.draft} total={sale.total}
+                        onChange={(draft) => setInvoicing((current) => current?.saleId === sale.id ? { ...current, draft } : current)} />
+                    </>
+                  )}
+                  <button disabled={busy || invoicing.loadingDraft} onClick={() => void handleInvoiceSale(sale)}>Pedir factura</button>{" "}
                   <button className="secondary" onClick={() => setInvoicing(null)}>Cancelar</button>
                 </div>
               ) : (
-                <button className="secondary" onClick={() => setInvoicing({ saleId: sale.id, draft: { ...emptyInvoiceDraft(), wanted: true } })}>Facturar</button>
+                <button className="secondary" onClick={() => void openInvoiceForm(sale.id)}>Facturar</button>
               )}
             </div>
           ))}

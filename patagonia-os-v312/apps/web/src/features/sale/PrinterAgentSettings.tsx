@@ -112,6 +112,13 @@ export function PrinterAgentSettings({ onStatusChange }: { onStatusChange?: (sta
           <p className="setting-help" style={{ fontSize: 12 }}>
             Si Chrome pregunta por "dispositivos de tu red local", tocá <strong>Permitir</strong> (es el programa de esta misma PC).
           </p>
+          {/* PCs viejas (Windows 7, caso Punto Carne 03/12/2026): el instalador no puede bajar el programa por su
+              cuenta. Chrome sí: se baja como .txt (así Chrome no avisa "archivo peligroso") y el instalador lo
+              busca en Descargas. */}
+          <p className="setting-help" style={{ fontSize: 12 }}>
+            ¿El instalador dice "No se pudo descargar el programa"?{" "}
+            <a href="/patagonia-print-agent.ps1" download="patagonia-print-agent.txt">Bajar el programa a mano</a>, esperá que termine y volvé a abrir el instalador.
+          </p>
         </>
       )}
 

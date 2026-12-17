@@ -11,6 +11,15 @@ export interface PaymentTerminal {
   name: string | null;
   accountId: string;
   active: boolean;
+  /** mp_point = posnet Point (Supermercado); mp_qr = QR de Mercado Pago en la pantalla (286). */
+  provider: "mp_point" | "mp_qr";
+}
+
+export interface MpStore {
+  id: string;
+  name: string;
+  address: string | null;
+  externalId: string | null;
 }
 
 export interface PointOrder {
@@ -24,6 +33,8 @@ export interface PointOrder {
   cardBrand?: string | null;
   cardLast4?: string | null;
   authorizationCode?: string | null;
+  /** El texto del QR a mostrar (solo en el cobro por QR). */
+  qrData?: string | null;
 }
 
 export interface MpTerminal {
@@ -49,13 +60,14 @@ const toTerminal = (r: Record<string, unknown>): PaymentTerminal => ({
   terminalId: String(r.terminal_id),
   name: (r.name as string | null) ?? null,
   accountId: String(r.account_id),
-  active: r.active === true
+  active: r.active === true,
+  provider: r.provider === "mp_qr" ? "mp_qr" : "mp_point"
 });
 
 /** Las terminales asignadas de la empresa (la caja busca la suya por sucursal y número de caja). */
 export async function listPaymentTerminals(): Promise<PaymentTerminal[]> {
   if (!supabase) return [];
-  const { data, error } = await supabase.from("payment_terminals").select("id,branch_id,register_no,terminal_id,name,account_id,active").order("register_no");
+  const { data, error } = await supabase.from("payment_terminals").select("id,branch_id,register_no,terminal_id,name,account_id,active,provider").order("register_no");
   if (error) {
     if (error.code === "42P01" || error.code === "PGRST205") return []; // base sin la 261
     throw toError(error);
@@ -90,4 +102,9 @@ export const listMpTerminals = () => call<{ terminals: MpTerminal[] }>({ action:
 export const setupMpTerminal = (terminalId: string) => call<{ ok: boolean }>({ action: "setup_terminal", terminalId });
 export const chargePoint = (input: { terminalId: string; amount: number; reference: string; description?: string }) => call<PointOrder>({ action: "charge", ...input });
 export const pointOrderStatus = (reference: string) => call<PointOrder>({ action: "order_status", reference });
+export const listMpStores = () => call<{ stores: MpStore[] }>({ action: "qr_stores" }).then((r) => r.stores ?? []);
+export const setupQr = (input: { branchId: string; registerNo: number; accountId: string; storeId?: string; address?: { street: string; number: string; city: string; state: string } }) =>
+  call<{ ok: boolean; id: string; externalPosId: string }>({ action: "qr_setup", ...input });
+export const removeQr = (terminalId: string) => call<{ ok: boolean }>({ action: "qr_remove", terminalId });
+export const chargeQr = (input: { terminalId: string; amount: number; reference: string; description?: string }) => call<PointOrder>({ action: "qr_charge", ...input });
 export const cancelPointOrder = (reference: string) => call<PointOrder>({ action: "cancel", reference });

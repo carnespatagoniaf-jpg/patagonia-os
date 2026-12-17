@@ -1,10 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { isNetworkError, isOfflineCaja, readSnapshot, saveSnapshot } from "../../lib/offline-caja";
+import { isNetworkError, isOfflineCaja, readSnapshot, saveSnapshot, setOfflineReadContext } from "../../lib/offline-caja";
 import type { Session, User } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabase } from "../../lib/supabase";
 import { clearStoredPosReceipt } from "../../lib/pos-receipt-storage";
 import { toError } from "../../lib/supabase-error";
 import { setCompanyProvince } from "../../lib/consumer-legend";
+import { setScaleFeatures } from "../scales/scale-flags";
 
 // Salir cierra la sesión SOLO en este navegador. El signOut() de Supabase por defecto es "global": revoca la
 // sesión de esa cuenta en todos los equipos. Como en los locales varias cajas/PC/celulares comparten el mismo
@@ -35,6 +36,8 @@ interface AuthContextValue {
   profile: UserProfile | null;
   passwordRecovery: boolean;
   isPlatformAdmin: boolean;
+  /** Vende balanzas (migración 296): sin empresa ni perfil, solo ve los presupuestos de balanzas. */
+  isScaleSeller: boolean;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   sendPasswordReset(email: string): Promise<void>;
@@ -70,9 +73,16 @@ class DefinitiveProfileError extends Error {}
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<UserProfile | null>(isSupabaseConfigured ? null : DEMO_PROFILE);
+  const [profile, setProfileState] = useState<UserProfile | null>(isSupabaseConfigured ? null : DEMO_PROFILE);
+  // Los ajustes de balanza de la empresa (scale-flags.ts) quedan cargados en el mismo momento que el perfil.
+  const setProfile = (next: UserProfile | null) => {
+    setOfflineReadContext(next);
+    setScaleFeatures(next?.features);
+    setProfileState(next);
+  };
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const [isScaleSeller, setIsScaleSeller] = useState(false);
   // signIn() ya llama a loadProfile() directamente; sin esto, el evento
   // SIGNED_IN de onAuthStateChange dispara una segunda llamada en paralelo
   // a la misma consulta, y una de las dos puede volver vacía (visto en
@@ -85,8 +95,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // ahí adentro daría siempre su valor viejo del montaje inicial.
   const loadedProfileUserIdRef = useRef<string | null>(null);
 
+  const profileRequestRef = useRef(0);
   async function loadProfile(userId: string) {
     if (!supabase) return;
+    const request = ++profileRequestRef.current;
+    const current = async () => {
+      const { data } = await supabase!.auth.getSession();
+      return request === profileRequestRef.current && data.session?.user.id === userId;
+    };
     // Si el usuario cambió (login con otra cuenta en la misma pestaña, sin
     // pasar por signOut()), limpiar datos de sesión que no están scopeados
     // por empresa -- por ej. el "Último comprobante" de Mostrador, que
@@ -119,8 +135,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Caja sin internet (etapa 5a): sin red, el último perfil guardado en esta PC (solo si la PC lo tiene prendido).
     if (error && isOfflineCaja() && isNetworkError(error)) {
       const snap = await readSnapshot<{ profile: UserProfile; province?: string | null }>(`profile:${userId}`);
-      if (snap) {
+      if (!await current()) return;
+      if (snap && snap.value.profile.id === userId) {
         setIsPlatformAdmin(false);
+        setIsScaleSeller(false);
         setCompanyProvince(snap.value.province ?? undefined);
         setProfile(snap.value.profile);
         loadedProfileUserIdRef.current = userId;
@@ -128,6 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    if (!await current()) return;
     if (error) throw toError(error);
 
     if (!data) {
@@ -138,9 +157,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Si la consulta falló, no se sabe si es admin -- no es lo mismo que
       // "no es admin", y no tiene que terminar en cerrar la sesión.
       if (adminError) throw toError(adminError);
+      if (!await current()) return;
       setIsPlatformAdmin(Boolean(isAdmin));
       setProfile(null);
+      // Ni empresa ni admin: puede ser quien vende balanzas (296). Base sin la 296: la función no existe y no es vendedora.
+      let seller = false;
       if (!isAdmin) {
+        const { data: isSeller, error: sellerError } = await supabase.rpc("am_i_scale_seller");
+        if (sellerError && !/am_i_scale_seller|PGRST202|42883/i.test(`${sellerError.code ?? ""} ${sellerError.message ?? ""}`)) throw toError(sellerError);
+        seller = !sellerError && Boolean(isSeller);
+      }
+      setIsScaleSeller(seller);
+      if (!isAdmin && !seller) {
         loadedProfileUserIdRef.current = null;
         throw new DefinitiveProfileError("No se encontró tu perfil.");
       }
@@ -159,6 +187,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const companyActive = data.company_id ? company?.active === true : true;
     if (!companyActive) throw new DefinitiveProfileError("Esta empresa está desactivada.");
     setIsPlatformAdmin(false);
+    setIsScaleSeller(false);
     // Leyenda de Orientación al Consumidor en las boletas (Ley 13.987, Provincia de Buenos Aires).
     setCompanyProvince(company?.province);
     // Locales a cargo (plan Empresa, migración 191). Si la consulta falla (base sin la migración), solo su local.
@@ -168,6 +197,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       extraBranchIds = ((extra ?? []) as Array<{ branch_id: string }>).map((r) => r.branch_id).filter((id) => id !== data.branch_id);
     }
     const loaded: UserProfile = { ...(data as unknown as UserProfile), plan: company?.plan, features: company?.features ?? [], extra_branch_ids: extraBranchIds };
+    if (!await current()) return;
     setProfile(loaded);
     loadedProfileUserIdRef.current = userId;
     if (isOfflineCaja()) void saveSnapshot(`profile:${userId}`, { profile: loaded, province: company?.province ?? null });
@@ -215,6 +245,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event === "PASSWORD_RECOVERY") setPasswordRecovery(true);
+      if (nextSession?.user.id !== loadedProfileUserIdRef.current) {
+        profileRequestRef.current++;
+        setOfflineReadContext(null);
+      }
       setSession(nextSession);
       if (signingInRef.current) {
         // signIn() está manejando este login directamente; evitar una
@@ -248,6 +282,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function signIn(email: string, password: string) {
     if (!supabase) throw new Error("Supabase todavía no está configurado.");
+    setProfile(null);
     signingInRef.current = true;
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
@@ -265,12 +300,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function signOut() {
+    profileRequestRef.current++;
+    setOfflineReadContext(null);
     if (supabase) await supabase.auth.signOut(LOCAL_SIGN_OUT);
     setSession(null);
     setProfile(null);
     loadedProfileUserIdRef.current = null;
     setPasswordRecovery(false);
     setIsPlatformAdmin(false);
+    setIsScaleSeller(false);
     clearStoredPosReceipt();
   }
 
@@ -296,11 +334,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profile,
     passwordRecovery,
     isPlatformAdmin,
+    isScaleSeller,
     signIn,
     signOut,
     sendPasswordReset,
     updatePassword
-  }), [loading, session, profile, passwordRecovery, isPlatformAdmin]);
+  }), [loading, session, profile, passwordRecovery, isPlatformAdmin, isScaleSeller]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

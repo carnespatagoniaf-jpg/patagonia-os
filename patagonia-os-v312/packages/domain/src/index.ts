@@ -344,7 +344,8 @@ export interface CarcassBatch {
   fillSource?: CarcassFillSource;
 }
 
-export type CarcassFillSource = { kind: "learned"; batches: number; min: number; max: number } | { kind: "template" };
+/** learned con any = sin cortes de siempre, repartida con su último despiece de verdad de cualquier peso (287). */
+export type CarcassFillSource = { kind: "learned"; batches: number; min: number; max: number; any?: boolean } | { kind: "template" };
 
 export interface CarcassCut {
   id: string;

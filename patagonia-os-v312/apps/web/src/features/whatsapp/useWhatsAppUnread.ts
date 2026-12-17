@@ -1,11 +1,20 @@
 import { useEffect, useState } from "react";
+import { useAuth } from "../auth/AuthProvider";
 import { unreadTotal } from "./whatsapp-service";
+import { useWhatsAppLive } from "./useWhatsAppLive";
 
-const EVERY_MS = 5000;
+// Sin tiempo real, cada 5 s; con tiempo real (migración 273) se lee al cambiar un chat y cada 30 s de respaldo.
+const POLL_FAST_MS = 5000;
+const POLL_LIVE_MS = 30000;
 
-/** Mensajes de WhatsApp sin leer (migración 217), para el número del menú. Cada 5 s con la pestaña a la vista. */
+/** Mensajes de WhatsApp sin leer (migración 217), para el número del menú, con la pestaña a la vista. */
 export function useWhatsAppUnread(enabled: boolean): number {
+  const { profile } = useAuth();
   const [count, setCount] = useState(0);
+  const [tick, setTick] = useState(0);
+  const live = useWhatsAppLive(profile?.company_id, (change) => {
+    if (!change || change.table === "whatsapp_chats") setTick((n) => n + 1);
+  }, enabled);
   useEffect(() => {
     if (!enabled) {
       setCount(0);
@@ -19,7 +28,7 @@ export function useWhatsAppUnread(enabled: boolean): number {
         .catch(() => undefined);
     };
     load();
-    const id = window.setInterval(load, EVERY_MS);
+    const id = window.setInterval(load, live ? POLL_LIVE_MS : POLL_FAST_MS);
     document.addEventListener("visibilitychange", load);
     window.addEventListener("patagonia-whatsapp-read", load);
     return () => {
@@ -28,6 +37,6 @@ export function useWhatsAppUnread(enabled: boolean): number {
       document.removeEventListener("visibilitychange", load);
       window.removeEventListener("patagonia-whatsapp-read", load);
     };
-  }, [enabled]);
+  }, [enabled, live, tick]);
   return count;
 }

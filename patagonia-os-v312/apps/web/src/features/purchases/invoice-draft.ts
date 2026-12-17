@@ -67,6 +67,20 @@ export function parseReadInvoice(raw: unknown): ReadInvoice {
   };
 }
 
+/**
+ * Impuestos del papel (IVA + percepciones + otros) que van a la deuda con el proveedor y no al costo de los productos.
+ * Los renglones de una factura A vienen sin IVA: sin esto la compra quedaba por el neto y el proveedor aparecía cobrando
+ * de más al pagar el total (caso real 02/12/2026: $67.371 neto contra $84.887,46 de factura).
+ * Total − subtotal cuando están los dos (agarra todos los impuestos aunque el papel no los sume); si no, la suma de
+ * impuestos que leyó. Factura B/C o ticket sin discriminar → 0.
+ */
+export function invoiceTaxes(invoice: Pick<ReadInvoice, "subtotal" | "taxTotal" | "total">): number {
+  const round = (n: number) => Math.round(n * 100) / 100;
+  if (invoice.total > 0 && invoice.subtotal > 0) return invoice.total > invoice.subtotal ? round(invoice.total - invoice.subtotal) : 0;
+  if (invoice.taxTotal > 0 && (invoice.total <= 0 || invoice.taxTotal < invoice.total)) return round(invoice.taxTotal);
+  return 0;
+}
+
 /** Minúsculas, sin acentos ni signos: "Lomos c/Cordón" → "lomos c cordon". */
 export function normalizeText(value: string): string {
   return value

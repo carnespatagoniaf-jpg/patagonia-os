@@ -1,4 +1,5 @@
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Patagonia Systems</title>
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=AW-18468458491"></script>
@@ -154,6 +155,7 @@
   .hero-offer-price { font-family: 'IBM Plex Mono', monospace; font-size: 15px; color: #d9cabb; white-space: nowrap; }
   .hero-offer-price s { color: #8a7568; margin-right: 7px; }
   .hero-offer-price b { font-size: 20px; color: #fff; font-weight: 800; }
+  @media (max-width: 560px) { .hero-offer-price { white-space: normal; } .hero-offer-price b { font-size: 17px; } }
   .hero-offer-note { font-size: 13px; color: #b3a196; }
   .hero-foot {
     margin-top: 54px; padding-top: 22px; border-top: 1px solid rgba(245,237,228,.16);
@@ -432,6 +434,36 @@
   .faq-item a { color: var(--accent); font-weight: 700; text-decoration: underline; }
 
   /* ---------- Final CTA ---------- */
+  #balanzas { scroll-margin-top: 80px; }
+  .kretz-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; align-items: stretch; }
+  @media (max-width: 1180px) { .kretz-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 680px) { .kretz-grid { grid-template-columns: 1fr; max-width: 560px; } }
+  .kretz-card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 30px 26px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px; }
+  .kretz-card.featured { border: 2px solid var(--accent); }
+  .kretz-tag { position: absolute; top: -13px; left: 24px; background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; padding: 5px 12px; border-radius: 999px; }
+  .kretz-photo { background: #fff; border-radius: 14px; margin: -6px -4px 4px; display: grid; place-items: center; }
+  .kretz-photo img { width: 100%; max-width: 240px; height: auto; display: block; }
+  .kretz-card-icon { width: 48px; height: 48px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
+  .kretz-card h3 { font-family: 'Archivo', sans-serif; font-size: 20px; font-weight: 900; margin: 0; }
+  .kretz-who { font-size: 14.5px; color: var(--muted); margin: 0; line-height: 1.5; }
+  .kretz-specs { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 9px; flex: 1; }
+  .kretz-specs li { display: flex; gap: 9px; align-items: flex-start; font-size: 14.5px; line-height: 1.45; }
+  .kretz-specs svg { color: var(--accent); flex-shrink: 0; margin-top: 3px; }
+  .btn-outline { background: transparent; color: var(--accent); border-color: var(--accent); }
+  .btn-outline:hover { background: var(--accent-soft); }
+  .kretz-cta { justify-content: center; }
+  .kretz-note { font-size: 13px; color: var(--muted); margin: 18px 0 0; }
+  .kretz-bottom { margin-top: 48px; align-items: start; }
+  .kretz-faq { margin: 0; }
+  .scale-offer { display: grid; grid-template-columns: 1.2fr 1fr; gap: 40px; align-items: center; }
+  @media (max-width: 860px) { .scale-offer { grid-template-columns: 1fr; gap: 28px; } }
+  .scale-offer-list { list-style: none; margin: 0 0 28px; padding: 0; display: grid; gap: 12px; }
+  .scale-offer-list li { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; line-height: 1.45; }
+  .scale-offer-list svg { color: var(--accent); flex-shrink: 0; margin-top: 3px; }
+  .scale-offer-card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 30px 28px; box-shadow: var(--shadow); display: grid; gap: 14px; }
+  .scale-offer-card h3 { font-family: 'Archivo', sans-serif; font-size: 18px; font-weight: 800; margin: 0; }
+  .scale-offer-card p { font-size: 14.5px; color: var(--muted); margin: 0; line-height: 1.5; }
+  .scale-offer-steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 14.5px; line-height: 1.45; }
   .final-cta { background: var(--accent); color: #fff; text-align: left; }
   .final-cta-inner { display: flex; flex-wrap: wrap; gap: 32px; align-items: center; justify-content: space-between; }
   .final-cta h2 { font-family: 'Archivo', sans-serif; font-weight: 900; font-size: clamp(28px, 4vw, 40px); margin: 0; max-width: 16ch; line-height: 1.08; }
@@ -469,7 +501,7 @@
 </style>
 
 <a class="promo-bar" href="https://wa.me/5491127871634" target="_blank" rel="noopener">
-  <b>7 días gratis</b> para probarlo<span class="sep">·</span><br><b>$39.000/mes</b> por local
+  <b>Te lo dejamos andando</b><span class="sep">·</span><br>desde <b>$39.000/mes</b> por sucursal
 </a>
 
 <nav class="nav">
@@ -483,6 +515,7 @@
       <a href="#novedades">Novedades</a>
       <a href="#modulos">Módulos</a>
       <a href="#precio">Precio</a>
+      <a href="#balanzas">Balanzas</a>
       <a href="#nosotros">Nosotros</a>
     </div>
     <div class="nav-right">
@@ -503,14 +536,14 @@
     <h1 class="hero-title">Manejá tu carnicería sin perder un peso.</h1>
     <p class="hero-sub">Mostrador, stock, factura electrónica ARCA, balanza conectada, caja, cuentas corrientes y el WhatsApp del local — todo en un solo sistema, desde el celu o la compu. Y ahora con un sistema propio para repartos, frigoríficos, plantas de envasado y fiambrerías.</p>
     <div class="hero-offer">
-      <span class="hero-offer-badge">7 días gratis</span>
-      <span class="hero-offer-price"><b>$39.000/mes por local</b></span>
+      <span class="hero-offer-badge">Te lo dejamos andando</span>
+      <span class="hero-offer-price"><b>Desde $39.000/mes por sucursal</b></span>
       <span class="hero-offer-note">sin instalación · sin contrato de permanencia</span>
     </div>
     <div class="hero-actions">
       <a class="btn btn-primary" href="https://wa.me/5491127871634" target="_blank" rel="noopener">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.9 9.9 0 0 0 4.74 1.21h.01c5.46 0 9.9-4.45 9.9-9.91 0-2.65-1.03-5.14-2.9-7.01A9.85 9.85 0 0 0 12.04 2m0 1.8a8.1 8.1 0 0 1 5.76 2.39 8.06 8.06 0 0 1 2.38 5.72c0 4.47-3.64 8.11-8.15 8.11a8.15 8.15 0 0 1-4.13-1.13l-.3-.17-3.11.82.83-3.03-.19-.31a8.02 8.02 0 0 1-1.25-4.33c0-4.48 3.65-8.12 8.16-8.12M8.53 6.87c-.17 0-.44.06-.67.31s-.88.86-.88 2.09.9 2.42 1.03 2.59c.13.17 1.75 2.83 4.34 3.85 2.15.85 2.58.68 3.05.64.46-.04 1.5-.61 1.71-1.2s.21-1.09.15-1.2c-.06-.11-.23-.17-.48-.3s-1.5-.74-1.73-.83c-.23-.08-.4-.12-.57.13s-.65.82-.8.99c-.15.17-.29.19-.54.06-.25-.13-1.05-.39-1.99-1.24-.74-.66-1.23-1.47-1.38-1.72s-.01-.38.11-.51c.12-.12.27-.31.4-.46.13-.15.17-.26.26-.44.09-.17.04-.33-.02-.46-.06-.13-.57-1.42-.8-1.94-.2-.5-.42-.44-.57-.44z"/></svg>
-        Empezar mis 7 días gratis
+        Quiero empezar
       </a>
       <a class="btn btn-ghost" href="#sistemas">Ver los sistemas</a>
     </div>
@@ -748,7 +781,7 @@
       <div class="benefit-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3 3 6v15l6-3 6 3 6-3V3l-6 3-6-3Z"/><path d="M9 3v15M15 6v15"/></svg></div>
       <h3>Varios locales como una empresa <span class="new-badge">Nuevo</span></h3>
       <p>Mercadería entre locales con remito, encargados de varios locales, facturación por local y abrir un local nuevo copiando otro.</p>
-      <span class="news-card-plan">Empresa</span>
+      <span class="news-card-plan">Premium</span>
     </div>
     <div class="benefit-card">
       <div class="benefit-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="m10 9 5 3-5 3Z"/></svg></div>
@@ -987,15 +1020,14 @@
       <h2 class="section-title" style="color:#fff;">Elegí el plan que necesita tu local hoy.</h2>
     </div>
 
-    <div class="trial-banner"><b>$39.000 por local, en cualquier plan</b>: los planes cambian los módulos, no el precio · <b>7 días gratis</b> para probar · sin instalación · sin contrato de permanencia</div>
+    <div class="trial-banner"><span><b>Te lo dejamos andando</b>: cargamos tus productos y capacitamos a tu equipo · sin instalación · sin contrato de permanencia</span></div>
 
     <div class="plans-grid">
-      <div class="plan-card featured">
-        <span class="plan-tag">Más elegido</span>
+      <div class="plan-card">
         <div class="plan-name">Estándar</div>
         <div class="plan-tagline">Todo para vender, controlar la caja y facturar desde un local.</div>
         <div class="plan-price"><b>$39.000</b><span>/mes</span></div>
-        <div class="plan-unit">por local</div>
+        <div class="plan-unit">por sucursal</div>
         <ul class="plan-features">
           <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> Mostrador, Stock, Compras y Tesorería</li>
           <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> Factura electrónica ARCA</li>
@@ -1008,14 +1040,15 @@
           <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> Reportes, decomisos y anulación con PIN</li>
           <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> Chat de ayuda con IA</li>
         </ul>
-        <a class="btn btn-primary plan-cta" href="https://wa.me/5491127871634?text=Hola!%20Quiero%20probar%20el%20plan%20Est%C3%A1ndar%20de%20Patagonia%20Systems" target="_blank" rel="noopener">Empezar mis 7 días gratis</a>
+        <a class="btn btn-ghost plan-cta" href="https://wa.me/5491127871634?text=Hola!%20Me%20interesa%20el%20plan%20Est%C3%A1ndar%20de%20Patagonia%20Systems" target="_blank" rel="noopener">Quiero este plan</a>
       </div>
 
-      <div class="plan-card">
+      <div class="plan-card featured">
+        <span class="plan-tag">Más elegido</span>
         <div class="plan-name">Full</div>
         <div class="plan-tagline">Todo lo de Estándar, más WhatsApp, contable y bancos.</div>
-        <div class="plan-price"><b>$39.000</b><span>/mes</span></div>
-        <div class="plan-unit">por local</div>
+        <div class="plan-price"><b>$69.000</b><span>/mes</span></div>
+        <div class="plan-unit">por sucursal</div>
         <ul class="plan-features">
           <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> Todo lo de Estándar incluido</li>
           <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> WhatsApp en la caja, con lista de precios en PDF</li>
@@ -1027,13 +1060,13 @@
           <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> Permisos por persona</li>
           <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> Soporte prioritario con instalación remota</li>
         </ul>
-        <a class="btn btn-ghost plan-cta" href="https://wa.me/5491127871634?text=Hola!%20Quiero%20probar%20el%20plan%20Full%20de%20Patagonia%20Systems" target="_blank" rel="noopener">Empezar mis 7 días gratis</a>
+        <a class="btn btn-primary plan-cta" href="https://wa.me/5491127871634?text=Hola!%20Me%20interesa%20el%20plan%20Full%20de%20Patagonia%20Systems" target="_blank" rel="noopener">Quiero este plan</a>
       </div>
         <div class="plan-card">
-          <div class="plan-name">Empresa / Planta</div>
+          <div class="plan-name">Premium</div>
           <div class="plan-tagline">Para cadenas de locales y plantas de envasado.</div>
-          <div class="plan-price"><b>$39.000</b><span>/mes</span></div>
-          <div class="plan-unit">por local</div>
+          <div class="plan-price"><b>$99.000</b><span>/mes</span></div>
+          <div class="plan-unit">por sucursal</div>
           <ul class="plan-features">
             <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> Todo lo de Full incluido</li>
             <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> Mercadería entre locales con remito</li>
@@ -1042,9 +1075,62 @@
             <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> Compra repartida entre locales</li>
             <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> Planta: paquetes con código y vencimientos</li>
           </ul>
-          <a class="btn btn-ghost plan-cta" href="https://wa.me/5491127871634?text=Hola!%20Quiero%20probar%20el%20plan%20Empresa%20de%20Patagonia%20Systems" target="_blank" rel="noopener">Empezar mis 7 días gratis</a>
+          <a class="btn btn-ghost plan-cta" href="https://wa.me/5491127871634?text=Hola!%20Me%20interesa%20el%20plan%20Premium%20de%20Patagonia%20Systems" target="_blank" rel="noopener">Quiero este plan</a>
         </div>
     </div>
+  </div>
+</section>
+
+<section id="balanzas" class="wrap">
+  <div class="section-head">
+    <div class="eyebrow">Balanzas Kretz</div>
+    <h2 class="section-title">Te vendemos la balanza y te la dejamos andando.</h2>
+    <p class="section-sub">Vendemos balanzas Kretz que imprimen ticket o etiqueta con código de barras. Con etiqueta pesás, pegás la etiqueta y en la caja se escanea: el producto, los kilos y el precio entran solos, y el stock se descuenta en el momento.</p>
+  </div>
+
+  <div class="kretz-grid">
+      <div class="kretz-card">
+        
+        <div class="kretz-photo"><img src="img/kretz-aura-eco.webp" alt="Balanza Kretz Aura Eco 2" width="638" height="640" loading="lazy"></div>
+        <h3>Kretz Aura Eco 2</h3>
+        <p class="kretz-who">La más simple, y sigue imprimiendo aunque se corte la luz.</p>
+        <ul class="kretz-specs"><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>30 kg, en dos rangos (precisión de 5 y 10 g)</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Impresora térmica de 56 mm: imprime ticket (no etiqueta)</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Batería de hasta 100 horas: vende e imprime en un corte de luz</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Hasta 3 vendedores a la vez</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Se conecta a la compu por cable (RS232) o Bluetooth</span></li></ul>
+        <a class="btn btn-outline kretz-cta" href="https://wa.me/5491176728221?text=Hola!%20Quiero%20consultar%20el%20precio%20de%20la%20balanza%20Kretz%20Aura%20Eco%202" target="_blank" rel="noopener">Consultar precio</a>
+      </div>
+      <div class="kretz-card">
+        
+        <div class="kretz-photo"><img src="img/kretz-report-lt.webp" alt="Balanza Kretz Report LT" width="638" height="640" loading="lazy"></div>
+        <h3>Kretz Report LT</h3>
+        <p class="kretz-who">Para un local con una compu en el mostrador.</p>
+        <ul class="kretz-specs"><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>15 o 30 kg, en dos rangos (precisión de 2 a 10 g)</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Impresora térmica de 56 mm: tickets y etiquetas</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>108 teclas directas y hasta 5.000 productos</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Hasta 36 vendedores</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Se conecta a la compu por USB</span></li></ul>
+        <a class="btn btn-outline kretz-cta" href="https://wa.me/5491176728221?text=Hola!%20Quiero%20consultar%20el%20precio%20de%20la%20balanza%20Kretz%20Report%20LT" target="_blank" rel="noopener">Consultar precio</a>
+      </div>
+      <div class="kretz-card featured">
+        <span class="kretz-tag">La que más recomendamos</span>
+        <div class="kretz-photo"><img src="img/kretz-report-nx.webp" alt="Balanza Kretz Report NX" width="638" height="640" loading="lazy"></div>
+        <h3>Kretz Report NX</h3>
+        <p class="kretz-who">La que conectamos por cable de red: los precios viajan solos desde el sistema.</p>
+        <ul class="kretz-specs"><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>15 o 30 kg, en dos rangos (precisión de 2 a 10 g)</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Impresora térmica de 56 mm: tickets y etiquetas con código de barras</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Hasta 10.000 productos</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Cable de red, WiFi y USB</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Visor alto o bajo; también versión de colgar en acero inoxidable</span></li></ul>
+        <a class="btn btn-primary kretz-cta" href="https://wa.me/5491176728221?text=Hola!%20Quiero%20consultar%20el%20precio%20de%20la%20balanza%20Kretz%20Report%20NX" target="_blank" rel="noopener">Consultar precio</a>
+      </div>
+      <div class="kretz-card">
+        
+        <div class="kretz-photo"><img src="img/kretz-report-pro.webp" alt="Balanza Kretz Report PRO" width="638" height="640" loading="lazy"></div>
+        <h3>Kretz Report PRO</h3>
+        <p class="kretz-who">Para carnicerías con mucho movimiento y varios vendedores.</p>
+        <ul class="kretz-specs"><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>30 kg en tres rangos (desde 2 g)</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Etiquetas con código de barras y QR</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Hasta 25.000 productos y teclas directas para 4 vendedores</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Pantalla color para el vendedor y para el cliente</span></li><li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Cable de red, WiFi y USB; lector de códigos por USB</span></li></ul>
+        <a class="btn btn-outline kretz-cta" href="https://wa.me/5491176728221?text=Hola!%20Quiero%20consultar%20el%20precio%20de%20la%20balanza%20Kretz%20Report%20PRO" target="_blank" rel="noopener">Consultar precio</a>
+      </div>
+  </div>
+  <p class="kretz-note">Fotos y datos del fabricante. El precio depende del modelo y la capacidad: escribinos y te lo pasamos.</p>
+
+  <div class="scale-offer kretz-bottom">
+    <div class="scale-offer-card">
+      <h3>Qué incluye la compra</h3>
+      <ul class="scale-offer-list"><li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>La balanza Kretz, nueva y con garantía de fábrica.</span></li><li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>La conectamos al sistema y le pasamos tus productos y precios.</span></li><li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Probamos una etiqueta escaneándola en tu caja, para que arranques vendiendo.</span></li><li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Te enseñamos a usarla a vos y a tu equipo.</span></li><li><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> <span>Soporte nuestro por WhatsApp, de la balanza y del sistema.</span></li></ul>
+      <a class="btn btn-primary" href="https://wa.me/5491176728221?text=Hola!%20Quiero%20consultar%20por%20una%20balanza%20Kretz%20con%20etiqueta" target="_blank" rel="noopener">Quiero mi balanza Kretz</a>
+    </div>
+    <div class="faq kretz-faq"><details class="faq-item"><summary>¿Qué diferencia hay entre ticket y etiqueta?</summary><p>Las dos imprimen, pero la etiqueta es autoadhesiva: la pegás en la bolsa o la bandeja y en la caja se escanea. Con eso el sistema sabe qué producto es y cuántos kilos lleva, y descuenta el stock solo.</p></details><details class="faq-item"><summary>¿Puedo cambiar los precios desde el sistema?</summary><p>Sí. Cambiás el precio en Patagonia Systems y lo mandás a la balanza con un botón: no hay que cargar producto por producto en el teclado.</p></details><details class="faq-item"><summary>¿Y si ya tengo una balanza?</summary><p>Si imprime etiqueta con código de barras, la usamos: funciona con Kretz, Systel y otras marcas. Mandanos una foto y te decimos. Con una balanza común también podés vender, cargando el peso a mano.</p></details><details class="faq-item"><summary>¿Cuál me conviene?</summary><p>Depende de cuánto vendés y de cuántos vendedores tenés. Contanos cómo trabajás y te recomendamos la justa, sin venderte de más.</p></details></div>
   </div>
 </section>
 
@@ -1070,7 +1156,7 @@
   <div class="faq">
     <details class="faq-item">
       <summary>¿Cuánto cuesta?</summary>
-      <p>$39.000 por mes por cada local, en cualquier plan. Los planes cambian los módulos que incluyen, no el precio. Los primeros 7 días son gratis. El sistema Supermercado tiene precio propio: escribinos y te armamos la propuesta.</p>
+      <p>Por mes y por cada sucursal: Estándar $39.000, Full $69.000 y Premium $99.000. Si tenés dos sucursales, pagás el plan dos veces. Cada plan suma módulos al anterior. El sistema Supermercado tiene precio propio: escribinos y te armamos la propuesta.</p>
     </details>
     <details class="faq-item">
       <summary>¿Sirve si tengo un reparto, un frigorífico o una fiambrería?</summary>
@@ -1102,11 +1188,11 @@
     </details>
     <details class="faq-item">
       <summary>¿Funciona con mi balanza?</summary>
-      <p>Sí, si imprime etiquetas con código de barras: Mostrador las lee en cualquier plan. Con balanzas Kretz (Aura y Report) y Systel además le mandamos los precios desde el sistema (planes Estándar y Full). Si tenés otra marca, escribinos y lo vemos.</p>
+      <p>Sí, si imprime etiquetas con código de barras: Mostrador las lee en cualquier plan. Con balanzas Kretz (Aura y Report) y Systel además le mandamos los precios desde el sistema (planes Estándar y Full). Si tenés otra marca, escribinos y lo vemos. ¿No tenés balanza con etiqueta? Te vendemos una Kretz y te la entregamos conectada al sistema.</p>
     </details>
     <details class="faq-item">
       <summary>¿Cómo empiezo?</summary>
-      <p>Escribinos por WhatsApp y lo vemos juntos — arrancás con 7 días gratis, con tus propios productos, antes de pagar nada.</p>
+      <p>Escribinos por WhatsApp y lo vemos juntos: cargamos tus productos, capacitamos a tu equipo y te lo dejamos andando.</p>
     </details>
   </div>
 </section>
@@ -1135,7 +1221,7 @@
     <div class="howto-step">
       <div class="howto-num">4</div>
       <h3>Empezás a trabajar</h3>
-      <p>Con tus 7 días gratis ya corriendo.</p>
+      <p>Con el sistema andando desde el primer día.</p>
     </div>
   </div>
 </section>
@@ -1143,7 +1229,7 @@
 <section class="final-cta">
   <div class="wrap final-cta-inner">
     <div>
-      <h2>7 días gratis. Después, $39.000/mes por local.</h2>
+      <h2>Te lo dejamos andando. Desde $39.000/mes por sucursal.</h2>
       <p>Sin instalación, sin contratos raros. Escribinos y lo vemos juntos.</p>
     </div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;">

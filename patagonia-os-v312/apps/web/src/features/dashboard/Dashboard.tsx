@@ -242,8 +242,12 @@ export function Dashboard({ onNavigate }: { onNavigate?: (page: Page) => void } 
           }
           icon={<TrendingUp />}
         />
-        <Kpi title="Caja actual" value={formatMoney(cashOnHand)} detail={`${balances.length} cuentas`} icon={<ReceiptText />} />
-        <Kpi title="Stock valorizado" value={formatMoney(stockValue)} detail={`${alerts.length} alertas`} icon={<Boxes />} />
+        {can(profile, "treasury.manage") && (
+          <>
+            <Kpi title="Caja actual" value={formatMoney(cashOnHand)} detail={`${balances.length} cuentas`} icon={<ReceiptText />} />
+            <Kpi title="Stock valorizado" value={formatMoney(stockValue)} detail={`${alerts.length} alertas`} icon={<Boxes />} />
+          </>
+        )}
       </section>
 
       <section className="content-grid">

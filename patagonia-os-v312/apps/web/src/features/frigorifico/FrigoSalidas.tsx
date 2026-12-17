@@ -6,7 +6,7 @@ import { useActiveBranch } from "../branches/BranchProvider";
 import { listProductsForBranch } from "../inventory/inventory-service";
 import { formatMoney, localDateIso } from "../shifts/format";
 import { errorText, type FrigoData } from "./FrigoShared";
-import { REC_PREFILL_KEY, byOldest, findByCode, formatDay, formatKg, inStock, recPrefillFromSalida, remitoNumber, sumKg, type FrigoSalida, type SalidaKind } from "./frigo-logic";
+import { REC_PREFILL_KEY, byOldest, findByCode, formatDay, formatKg, inStock, recPrefillFromSalida, remitoNumber, sumKg, tropaLabel, type FrigoSalida, type SalidaKind } from "./frigo-logic";
 import { createSalida, listActiveCustomers, voidSalida } from "./frigo-service";
 
 // Salidas con tropa, garrón y kilo de cada media: venta a un cliente (va a su
@@ -151,7 +151,7 @@ export function FrigoSalidas({ data, onChanged }: { data: FrigoData; onChanged: 
               Tropa
               <select value={tropaFilter} onChange={(e) => setTropaFilter(e.target.value)}>
                 <option value="">Todas</option>
-                {tropas.map((t) => <option key={t} value={String(t)}>{t}</option>)}
+                {tropas.map((t) => <option key={t} value={String(t)}>{t > 0 ? t : "Sin tropa (compras)"}</option>)}
               </select>
             </label>
             {visible.length > 0 && (
@@ -162,13 +162,13 @@ export function FrigoSalidas({ data, onChanged }: { data: FrigoData; onChanged: 
           </div>
           <div style={{ overflowX: "auto", marginTop: 12, maxHeight: 460, overflowY: "auto" }}>
             <table className="data-table">
-              <thead><tr><th></th><th>Tropa</th><th>Garrón</th><th>Faena</th><th className="num">Kilos</th><th>Cámara</th></tr></thead>
+              <thead><tr><th></th><th>Tropa</th><th>Garrón / N°</th><th>Fecha</th><th className="num">Kilos</th><th>Cámara</th></tr></thead>
               <tbody>
                 {visible.length === 0 && <tr><td colSpan={6} className="muted">No hay medias en cámara con ese filtro.</td></tr>}
                 {visible.map((m) => (
                   <tr key={m.id} onClick={() => toggle(m.id)} style={{ cursor: "pointer", background: selected.includes(m.id) ? "#fff1f1" : undefined }}>
                     <td><input type="checkbox" checked={selected.includes(m.id)} onChange={() => toggle(m.id)} onClick={(e) => e.stopPropagation()} aria-label={`Elegir tropa ${m.tropa} garrón ${m.garron}`} /></td>
-                    <td>{m.tropa}</td>
+                    <td>{tropaLabel(m.tropa)}</td>
                     <td>{m.garron}</td>
                     <td>{formatDay(m.slaughterDate)}</td>
                     <td className="num">{formatKg(m.kg)}</td>
@@ -233,7 +233,7 @@ export function FrigoSalidas({ data, onChanged }: { data: FrigoData; onChanged: 
             {kind === "cliente" && <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20 }}><span>Total</span><strong>{formatMoney(total)}</strong></div>}
           </div>
           {chosen.length > 0 && (
-            <p className="muted" style={{ fontSize: 13 }}>{chosen.map((m) => `T${m.tropa} G${m.garron}`).join(" · ")}</p>
+            <p className="muted" style={{ fontSize: 13 }}>{chosen.map((m) => (m.tropa > 0 ? `T${m.tropa} G${m.garron}` : `N°${m.garron}`)).join(" · ")}</p>
           )}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button onClick={() => void confirm()} disabled={busy || chosen.length === 0 || mixedOwners}>{busy ? "Guardando…" : "Hacer remito"}</button>
@@ -334,11 +334,11 @@ function Remito({ salida, data, onClose, onChanged }: { salida: FrigoSalida; dat
       ) : (
         <div style={{ overflowX: "auto" }}>
           <table className="data-table">
-            <thead><tr><th>Tropa</th><th>Garrón</th><th>Faena</th><th>DT</th><th className="num">Kilos</th>{salida.kind === "cliente" && <th className="num">Importe</th>}</tr></thead>
+            <thead><tr><th>Tropa</th><th>Garrón / N°</th><th>Fecha</th><th>DT / compra</th><th className="num">Kilos</th>{salida.kind === "cliente" && <th className="num">Importe</th>}</tr></thead>
             <tbody>
               {items.map((m) => (
                 <tr key={m.id}>
-                  <td>{m.tropa}</td>
+                  <td>{tropaLabel(m.tropa)}</td>
                   <td>{m.garron}</td>
                   <td>{formatDay(m.slaughterDate)}</td>
                   <td>{dtById.get(m.dtId)?.dtNumber}</td>

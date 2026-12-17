@@ -15,10 +15,15 @@
 # Se instala con instalar-impresora.bat (lo baja de este mismo sitio y lo
 # deja arrancando con Windows). Mantener este archivo en ASCII: PowerShell 5.1
 # lee mal los acentos de un archivo UTF-8 sin BOM.
+#
+# Tiene que andar tambien en Windows 7 con PowerShell 2.0 (version 7, caso real
+# Punto Carne 03/12/2026): ahi no existen ConvertTo-Json, Get-CimInstance,
+# Stream.CopyTo ni los comandos Get-Printer/Add-Printer. Cada uso de esas cosas
+# pasa por una funcion de abajo que usa lo nuevo si esta y lo viejo si no.
 
 $ErrorActionPreference = "Stop"
 $Port = 9101
-$AgentVersion = 6
+$AgentVersion = 7
 
 Add-Type -TypeDefinition @'
 using System;
@@ -73,6 +78,63 @@ public class PatagoniaRawPrinter {
 }
 '@
 
+# --- Compatibilidad con PowerShell 2.0 (Windows 7) ---------------------------
+$HasJsonCmdlet = [bool](Get-Command ConvertTo-Json -ErrorAction SilentlyContinue)
+$HasCimCmdlet = [bool](Get-Command Get-CimInstance -ErrorAction SilentlyContinue)
+# Get-Printer, Add-Printer, Get-PrinterPort... existen desde Windows 8.
+$HasPrintCmdlets = [bool](Get-Command Get-PrinterDriver -ErrorAction SilentlyContinue)
+
+function Get-Win32Printers {
+  if ($HasCimCmdlet) { return @(Get-CimInstance -ClassName Win32_Printer) }
+  return @(Get-WmiObject -Class Win32_Printer)
+}
+
+function Read-AllBytes($stream) {
+  $ms = New-Object System.IO.MemoryStream
+  $tmp = New-Object byte[] 8192
+  while ($true) {
+    $n = $stream.Read($tmp, 0, $tmp.Length)
+    if ($n -le 0) { break }
+    $ms.Write($tmp, 0, $n)
+  }
+  return ,$ms.ToArray()
+}
+
+# JSON a mano para PowerShell 2.0 (no tiene ConvertTo-Json).
+function ConvertTo-JsonString([string]$t) {
+  $sb = New-Object System.Text.StringBuilder
+  [void]$sb.Append('"')
+  foreach ($ch in $t.ToCharArray()) {
+    $c = [int]$ch
+    if ($ch -eq '"') { [void]$sb.Append('\"') }
+    elseif ($ch -eq '\') { [void]$sb.Append('\') }
+    elseif ($c -lt 32 -or $c -gt 126) { [void]$sb.Append('\u' + $c.ToString('x4')) }
+    else { [void]$sb.Append($ch) }
+  }
+  [void]$sb.Append('"')
+  return $sb.ToString()
+}
+
+function ConvertTo-JsonText($v, [int]$depth = 0) {
+  if ($v -eq $null) { return 'null' }
+  if ($v -is [bool]) { if ($v) { return 'true' } else { return 'false' } }
+  if ($v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal] -or $v -is [single] -or $v -is [byte] -or $v -is [int16] -or $v -is [uint32] -or $v -is [uint64]) {
+    return ([IFormattable]$v).ToString($null, [System.Globalization.CultureInfo]::InvariantCulture)
+  }
+  if ($depth -gt 6) { return (ConvertTo-JsonString ([string]$v)) }
+  if ($v -is [System.Collections.IDictionary]) {
+    $parts = @()
+    foreach ($k in $v.Keys) { $parts += (ConvertTo-JsonString ([string]$k)) + ':' + (ConvertTo-JsonText $v[$k] ($depth + 1)) }
+    return '{' + ($parts -join ',') + '}'
+  }
+  if (($v -is [System.Collections.IEnumerable]) -and -not ($v -is [string])) {
+    $parts = @()
+    foreach ($x in $v) { $parts += (ConvertTo-JsonText $x ($depth + 1)) }
+    return '[' + ($parts -join ',') + ']'
+  }
+  return (ConvertTo-JsonString ([string]$v))
+}
+
 function Test-AllowedOrigin([string]$origin) {
   if (-not $origin) { return $false }
   if ($origin -match '^https://([a-z0-9-]+\.)*patagoniasystem\.com\.ar$') { return $true }
@@ -90,7 +152,8 @@ function Send-Json($ctx, [int]$status, $obj, [string]$origin) {
   }
   $res.ContentType = "application/json; charset=utf-8"
   # Depth 6: las placas de red traen sus direcciones adentro (con el 2 de siempre quedaban como texto).
-  $json = ConvertTo-Json -InputObject $obj -Compress -Depth 6
+  if ($HasJsonCmdlet) { $json = ConvertTo-Json -InputObject $obj -Compress -Depth 6 }
+  else { $json = ConvertTo-JsonText $obj }
   $buf = [System.Text.Encoding]::UTF8.GetBytes($json)
   $res.ContentLength64 = $buf.Length
   $res.OutputStream.Write($buf, 0, $buf.Length)
@@ -139,9 +202,11 @@ function Get-PresentUsbPrinterPorts {
 
 function Get-PrinterList {
   $majors = @{}
-  foreach ($d in (Get-PrinterDriver -ErrorAction SilentlyContinue)) { $majors[[string]$d.Name] = [int]$d.MajorVersion }
+  if ($HasPrintCmdlets) {
+    foreach ($d in (Get-PrinterDriver -ErrorAction SilentlyContinue)) { $majors[[string]$d.Name] = [int]$d.MajorVersion }
+  }
   $list = @()
-  foreach ($p in (Get-CimInstance -ClassName Win32_Printer)) {
+  foreach ($p in (Get-Win32Printers)) {
     $name = [string]$p.Name
     if ($name.EndsWith($CompanionSuffix)) { continue }
     $driver = [string]$p.DriverName
@@ -160,7 +225,7 @@ function Get-PrinterList {
   # USB001, USB002... Se ofrece ese puerto libre como "Impresora USB (USB001)"; al imprimir, Get-RawQueueName le
   # crea la cola con el driver generico de texto (real M2 Alimentos, 24/10/2026: Windows solo tenia OneNote/PDF).
   $used = @{}
-  foreach ($p in (Get-CimInstance -ClassName Win32_Printer)) {
+  foreach ($p in (Get-Win32Printers)) {
     if (-not ([string]$p.Name).EndsWith($CompanionSuffix)) { $used[[string]$p.PortName] = $true }
   }
   $present = Get-PresentUsbPrinterPorts
@@ -168,6 +233,8 @@ function Get-PrinterList {
   $hasReal = @($list | Where-Object { $_.isPhysical }).Count -gt 0
   # En una PC que ya tiene su impresora instalada no se agrega nada, salvo un puerto con algo enchufado ahora.
   if ($hasReal -and -not $known) { return ,$list }
+  # Windows 7 no tiene Get-PrinterPort ni Add-Printer: ahi solo se ofrecen las impresoras ya instaladas.
+  if (-not $HasPrintCmdlets) { return ,$list }
   foreach ($port in (Get-PrinterPort -ErrorAction SilentlyContinue)) {
     $portName = [string]$port.Name
     # Windows deja puertos USB00x viejos de aparatos que ya no estan: se ofrece solo el que tiene algo enchufado
@@ -204,6 +271,7 @@ function Get-RawQueueName($p) {
   $companion = $p.name + $CompanionSuffix
   # La cola ya se preparo en este arranque para ese puerto: no se vuelve a preguntar a Windows en cada ticket.
   if ($script:RawQueues[$companion] -eq $p.port) { return $companion }
+  if (-not $HasPrintCmdlets) { throw "Esta version de Windows no deja preparar la impresora sola. Instalala en Windows con el driver Generic / Text Only." }
   $existing = Get-Printer -Name $companion -ErrorAction SilentlyContinue
   if (-not $existing) {
     if (-not (Get-PrinterDriver -Name $RawDriverName -ErrorAction SilentlyContinue)) {
@@ -442,9 +510,7 @@ function Handle-ScaleRequest($ctx, [string]$path, [string]$origin) {
       Send-Json $ctx 413 @{ ok = $false; error = "demasiado grande" } $origin
       return
     }
-    $ms = New-Object System.IO.MemoryStream
-    $req.InputStream.CopyTo($ms)
-    $bytes = $ms.ToArray()
+    $bytes = Read-AllBytes $req.InputStream
     try {
       $script:ScaleStream.Write($bytes, 0, $bytes.Length)
       $script:ScaleStream.Flush()
@@ -528,9 +594,7 @@ function Handle-Request($ctx) {
       Send-Json $ctx 413 @{ ok = $false; error = "el ticket es demasiado grande" } $origin
       return
     }
-    $ms = New-Object System.IO.MemoryStream
-    $req.InputStream.CopyTo($ms)
-    $bytes = $ms.ToArray()
+    $bytes = Read-AllBytes $req.InputStream
     if ($bytes.Length -eq 0) {
       Send-Json $ctx 400 @{ ok = $false; error = "ticket vacio" } $origin
       return
@@ -545,7 +609,7 @@ function Handle-Request($ctx) {
       $printers = Get-PrinterListCached -Fresh
     }
     $target = $null
-    if ([string]::IsNullOrWhiteSpace($printerName)) {
+    if (-not $printerName -or ([string]$printerName).Trim() -eq "") {
       $target = $printers | Where-Object { $_.isDefault } | Select-Object -First 1
       if (-not $target) {
         Send-Json $ctx 409 @{ ok = $false; error = "Windows no tiene una impresora predeterminada. Elegi una en Configuracion del sistema." } $origin

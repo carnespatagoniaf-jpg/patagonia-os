@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { localDateIso } from "../shifts/format";
 import { FrigoCamaras, FrigoDts, FrigoTraza } from "./FrigoParts";
+import { FrigoCompra } from "./FrigoCompra";
 import { FrigoFaena } from "./FrigoFaena";
 import { FrigoSalidas } from "./FrigoSalidas";
 import { CamaraCards, errorText, type FrigoData } from "./FrigoShared";
@@ -14,12 +15,14 @@ import { FrigoTropas } from "./FrigoTropas";
 // garrón y kilo de cada media, con etiqueta) → cámara → salida a un cliente
 // (cuenta corriente en Clientes) o a una carnicería propia (ciclo 2).
 
-export type FrigoTab = "resumen" | "dt" | "faena" | "camaras" | "salidas" | "tropas" | "traza";
+export type FrigoTab = "resumen" | "dt" | "faena" | "compra" | "camaras" | "salidas" | "tropas" | "traza";
 
 const TABS: { id: FrigoTab; label: string }[] = [
   { id: "resumen", label: "Resumen" },
   { id: "dt", label: "DT de carga" },
   { id: "faena", label: "Faena y etiquetas" },
+  // Migración 295: medias compradas a otro frigorífico, cada una con sus kilos.
+  { id: "compra", label: "Compra en el gancho" },
   { id: "camaras", label: "Cámaras" },
   { id: "salidas", label: "Salidas" },
   // Migración 248: costo de la hacienda, rendimiento, ganancia, subproductos y faena a terceros.
@@ -65,7 +68,7 @@ export function Frigorifico() {
         <div>
           <p className="eyebrow">FRIGORÍFICO</p>
           <h1>Frigorífico</h1>
-          <p className="muted">Stock de medias reses por tropa, garrón y kilo: desde el DT de carga hasta la salida a un cliente o a tu carnicería.</p>
+          <p className="muted">Stock de medias reses por tropa, garrón y kilo: desde el DT de carga (o la compra en el gancho) hasta la salida a un cliente o a tu carnicería.</p>
         </div>
       </header>
 
@@ -85,6 +88,7 @@ export function Frigorifico() {
           {tab === "resumen" && <Resumen data={data} onGo={setTab} onFaenar={startFaena} />}
           {tab === "dt" && <FrigoDts dts={data.dts} onChanged={reload} onFaenar={startFaena} />}
           {tab === "faena" && <FrigoFaena data={data} dtId={faenaDtId} onSelectDt={setFaenaDtId} onChanged={reload} />}
+          {tab === "compra" && <FrigoCompra data={data} onChanged={reload} />}
           {tab === "camaras" && <FrigoCamaras data={data} onChanged={reload} />}
           {tab === "salidas" && <FrigoSalidas data={data} onChanged={reload} />}
           {tab === "tropas" && <FrigoTropas data={data} onChanged={reload} />}

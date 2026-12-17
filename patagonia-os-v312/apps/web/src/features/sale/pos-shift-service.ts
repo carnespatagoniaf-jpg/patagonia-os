@@ -21,36 +21,51 @@ export interface PosShift {
  * sin número, como siempre (una sola caja por sucursal).
  */
 export async function getOpenPosShift(branchId: string, registerNo: number | null = null): Promise<PosShift | null> {
-  return withOfflineCache(`shift:${branchId}:${registerNo ?? 1}`, async () => {
-    if (!supabase) return null;
+  return withOfflineCache(`shift:${branchId}:${registerNo ?? 1}`, () => getConfirmedOpenPosShift(branchId, registerNo));
+}
 
-    const columns = "id,opened_at,opening_cash,cashier_employee_id";
-    const query = (cols: string, byRegister: boolean) => {
-      let q = supabase!.from("pos_shifts").select(cols).eq("branch_id", branchId).eq("status", "open");
-      if (byRegister && registerNo !== null) q = q.eq("register_no", registerNo);
-      return q.maybeSingle();
-    };
-    let result = await query(`${columns},cashier_name`, true);
-    // Base sin la migración 253 (no tiene register_no): una sola caja, como antes.
-    if (result.error?.code === "42703" && registerNo !== null) result = await query(`${columns},cashier_name`, false);
-    // Base sin la migración 172 (no tiene cashier_name): como antes.
-    if (result.error?.code === "42703") {
-      result = await query(columns, false);
-    }
+/** Consulta al servidor sin fallback: null es un cierre confirmado, nunca una falla de red. */
+export async function getConfirmedOpenPosShift(branchId: string, registerNo: number | null = null): Promise<PosShift | null> {
+  if (!supabase) return null;
 
-    const { data, error } = result;
-    if (error) throw toError(error);
-    if (!data) return null;
-    const row = data as unknown as { id: string; opened_at: string; opening_cash: number | null; cashier_employee_id?: string | null; cashier_name?: string | null };
-    const cashierEmployeeId = row.cashier_employee_id ?? null;
-    let cashierName: string | null = row.cashier_name?.trim() || null;
-    if (cashierEmployeeId) {
-      // Por RPC y no por embed: un plan sin Empleados lee la tabla vacía.
-      const cashiers = await listPosCashiers(branchId).catch(() => []);
-      cashierName = cashiers.find((c) => c.employeeId === cashierEmployeeId)?.fullName ?? null;
-    }
-    return { id: row.id, openedAt: row.opened_at, openingCash: Number(row.opening_cash ?? 0), cashierEmployeeId, cashierName };
-  });
+  const columns = "id,opened_at,opening_cash,cashier_employee_id";
+  const query = (cols: string, byRegister: boolean) => {
+    let q = supabase!.from("pos_shifts").select(cols).eq("branch_id", branchId).eq("status", "open");
+    if (byRegister && registerNo !== null) q = q.eq("register_no", registerNo);
+    return q.maybeSingle();
+  };
+  let result = await query(`${columns},cashier_name`, true);
+  // Base sin la migración 253 (no tiene register_no): una sola caja, como antes.
+  if (result.error?.code === "42703" && registerNo !== null) result = await query(`${columns},cashier_name`, false);
+  // Base sin la migración 172 (no tiene cashier_name): como antes.
+  if (result.error?.code === "42703") {
+    result = await query(columns, true);
+    if (result.error?.code === "42703") result = await query(columns, false);
+  }
+
+  const { data, error } = result;
+  if (error) throw toError(error);
+  if (!data) return null;
+  const row = data as unknown as { id: string; opened_at: string; opening_cash: number | null; cashier_employee_id?: string | null; cashier_name?: string | null };
+  const cashierEmployeeId = row.cashier_employee_id ?? null;
+  let cashierName: string | null = row.cashier_name?.trim() || null;
+  if (cashierEmployeeId) {
+    // Por RPC y no por embed: un plan sin Empleados lee la tabla vacía.
+    const cashiers = await listPosCashiers(branchId).catch(() => []);
+    cashierName = cashiers.find((c) => c.employeeId === cashierEmployeeId)?.fullName ?? null;
+  }
+  return { id: row.id, openedAt: row.opened_at, openingCash: Number(row.opening_cash ?? 0), cashierEmployeeId, cashierName };
+}
+
+/** La caja se obtiene del turno de origen, nunca de la pantalla activa. */
+export async function getPosShiftOrigin(shiftId: string, branchId: string, companyId: string) {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const query = (columns: string) => supabase!.from("pos_shifts").select(columns)
+    .eq("id", shiftId).eq("branch_id", branchId).eq("company_id", companyId).single();
+  let result = await query("register_no");
+  if (result.error?.code === "42703") result = await query("id");
+  if (result.error) throw toError(result.error);
+  return { companyId, branchId, registerNo: Number((result.data as unknown as { register_no?: number }).register_no ?? 1) };
 }
 
 export interface PosCashier {
@@ -170,6 +185,8 @@ export interface CloseShiftAccountSummary {
 }
 
 export interface CloseShiftResult {
+  /** Cuándo se cerró (el del servidor si lo devuelve). Lo impreso muestra ESTA hora, no la de cuando se imprime. */
+  closedAt?: string;
   total: number;
   byAccount: CloseShiftAccountSummary[];
   expectedCash: number;
@@ -201,6 +218,7 @@ export async function closePosShift(shiftId: string, closingCountedCash?: number
   });
   if (error) throw toError(error);
   return {
+    closedAt: typeof data.closed_at === "string" ? data.closed_at : new Date().toISOString(),
     total: Number(data.total),
     byAccount: (data.by_account ?? []).map((row: { account_id: string; amount: number; sales_count: number }) => ({
       accountId: row.account_id,

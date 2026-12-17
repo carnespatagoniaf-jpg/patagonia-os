@@ -731,6 +731,8 @@ export interface ShiftPanelProps {
   onToggleValeForm: () => void;
 
   showCloseConfirm: boolean;
+  /** Delivery: cadetes que todavía no rindieron (plata en la calle). null = nada. */
+  cashOnStreetWarning?: string | null;
   onRequestClose: () => void;
   /** Cajeras con PIN (vacío = no se pide quién cierra). */
   cashiers: PosCashier[];
@@ -741,6 +743,10 @@ export interface ShiftPanelProps {
   onSafeDeposit: (deposit: SafeDepositResult) => Promise<void>;
   /** "Controlar la balanza al cerrar" (companies.features 'control_balanza', migración 164): si no, ni el control ni "Anular ticket de balanza". */
   scaleCloseControl: boolean;
+  /** Cierre a ciegas en un paso para todos y lo contado no se cambia (companies.features 'caja_primer_conteo', 281). */
+  firstCountLocked: boolean;
+  /** La transferencia se llena sola en el cierre (companies.features 'cierre_transferencia_sola'). */
+  autoFillTransferClose?: boolean;
   /** "+ Nuevo" proveedor desde "Pagarle a un proveedor": devuelve el id. */
   onCreateSupplier: (name: string) => Promise<string>;
 
@@ -912,13 +918,23 @@ export function ShiftPanel(p: ShiftPanelProps) {
         p.shiftSales.length > 0 ? (
           <table className="data-table" style={{ marginTop: 14 }}>
             <thead>
-              <tr><th>Hora</th><th className="num">Total</th><th></th><th></th></tr>
+              <tr><th>Hora</th><th>Medio de pago</th><th className="num">Total</th><th></th><th></th></tr>
             </thead>
             <tbody>
               {p.shiftSales.map((s) => (
                 <Fragment key={s.id}>
                   <tr style={s.voidedAt ? { opacity: 0.5, textDecoration: "line-through" } : undefined}>
                     <td>{new Date(s.createdAt).toLocaleTimeString("es-AR", { hourCycle: "h23" })}</td>
+                    {/* Con qué se cobró: un medio solo por nombre; si se dividió, cada uno con su monto. */}
+                    <td>
+                      {s.payments.length === 0
+                        ? "-"
+                        : s.payments.length === 1
+                          ? s.payments[0].accountName
+                          : s.payments.map((pay) => (
+                              <span key={pay.id} className="cell-sub" style={{ display: "block" }}>{pay.accountName} {formatMoney(pay.amount)}</span>
+                            ))}
+                    </td>
                     <td className="num">{formatMoney(s.total)}</td>
                     <td>{s.voidedAt ? "Anulada" : ""}</td>
                     <td>
@@ -929,7 +945,7 @@ export function ShiftPanel(p: ShiftPanelProps) {
                   </tr>
                   {voidingSaleId === s.id && !s.voidedAt && (
                     <tr>
-                      <td colSpan={4}>
+                      <td colSpan={5}>
                         <VoidSaleForm
                           total={s.total}
                           pinRequired={p.voidPinRequired}
@@ -1082,8 +1098,17 @@ export function ShiftPanel(p: ShiftPanelProps) {
       {p.showCloseConfirm && (
         <div style={{ marginTop: 14 }}>
           {p.scaleCloseControl && <ScaleCloseControl shift={shift} onStatusChange={setScaleControlStatus} />}
+          {p.cashOnStreetWarning && (
+            <p role="status" style={{ margin: "0 0 10px", padding: "8px 10px", borderRadius: 8, background: "var(--warn-soft, #fff7e6)", fontSize: 14 }}>
+              <strong>En la calle con el cadete.</strong> {p.cashOnStreetWarning}
+            </p>
+          )}
           <BlindCloseForm
-            oneShot={!canSeeShiftTotals || Boolean(p.strictBlindClose)}
+            // Con 'caja_primer_conteo' el cierre es a ciegas para todos, también con el usuario del dueño (dueño 2026-12-03:
+            // "así no trabajan los supermercados, conteo a ciegas y no se puede volver"): se cuenta y se cierra en un paso.
+            oneShot={!canSeeShiftTotals || Boolean(p.strictBlindClose) || p.firstCountLocked}
+            firstCountLocked={p.firstCountLocked}
+            autoFillTransfer={p.autoFillTransferClose}
             shift={shift}
             accounts={p.accounts}
             cashiers={p.cashiers}

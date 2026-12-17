@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Plus, Scale, TriangleAlert } from "lucide-react";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
-import { REPORT_PESOS_BARCODE_COMPANIES, REPORT_PLU5_WEIGHT_COMPANIES, REPORT_WEIGHT_BARCODE_COMPANIES } from "./engine/weight-barcode";
+import { hasScaleFlag, SCALE_FLAG } from "./scale-flags";
 import { releaseSerialEverywhere } from "../inventory/kretz/serial-tabs";
 import { connectBranchScale, type BranchConnectResult } from "./engine/connect-branch";
 import { isPhoneOrTablet, PHONE_OR_TABLET_MESSAGE } from "./engine/device";
@@ -29,6 +29,8 @@ import { importProducts } from "../import/import-service";
 import { getBranchScaleConfig, saveBranchScaleConfig } from "../sale/scale-config-service";
 import { scaleConfigLoaded } from "../sale/scale-config-cache";
 import { systelBranchFormat } from "./systel-branch-format";
+import { answeredCount, listenAll, type ListenPort } from "./rpx-listen";
+import { setReportDecimalFlag } from "../inventory/scale-serial";
 
 /**
  * "Mis balanzas": la única pantalla de balanza que ve el cliente.
@@ -58,13 +60,23 @@ const CHOICE_FOR_TARGET: Record<ReturnType<typeof choiceForScale>, ScaleChoice> 
 export function MyScale({ products, branchId }: { products: EngineProduct[]; branchId: string | null }) {
   const { profile } = useAuth();
   const canManage = profile?.role === "owner" || profile?.role === "admin";
-  const weightBarcode = REPORT_WEIGHT_BARCODE_COMPANIES.has(profile?.company_id ?? "");
-  const pesosBarcode = REPORT_PESOS_BARCODE_COMPANIES.has(profile?.company_id ?? "");
-  const plu5Barcode = REPORT_PLU5_WEIGHT_COMPANIES.has(profile?.company_id ?? "");
+  // Ajustes de balanza del cliente: companies.features (scale-flags.ts, auditoría 02/12 A-07).
+  const weightBarcode = hasScaleFlag(SCALE_FLAG.reportWeight, profile?.features);
+  const pesosBarcode = hasScaleFlag(SCALE_FLAG.reportPesos, profile?.features);
+  const plu5Barcode = hasScaleFlag(SCALE_FLAG.reportPlu5, profile?.features);
+  const rpxListen = hasScaleFlag(SCALE_FLAG.rpxListen, profile?.features);
   // "Traer productos de la balanza": para todas las empresas desde el 30/11/2026 (antes solo las que tenían
   // companies.features 'traer_balanza', migración 173). Mucha gente ya tiene todo cargado en la balanza: es la forma
   // más rápida de arrancar. No escribe nada en la balanza ni toca productos que ya existen (planScaleImport).
   const canImport = canManage && !!branchId && isSupabaseConfigured;
+  // Report vieja RPX (solo Darío): el precio va con flag decimal "0" (con "2" imprimía 240.00 en vez de 24000).
+  // Soporte puede probar otro valor sin publicar: companies.features "rpx_decimales_N" (N de 0 a 9).
+  const rpxFlag = (profile?.features ?? []).map((f) => /^rpx_decimales_(\d)$/.exec(f)?.[1]).find((x) => x !== undefined);
+  const reportDecimalFlag = rpxListen ? Number(rpxFlag ?? 0) : 2;
+  // En un efecto y no al dibujar (auditoría 02/12 A-07): React puede dibujar varias veces o descartar un dibujo.
+  useEffect(() => {
+    setReportDecimalFlag(reportDecimalFlag);
+  }, [reportDecimalFlag]);
   const [scales, setScales] = useState<BranchScale[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -260,6 +272,8 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
       // La lectura pudo descubrir con qué señales o a qué número atiende la balanza: se vuelve a guardar su conexión.
       if (branchId && key) saveBinding(key, { branchId, family: result.family, usb: result.usb });
       if (result.family === "systel") await adoptSystelFormat(result.session.codeFormats?.()?.weighed ?? null, diag);
+      // RPX de Darío: cada lectura va a soporte (decimales que tiene cada producto en la balanza).
+      if (rpxListen) reportAndShow("rpx lectura", `listo para pasar: ${prepared.writes} a escribir, ${prepared.ready} iguales`, diag);
       if (prepared.blocker) {
         setPhase({ kind: "bloqueado", prepared });
         // Frenada por la balanza (modelo no comprobado o lectura incompleta), no por permisos: va sola a soporte. Antes
@@ -616,6 +630,9 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
             {!active && newChoice === "kretz-report" && !netRef.current && (
               <button className="my-scale-primary" onClick={() => setPhase({ kind: "red" })}>VA CON CABLE DE RED</button>
             )}
+            {!phase.net && rpxListen && (newChoice === "kretz-report" || (active != null && choiceForScale(active) === "kretz-report")) && (
+              <button className="secondary" onClick={() => void handleListenOldReport()}>Escuchar la balanza (Report vieja con DB9)</button>
+            )}
             {/* Balanza por red que no contesta: puede que le haya cambiado la dirección. Se busca de nuevo en la red. */}
             {phase.net && (
               <button className="my-scale-primary" onClick={() => setPhase({ kind: "red" })}>
@@ -632,6 +649,37 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
       )}
     </section>
   );
+
+  /** Barrido de solo lectura para Report viejas (RPX): ver rpx-listen.ts. Todo lo que llega va a soporte. */
+  async function handleListenOldReport() {
+    await closeSession();
+    setPhase({ kind: "trabajando", stage: "conectar", step: "permiso", text: "Preparando…" });
+    let port: SerialPort | null = null;
+    try {
+      await releaseSerialEverywhere().catch(() => null);
+      const ports = await navigator.serial.getPorts();
+      port = ports.find((p) => p.getInfo().usbVendorId === 0x1a86) ?? ports.find((p) => p.getInfo().usbVendorId != null) ?? null;
+      port ??= await navigator.serial.requestPort();
+      const info = port.getInfo();
+      const results = await listenAll(port as unknown as ListenPort, (done, total) =>
+        setPhase({ kind: "trabajando", stage: "conectar", step: "leer", text: `Escuchando la balanza en todos los formatos (no se le cambia nada)… ${done} de ${total}`, done, total })
+      );
+      const answered = answeredCount(results);
+      setPhase({
+        kind: "error",
+        canPick: false,
+        message: answered
+          ? `Listo: la balanza contestó en ${answered} de ${results.length} pruebas. Ya le llegó todo a soporte de Patagonia para descifrar cómo habla. No se le cambió nada.`
+          : "Listo: la balanza no contestó en ninguna prueba. Revisá que el adaptador esté enchufado directo a la balanza y que esté prendida. Ya le llegó el detalle a soporte."
+      });
+      reportAndShow("escucha report vieja", `contestó en ${answered} de ${results.length}`, null, {
+        escucha_rpx: { adaptador: `${(info.usbVendorId ?? 0).toString(16)}:${(info.usbProductId ?? 0).toString(16)}`, resultados: results }
+      });
+    } catch (err) {
+      setPhase({ kind: "error", canPick: false, message: `No se pudo escuchar la balanza: ${err instanceof Error ? err.message : String(err)}` });
+      reportAndShow("escucha report vieja", err, null);
+    }
+  }
 
   function handleConnectNew(choice: ScaleChoice) {
     setNewChoice(choice);

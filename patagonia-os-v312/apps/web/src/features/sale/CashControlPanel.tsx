@@ -27,6 +27,7 @@ import { delayLabel, isValidAuthPin, minutesBetween } from "./void-sale";
 import type { SupervisorRules } from "./supervisor";
 import { SupervisorRulesBlock } from "./SupervisorRulesBlock";
 import { PointSettingsBlock } from "./PointSettingsBlock";
+import { QrSettingsBlock } from "./QrSettingsBlock";
 import type { TreasuryAccount } from "@patagonia/domain";
 
 // "Control de caja" para el dueño/admin, abajo de Mostrador (migraciones 117 y 164):
@@ -443,7 +444,7 @@ function OfflineMovesBlock({ moves }: { moves: OfflineSaleMove[] }) {
   );
 }
 
-export function CashControlPanel({ branchId, onMessage, adjust, onVoidPinChange, refreshKey, scaleCloseControl, onScaleCloseControlChange, supervisor, requireUnlock, point }: {
+export function CashControlPanel({ branchId, onMessage, adjust, onVoidPinChange, refreshKey, scaleCloseControl, onScaleCloseControlChange, supervisor, requireUnlock, point, qr }: {
   branchId: string;
   onMessage: (m: string) => void;
   adjust: Adjust;
@@ -458,6 +459,8 @@ export function CashControlPanel({ branchId, onMessage, adjust, onVoidPinChange,
   requireUnlock?: () => Promise<boolean>;
   /** Supermercado (migración 261): posnet integrado de Mercado Pago. */
   point?: { accounts: TreasuryAccount[]; onChanged: () => void };
+  /** QR de Mercado Pago con el importe en la pantalla de la caja (286, todas las empresas). */
+  qr?: { accounts: TreasuryAccount[]; multiRegister: boolean; onChanged: () => void };
 }) {
   const [open, setOpen] = useState(false);
   const [safes, setSafes] = useState<SafeAccount[]>([]);
@@ -530,6 +533,7 @@ export function CashControlPanel({ branchId, onMessage, adjust, onVoidPinChange,
 
           {supervisor && <SupervisorRulesBlock rules={supervisor.rules} hasPin={supervisor.hasPin} onSaved={supervisor.onSaved} onMessage={onMessage} />}
           <VoidPinBlock onMessage={onMessage} onChange={onVoidPinChange} />
+          {qr && <QrSettingsBlock branchId={branchId} accounts={qr.accounts} multiRegister={qr.multiRegister} onMessage={onMessage} onChanged={qr.onChanged} />}
           {point && <PointSettingsBlock branchId={branchId} accounts={point.accounts} onMessage={onMessage} onChanged={point.onChanged} />}
           <VoidedSalesBlock sales={voided} />
           <OfflineMovesBlock moves={moves} />

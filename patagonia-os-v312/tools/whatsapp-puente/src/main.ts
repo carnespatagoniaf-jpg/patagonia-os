@@ -7,9 +7,17 @@
 //   * 'baja' → cierra la sesión en WhatsApp y borra las claves.
 // Solo hace conexiones de SALIDA (a WhatsApp y a Supabase): puede correr en cualquier PC o servidor.
 //
+// Auditoría del 02/12/2026 (C-05), para bajar cortes y riesgo de bloqueo:
+//   * un solo puente a la vez: pide el turno en la base (whatsapp_bridge_claim, migración 277); si hay otro prendido
+//     queda de reserva y lo toma solo si el principal se apaga o se cuelga.
+//   * manda de a uno por número, con un respiro al azar y tope por minuto (pacing.ts).
+//   * si se corta, espera cada vez más antes de reconectar (5 s, 10 s, 20 s... hasta 5 minutos).
+//
 // Variables: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. En una PC, en el archivo .env al lado de package.json; en un
 // servidor (Railway), como variables del servicio.
 // Uso: npm start. Ver LEEME.md.
+import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import makeWASocket, {
@@ -25,6 +33,7 @@ import makeWASocket, {
 import pino from "pino";
 import { useDbAuthState } from "./auth-store";
 import { MAX_MEDIA_BYTES, chatIdentity, extensionFor, jidDigits, parseMessage, sendJid, timestampIso } from "./parse";
+import { LEASE_SECONDS, canSend, newPace, noteSend, reconnectDelayMs, type SendPace } from "./pacing";
 
 try {
   process.loadEnvFile(fileURLToPath(new URL("../.env", import.meta.url)));
@@ -61,6 +70,14 @@ const REPLACED_PAUSE_MS = 60_000;
 /** Ids de mensajes que mandó el puente, para no anotarlos de nuevo cuando WhatsApp los devuelve como "enviado desde acá". */
 const sentByBridge = new Set<string>();
 let version: [number, number, number] | undefined;
+/** Nombre de este puente para el turno (BRIDGE_NAME si se quiere reconocerlo en la base, por ejemplo "railway"). */
+const HOLDER = `${process.env.BRIDGE_NAME || hostname()}-${process.pid}-${randomUUID().slice(0, 8)}`;
+/** ¿Este puente tiene el turno? Solo el que lo tiene abre sesiones y manda. */
+let leader = false;
+/** Intentos seguidos de reconexión por número (vuelve a 0 al conectar). */
+const reconnectAttempts = new Map<string, number>();
+/** Ritmo de envío por número. */
+const paces = new Map<string, SendPace>();
 
 async function setState(numberId: string, patch: Record<string, unknown>) {
   const { error } = await db.from("whatsapp_web_state").update({ ...patch, updated_at: new Date().toISOString() }).eq("number_id", numberId);
@@ -145,6 +162,7 @@ async function startSession(numberId: string, phoneNumberId: string, requestedAt
     }
     if (u.connection === "open") {
       session.connected = true;
+      reconnectAttempts.delete(numberId);
       const phone = jidDigits(sock.user?.id);
       await setState(numberId, { status: "conectado", qr: null, phone, error: null });
       await db.from("whatsapp_numbers").update({ display_phone: phone ? `+${phone}` : "" }).eq("id", numberId);
@@ -167,8 +185,15 @@ async function startSession(numberId: string, phoneNumberId: string, requestedAt
         pausedUntil.set(numberId, Date.now() + REPLACED_PAUSE_MS);
         log("Otro puente abrió este WhatsApp (¿quedó prendido el de la PC?). Espero 1 minuto antes de volver a intentar.", numberId);
       } else {
-        log("Se cortó la conexión, reconectando", numberId, code ?? "");
-        setTimeout(() => void startSession(numberId, phoneNumberId, requestedAt).catch((e) => log("reconectar", e.message)), 3000);
+        // Cada vez espera más (5 s, 10 s, 20 s... hasta 5 min): reconectar sin parar es lo que más se parece a un robot.
+        const attempt = reconnectAttempts.get(numberId) ?? 0;
+        reconnectAttempts.set(numberId, attempt + 1);
+        const wait = reconnectDelayMs(attempt, Math.random());
+        log("Se cortó la conexión, reconecto en", Math.round(wait / 1000), "s", numberId, code ?? "");
+        setTimeout(() => {
+          if (!leader) return;
+          void startSession(numberId, phoneNumberId, requestedAt).catch((e) => log("reconectar", e.message));
+        }, wait);
       }
     }
   });
@@ -248,8 +273,15 @@ async function queuedContent(m: { body: string | null; kind: string; media_path:
 }
 
 async function sendQueued() {
-  const open = [...sessions.values()].filter((s) => s.connected);
+  const now = Date.now();
+  // Solo los números que ya pueden mandar (respiro y tope por minuto); de a uno por número en cada vuelta.
+  const open = [...sessions.values()].filter((s) => {
+    if (!s.connected) return false;
+    if (!paces.has(s.numberId)) paces.set(s.numberId, newPace());
+    return canSend(paces.get(s.numberId)!, now);
+  });
   if (!open.length) return;
+  const sentThisRound = new Set<string>();
   const { data, error } = await db
     .from("whatsapp_messages")
     .select("id,body,kind,media_path,media_mime,chat_id,whatsapp_chats!inner(wa_id,wa_jid,number_id)")
@@ -261,12 +293,14 @@ async function sendQueued() {
   for (const m of data ?? []) {
     const chat = (m as any).whatsapp_chats;
     const session = sessions.get(chat.number_id);
-    if (!session?.connected) continue;
+    if (!session?.connected || sentThisRound.has(session.numberId)) continue;
+    sentThisRound.add(session.numberId);
     const id = generateMessageIDV2(session.sock.user?.id);
     sentByBridge.add(id);
     // Primero se anota el id (si WhatsApp lo devuelve como "enviado desde acá", ya está y no se duplica).
     const { data: claimed } = await db.from("whatsapp_messages").update({ wa_message_id: id }).eq("id", m.id).eq("status", "queued").select("id");
     if (!claimed?.length) continue;
+    noteSend(paces.get(session.numberId)!, Date.now(), Math.random());
     try {
       await session.sock.sendMessage(sendJid(chat.wa_jid, chat.wa_id), await queuedContent(m), { messageId: id });
       await db.from("whatsapp_messages").update({ status: "sent" }).eq("id", m.id).eq("status", "queued");
@@ -280,11 +314,40 @@ async function sendQueued() {
   }
 }
 
+let announcedStandby = false;
+
+/** Pide (o renueva) el turno. Si lo pierde, cierra sus sesiones sin desvincularlas: las abre el otro puente. */
+async function checkTurn(): Promise<boolean> {
+  const { data, error } = await db.rpc("whatsapp_bridge_claim", { p_holder: HOLDER, p_seconds: LEASE_SECONDS });
+  if (error?.code === "PGRST202") {
+    // Base sin la migración 277: como antes, sin turno (un solo puente).
+    if (!leader) log("La base no tiene el turno de puentes (migración 277): sigo como puente único.");
+    leader = true;
+    return true;
+  }
+  if (error) {
+    // Sin base no se sabe: se sigue como estaba (si era el principal, sus sesiones siguen andando).
+    log("No se pudo pedir el turno", error.message);
+    return leader;
+  }
+  const got = data === true;
+  if (got && !leader) log("Este puente tiene el turno: abre los WhatsApp.", HOLDER);
+  if (!got && leader) log("Otro puente tomó el turno: este queda de reserva.", HOLDER);
+  if (!got && !leader && sessions.size === 0 && !announcedStandby) {
+    announcedStandby = true;
+    log("Hay otro puente prendido: este queda de reserva y entra solo si el otro se apaga.", HOLDER);
+  }
+  leader = got;
+  if (!leader) for (const id of [...sessions.keys()]) await stopSession(id, false);
+  return leader;
+}
+
 let busy = false;
 async function tick() {
   if (busy) return;
   busy = true;
   try {
+    if (!(await checkTurn())) return;
     await syncSessions();
     await sendQueued();
   } catch (e) {
@@ -305,6 +368,16 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
       s.stopping = true;
       s.sock.end(undefined);
     }
-    process.exit(0);
+    // Suelta el turno para que el de reserva entre enseguida (sin esperar a que venza). Máximo 3 segundos.
+    const release = db.rpc("whatsapp_bridge_release", { p_holder: HOLDER }).then(() => undefined, () => undefined);
+    void Promise.race([release, new Promise((r) => setTimeout(r, 3000))]).finally(() => process.exit(0));
   });
 }
+
+// Un error suelto no tiene que tirar el puente; uno que deja el programa en mal estado sí (se vuelve a prender solo:
+// PRENDER-WHATSAPP.bat en la PC, el reinicio automático en el servidor).
+process.on("unhandledRejection", (e) => log("Error sin atender", e instanceof Error ? e.message : e));
+process.on("uncaughtException", (e) => {
+  log("Error grave, el puente se reinicia", e instanceof Error ? e.stack ?? e.message : e);
+  process.exit(1);
+});

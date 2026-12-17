@@ -30,12 +30,14 @@ const ORDER_LABELS: Record<RankingOrder, string> = { amount: "Más vendidos ($)"
  * Usa las ventas por producto que Reports.tsx ya trajo; cajeros/horarios y el stock
  * se piden acá cada vez que cambia la búsqueda (runId).
  */
-export function ReportsActivity({ branchId, from, to, runId, productSales }: {
+export function ReportsActivity({ branchId, from, to, runId, productSales, seesCosts = false }: {
   branchId: string | null;
   from: string;
   to: string;
   runId: number;
   productSales: ProductSalesRow[];
+  /** Dueño/administrador: ganancia y costos. El encargado y solo lectura ven solo lo vendido. */
+  seesCosts?: boolean;
 }) {
   const [order, setOrder] = useState<RankingOrder>("amount");
   const [showAll, setShowAll] = useState(false);
@@ -88,7 +90,7 @@ export function ReportsActivity({ branchId, from, to, runId, productSales }: {
           <span className="muted" style={{ fontSize: 12 }}>Mostrador</span>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-          {(Object.keys(ORDER_LABELS) as RankingOrder[]).map((key) => (
+          {(Object.keys(ORDER_LABELS) as RankingOrder[]).filter((key) => seesCosts || key !== "profit").map((key) => (
             <button key={key} className={order === key ? undefined : "secondary"} onClick={() => setOrder(key)}>
               {ORDER_LABELS[key]}
             </button>
@@ -105,7 +107,7 @@ export function ReportsActivity({ branchId, from, to, runId, productSales }: {
                   <th>Producto</th>
                   <th className="num">Vendido</th>
                   <th className="num">Cantidad</th>
-                  <th className="num">Ganancia</th>
+                  {seesCosts && <th className="num">Ganancia</th>}
                 </tr>
               </thead>
               <tbody>
@@ -115,11 +117,11 @@ export function ReportsActivity({ branchId, from, to, runId, productSales }: {
                     <td>{p.productCode ? `${p.productCode} · ` : ""}{p.productName}</td>
                     <td className="num">{formatMoney(p.amount)}</td>
                     <td className="num">{qtyText(p.unit, p.quantity)}</td>
-                    <td className="num">
+                    {seesCosts && <td className="num">
                       {formatMoney(p.profit)}
                       {p.marginPct !== null && <div className="muted" style={{ fontSize: 12 }}>margen {pctText(p.marginPct)}</div>}
                       {p.missingCostLines > 0 && <div style={{ fontSize: 12, color: "#8a4b00" }}>sin costo cargado</div>}
-                    </td>
+                    </td>}
                   </tr>
                 ))}
               </tbody>
@@ -149,7 +151,7 @@ export function ReportsActivity({ branchId, from, to, runId, productSales }: {
         ) : (
           <>
             <p className="muted" style={{ fontSize: 12, margin: "0 0 6px" }}>
-              {idle.length === 1 ? "1 producto tiene" : `${idle.length} productos tienen`} stock y no se vendieron: {formatMoney(idleValue)} parados (a costo).
+              {idle.length === 1 ? "1 producto tiene" : `${idle.length} productos tienen`} stock y no se vendieron{seesCosts ? `: ${formatMoney(idleValue)} parados (a costo)` : ""}.
             </p>
             <div style={{ overflowX: "auto" }}>
               <table className="data-table">
@@ -157,7 +159,7 @@ export function ReportsActivity({ branchId, from, to, runId, productSales }: {
                   <tr>
                     <th>Producto</th>
                     <th className="num">Stock</th>
-                    <th className="num">Plata parada</th>
+                    {seesCosts && <th className="num">Plata parada</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -165,7 +167,7 @@ export function ReportsActivity({ branchId, from, to, runId, productSales }: {
                     <tr key={p.id}>
                       <td>{p.code ? `${p.code} · ` : ""}{p.name}</td>
                       <td className="num">{qtyText(p.unit, p.stock)}</td>
-                      <td className="num">{p.value > 0 ? formatMoney(p.value) : "sin costo"}</td>
+                      {seesCosts && <td className="num">{p.value > 0 ? formatMoney(p.value) : "sin costo"}</td>}
                     </tr>
                   ))}
                 </tbody>

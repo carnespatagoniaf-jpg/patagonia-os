@@ -119,6 +119,18 @@ function rpc(name: string, args: Record<string, unknown> = {}): unknown {
         usage_30d: [{ page: "sale", companies: 9 }, { page: "inventory", companies: 8 }, { page: "customers", companies: 7 }, { page: "purchases", companies: 5 }, { page: "invoicing", companies: 3 }],
         unanswered_7d: [{ question: "¿Cómo cargo una oferta 2x1?", count: 3, companies: ["Súper Los Andes"] }]
       };
+    case "list_demo_meetings": {
+      const at = (days: number, hour: number) => { const d = new Date(Date.now() + days * DAY); d.setUTCHours(hour + 3, 0, 0, 0); return d.toISOString(); };
+      const base = { phone: null, city: null, stage: "contacto", company_id: null, meet_link: "https://meet.google.com/abc-defg-hij", email: null, branches: null, scale: null, current_system: null, cancelled_at: null, note: null };
+      return [
+        { ...base, lead_id: "m1", business_name: "Carnicería Los Hermanos", contact_name: "Diego Paz", phone: "2974 555-111", city: "Comodoro Rivadavia", demo_at: at(0, 18), email: "diego@ejemplo.com", branches: "2", scale: "Systel Cuora", current_system: "Excel" },
+        { ...base, lead_id: "m2", business_name: "Granja El Ceibo", contact_name: "Raúl", phone: "3456 555-333", city: "Concordia", demo_at: at(1, 10), branches: "1", scale: "Kretz Report" },
+        { ...base, lead_id: "m3", business_name: "Pollería La Gallina", contact_name: null, phone: "11 5555-4444", demo_at: at(4, 16), current_system: "Ninguno" },
+        { ...base, lead_id: "m4", business_name: "Fiambrería Don Luis", contact_name: "Luis", phone: "351 555-777", demo_at: at(-2, 11), branches: "1" },
+        { ...base, lead_id: "m5", business_name: "Carnes Mario", contact_name: "Mario", phone: "221 555-888", demo_at: at(2, 12), cancelled_at: iso(-0.5) }
+      ];
+    }
+    case "mark_demo_seen": return null;
     case "list_platform_leads":
       return [
         { id: "l1", business_name: "Carnicería Los Hermanos", contact_name: "Diego", phone: "2974 555-111", province: "Chubut", city: "Comodoro Rivadavia", stage: "contacto", source: "Kommo", note: "Preguntó si anda con balanza Systel", next_contact_on: date(0), lost_reason: null, company_id: null, created_at: iso(-2), attempts: 1, last_contacted_at: iso(-2), replied_at: null, kommo_contact_id: 1001 },
@@ -158,6 +170,107 @@ function rpc(name: string, args: Record<string, unknown> = {}): unknown {
   }
 }
 
+// Presupuestos de balanzas (296): tablas en memoria, para probar la pestaña Balanzas sin base.
+// Funciones de guardado de presupuestos de balanzas (296), sobre las tablas en memoria.
+function scaleRpc(name: string, a: Record<string, unknown>): unknown {
+  const now = new Date().toISOString();
+  if (name === "scale_save_price_item") {
+    const row = { model: a.p_model, description: a.p_description, price: a.p_price, active: a.p_active, sort_order: a.p_sort_order, updated_at: now };
+    if (a.p_id) { Object.assign(memTables.scale_price_list.find((r) => r.id === a.p_id) ?? {}, row); return a.p_id; }
+    const id = `p${memTables.scale_price_list.length + 1}-${Date.now()}`;
+    memTables.scale_price_list.push({ id, ...row });
+    return id;
+  }
+  if (name === "scale_set_item_cost" || name === "scale_set_quote_cost") {
+    const [table, key, id] = name === "scale_set_item_cost" ? ["scale_item_costs", "item_id", a.p_item_id] : ["scale_quote_costs", "quote_id", a.p_quote_id];
+    const row = memTables[table].find((r) => r[key] === id);
+    if (row) row.cost = a.p_cost; else memTables[table].push({ [key]: id, cost: a.p_cost });
+    return null;
+  }
+  if (name === "scale_update_seller") {
+    Object.assign(memTables.scale_sellers.find((r) => r.user_id === a.p_user_id) ?? {}, { full_name: a.p_full_name, phone: a.p_phone || null });
+    return null;
+  }
+  if (name === "scale_delete_price_item") { memTables.scale_price_list = memTables.scale_price_list.filter((r) => r.id !== a.p_id); return null; }
+  if (name === "scale_delete_quote") { memTables.scale_quotes = memTables.scale_quotes.filter((r) => r.id !== a.p_id); return null; }
+  if (name === "scale_set_quote_status") {
+    const q = memTables.scale_quotes.find((r) => r.id === a.p_id);
+    Object.assign(q ?? {}, { status: a.p_status, status_note: a.p_note, updated_at: now, sold_at: a.p_status === "vendido" ? a.p_sold_at ?? q?.sold_at ?? now.slice(0, 10) : null });
+    if (q && a.p_status === "vendido" && !memTables.scale_quote_costs.some((r) => r.quote_id === q.id)) {
+      // Igual que la base: costo con los de la lista, buscando cada balanza por el modelo.
+      const cost = ((q.items as Array<{ model: string; qty: number }>) ?? []).reduce((s, it) => {
+        const item = memTables.scale_price_list.find((p) => String(p.model).toLowerCase() === it.model.toLowerCase());
+        const c = item ? memTables.scale_item_costs.find((x) => x.item_id === item.id) : undefined;
+        return s + it.qty * Number(c?.cost ?? 0);
+      }, 0);
+      memTables.scale_quote_costs.push({ quote_id: q.id, cost });
+    }
+    return null;
+  }
+  if (name === "scale_save_quote") {
+    const d = a.p_data as Record<string, unknown>;
+    const items = (d.items as Array<{ qty: number; unit_price: number }>) ?? [];
+    const total = Math.max(0, items.reduce((s, it) => s + Math.max(0, it.qty) * Math.max(0, it.unit_price), 0) - Math.max(0, Number(d.discount) || 0));
+    const fields = { ...d, total, updated_at: now, ...(a.p_status ? { status: a.p_status } : {}) };
+    if (a.p_id) {
+      const row = memTables.scale_quotes.find((r) => r.id === a.p_id);
+      Object.assign(row ?? {}, fields);
+      return row;
+    }
+    const row = { id: `q${Date.now()}`, number: memTables.scale_quotes.length + 1, status_note: "", created_at: now, ...fields };
+    memTables.scale_quotes.push(row);
+    return row;
+  }
+  return null;
+}
+
+const memTables: Record<string, Array<Record<string, unknown>>> = {
+  scale_item_costs: [],
+  scale_quote_costs: [],
+  scale_sellers: [{ user_id: "demo", full_name: "Laura Ejemplo", phone: "11 7672-8221", email: "laura@ejemplo.com", created_at: "2026-12-14T12:00:00Z" }],
+  scale_price_list: [
+    { id: "p1", model: "Kretz Aura Eco 2", description: "30 kg · imprime ticket · batería de hasta 100 h", price: 0, active: true, sort_order: 1 },
+    { id: "p2", model: "Kretz Report LT", description: "15/30 kg · imprime ticket y etiqueta · USB", price: 0, active: true, sort_order: 2 },
+    { id: "p3", model: "Kretz Report NX", description: "15/30 kg · etiqueta con código de barras · red, WiFi y USB", price: 0, active: true, sort_order: 3 },
+    { id: "p4", model: "Kretz Report PRO", description: "30 kg · etiqueta con código de barras y QR · visor color para el cliente", price: 0, active: true, sort_order: 4 }
+  ],
+  scale_quotes: []
+};
+let memSeq = 1;
+
+function memQuery(table: string) {
+  const rows = memTables[table] ?? (memTables[table] = []);
+  let op: "select" | "insert" | "update" | "delete" = "select";
+  let payload: Record<string, unknown> = {};
+  const filters: Array<[string, unknown]> = [];
+  let one = false;
+  const run = () => {
+    const match = (r: Record<string, unknown>) => filters.every(([k, v]) => r[k] === v);
+    const now = new Date().toISOString();
+    if (op === "insert") {
+      const row = { id: `m${Date.now()}${memSeq}`, created_at: now, updated_at: now, status: "enviado", status_note: "", ...payload } as Record<string, unknown>;
+      if (table === "scale_quotes") row.number = memSeq++;
+      rows.push(row);
+      return { data: one ? row : [row], error: null };
+    }
+    const hit = rows.filter(match);
+    if (op === "update") hit.forEach((r) => Object.assign(r, payload, { updated_at: now }));
+    if (op === "delete") memTables[table] = rows.filter((r) => !match(r));
+    const data = table === "scale_quotes" ? [...hit].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))) : hit;
+    return { data: one ? data[0] ?? null : data, error: null };
+  };
+  const chain: Record<string, unknown> = {};
+  for (const m of ["select", "order", "limit"]) chain[m] = () => chain;
+  chain.insert = (row: Record<string, unknown>) => { op = "insert"; payload = row; return chain; };
+  chain.update = (row: Record<string, unknown>) => { op = "update"; payload = row; return chain; };
+  chain.delete = () => { op = "delete"; return chain; };
+  chain.eq = (k: string, v: unknown) => { filters.push([k, v]); return chain; };
+  chain.single = () => { one = true; return chain; };
+  chain.maybeSingle = () => { one = true; return chain; };
+  chain.then = (resolve: (v: unknown) => void) => resolve(run());
+  return chain;
+}
+
 function query() {
   const result = { data: [], error: null };
   const chain: Record<string, unknown> = {};
@@ -171,12 +284,24 @@ export const isSupabaseConfigured = true;
 export const supabase = {
   rpc: async (name: string, args?: Record<string, unknown>) => {
     await new Promise((r) => setTimeout(r, 250));
+    if (name.startsWith("scale_")) return { data: scaleRpc(name, args ?? {}), error: null };
     return { data: rpc(name, args), error: null };
   },
-  from: () => query(),
+  from: (table: string) => (table.startsWith("scale_") ? memQuery(table) : query()),
   functions: {
-    invoke: async (name: string) => {
+    invoke: async (name: string, opts?: { body?: Record<string, unknown> }) => {
       await new Promise((r) => setTimeout(r, 400));
+      if (name === "scale-seller") {
+        const b = opts?.body ?? {};
+        const rows = memTables.scale_sellers;
+        if (b.action === "remove") {
+          memTables.scale_sellers = rows.filter((r) => r.user_id !== b.userId);
+          return { data: { ok: true }, error: null };
+        }
+        const userId = `v${rows.length + 1}`;
+        rows.push({ user_id: userId, full_name: b.fullName, phone: b.phone || null, email: String(b.email).toLowerCase(), created_at: new Date().toISOString() });
+        return { data: { userId, email: String(b.email).toLowerCase(), tempPassword: "Pat1a2b3c4d!" }, error: null };
+      }
       if (name === "admin-reset-password") return { data: { password: "Ejemplo-4821" }, error: null };
       if (name === "mp-sync") return { data: { connected: true, subscriptions: 1, charges: 4, applied: 0 }, error: null };
       return { data: { ok: true }, error: null };
@@ -184,6 +309,7 @@ export const supabase = {
   },
   auth: {
     getSession: async () => ({ data: { session: null }, error: null }),
+    getUser: async () => ({ data: { user: { id: "demo" } }, error: null }),
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => undefined } } })
   }
 };

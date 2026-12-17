@@ -31,6 +31,8 @@ export interface CountResult {
   /** Retiros, vales, pagos e ingresos en efectivo del turno (con signo). */
   cashMovements: number;
   accounts: CountRow[];
+  /** El turno ya se había contado y mandaron otros números: el servidor se quedó con los del primer conteo (280). */
+  locked: boolean;
 }
 
 export interface SalePaymentRef {
@@ -147,6 +149,7 @@ export function parseCountResult(data: Record<string, unknown>): CountResult {
     openingCash: num(data.opening_cash),
     cashSales: num(data.cash_sales),
     cashMovements: num(data.cash_movements),
+    locked: data.locked === true,
     accounts: accounts.map((row) => ({
       accountId: String(row.account_id),
       name: String(row.name ?? ""),
@@ -157,4 +160,22 @@ export function parseCountResult(data: Record<string, unknown>): CountResult {
       salesCount: num(row.sales_count)
     }))
   };
+}
+
+/** Cierre con 'cierre_transferencia_sola' (Súper carnes luma, 14/12/2026): lo cobrado por transferencia en el turno,
+ * por cuenta, sumando los pagos de las ventas no anuladas. Solo las cuentas cuyo nombre dice "transfer". */
+export function transferTotalsFromSales(
+  accounts: { id: string; name: string }[],
+  sales: { voidedAt: string | null; payments: { accountId?: string | null; amount: number }[] }[]
+): Record<string, number> {
+  const ids = new Set(accounts.filter((a) => /transfer/i.test(a.name)).map((a) => a.id));
+  const totals: Record<string, number> = {};
+  for (const id of ids) totals[id] = 0;
+  for (const sale of sales) {
+    if (sale.voidedAt) continue;
+    for (const pay of sale.payments) {
+      if (pay.accountId && ids.has(pay.accountId)) totals[pay.accountId] = Math.round((totals[pay.accountId] + pay.amount) * 100) / 100;
+    }
+  }
+  return totals;
 }

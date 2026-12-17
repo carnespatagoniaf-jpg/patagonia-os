@@ -24,7 +24,19 @@ export function chargedTicketQuestion(hit: ChargedHit): string {
 }
 
 export const SAME_SALE_LABEL_QUESTION =
-  "Ya escaneaste esta misma etiqueta en esta venta.\n\n¿Es OTRA etiqueta igual (mismo producto y mismo peso)?\n\nAceptar = sí, agregarla.\nCancelar = es la misma: no se agrega.";
+  "Esta misma etiqueta entró dos veces seguidas (puede ser que el lector la haya leído doble).\n\n¿Es OTRA etiqueta igual (mismo producto y mismo peso)?\n\nAceptar = sí, agregarla.\nCancelar = es la misma: no se agrega.";
+
+/** Menos que esto entre dos lecturas del mismo código = el lector leyó dos veces el mismo papel. */
+export const DOUBLE_READ_MS = 2000;
+
+/**
+ * Misma etiqueta otra vez en la venta. Las etiquetas de peso (producto + kilos, sin importe ni número) de dos bandejas
+ * iguales son el MISMO código, y preguntar cada vez frenaba la caja (El SHOPPING de la carne, 09/12: bandejas de
+ * 0,250 kg). Dueño 09/12: se suma sin preguntar; solo se pregunta si entra dos veces casi al mismo tiempo.
+ */
+export function sameLabelNeedsQuestion(lastScanAt: number | undefined, now: number): boolean {
+  return lastScanAt !== undefined && now - lastScanAt < DOUBLE_READ_MS;
+}
 
 /** Clave con la que se guarda el primer renglón de un TOTAL detallado (ticket-detail.ts): sirve para buscarlo cobrado. */
 export function detailedTotalKey(totalKey: string): string {

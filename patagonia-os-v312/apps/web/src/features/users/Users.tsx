@@ -239,7 +239,10 @@ export function Users() {
                   ) : (
                     <>
                       <td>{user.fullName}</td>
-                      <td>{ROLE_LABELS[user.role]}</td>
+                      <td>
+                        {ROLE_LABELS[user.role]}
+                        {user.isAccountHolder && <span className="cell-sub">Titular de la cuenta</span>}
+                      </td>
                       <td>
                         {user.branchName ?? "—"}
                         {(extraBranches.get(user.id) ?? []).length > 0 && (
@@ -248,7 +251,9 @@ export function Users() {
                       </td>
                       <td>{user.active ? "Activo" : "Inactivo"}</td>
                       <td>
-                        {user.role !== "owner" && (
+                        {user.isAccountHolder && user.id !== profile?.id ? (
+                          <span className="muted" style={{ fontSize: 13 }}>Solo lo cambia el titular</span>
+                        ) : user.role !== "owner" && (
                           confirmDeleteId === user.id ? (
                             <>
                               <span className="muted" style={{ fontSize: 13, marginRight: 6 }}>¿Seguro? No se puede deshacer.</span>
@@ -260,7 +265,9 @@ export function Users() {
                           ) : (
                             <>
                               <button className="secondary" onClick={() => startEdit(user)}>Editar</button>{" "}
-                              <button className="danger" onClick={() => setConfirmDeleteId(user.id)}>Borrar</button>
+                              {user.id !== profile?.id && (
+                                <button className="danger" onClick={() => setConfirmDeleteId(user.id)}>Borrar</button>
+                              )}
                             </>
                           )
                         )}

@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Product, TreasuryAccount } from "@patagonia/domain";
 import { parseAmount } from "../../lib/money";
 import { formatMoney, formatMoneyCents } from "../shifts/format";
@@ -14,7 +14,7 @@ import { pricePer100g } from "../products/fiambreria";
 // medios de pago y barra de cobro. Es solo vista: el estado vive en
 // useSaleTicket y el cobro (checkout) en Sale.tsx.
 
-export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, couponSlot, loyaltyDiscount = 0, priceLists = [], stockById = null, pointAccountId = null }: {
+export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, couponSlot, loyaltyDiscount = 0, priceLists = [], stockById = null, pointAccountId = null, qrAccountId = null }: {
   ticket: SaleTicket;
   accounts: TreasuryAccount[];
   busy: boolean;
@@ -34,6 +34,8 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
   stockById?: ReadonlyMap<string, number> | null;
   /** Posnet integrado (261): la cuenta del posnet de esta caja. Con esa cuenta no se tipea el cupón: lo trae el posnet. */
   pointAccountId?: string | null;
+  /** La cuenta del QR de Mercado Pago de esta caja (286): al cobrar con ella, el QR con el importe aparece en pantalla. */
+  qrAccountId?: string | null;
 }) {
   // Lo que se está tipeando en la cantidad de cada renglón. Sin esto, al borrar
   // la cantidad para escribir los kilos el campo volvía a mostrar "0" y se
@@ -105,6 +107,24 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
     updatePaymentRow,
     selectSinglePaymentAccount
   } = ticket;
+
+  // Pantalla chica (clienta 09/12): la lista tenía su propio scroll metido debajo de la parte
+  // fija de cobro, se veían 2 renglones y "se movía". Ahora la lista crece y scrollea la página;
+  // al sumar un producto, si quedó tapado por la parte de cobro, se sube lo justo para verlo.
+  const cartRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const prevCartLength = useRef(cart.length);
+  useEffect(() => {
+    const grew = cart.length > prevCartLength.current;
+    prevCartLength.current = cart.length;
+    if (!grew) return;
+    const last = cartRef.current?.lastElementChild as HTMLElement | null | undefined;
+    const dock = dockRef.current;
+    if (!last || !dock) return;
+    const hidden = last.getBoundingClientRect().bottom - dock.getBoundingClientRect().top + 8;
+    if (hidden > 0) window.scrollBy({ top: hidden });
+  }, [cart.length]);
+  const cartUnits = cart.length;
 
   return (
   <section className="panel">
@@ -228,13 +248,17 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
         {stockById && <small style={{ display: "block", marginTop: 6 }}>Atajos: 12*código suma 12 · con el buscador vacío, + y − cambian el último · Supr lo saca · F1–F9 medio de pago · Enter cobra · F12 cancela</small>}
       </div>
     ) : (
-      <div className="pos-cart">
+      <>
+      <div className="pos-cart-count">
+        <strong>{cartUnits} {cartUnits === 1 ? "producto" : "productos"}</strong> en el ticket
+      </div>
+      <div className="pos-cart" ref={cartRef}>
         {cart.map((line) => (
           <div className="pos-cart-row" key={line.key}>
             <div className="name">
               {line.name}
               <small>
-                {line.kind === "manual" ? "Manual · " : ""}{line.scalePending ? "Esperando el TOTAL del ticket · " : line.scaleTicket ? "Ticket de la balanza · " : ""}{line.priceListId && line.retailPrice !== undefined && line.retailPrice !== line.unitPrice && <s style={{ marginRight: 4 }}>{formatMoney(line.retailPrice)}</s>}{formatMoney(line.unitPrice)}{line.unit === "kg" ? " /kg" : ` /${UNIT_LABELS[line.unit]}`}{per100 && line.unit === "kg" ? ` · ${formatMoney(pricePer100g(line.unitPrice))} los 100 g` : ""}{stockById && line.productId && stockById.has(line.productId) ? ` · stock ${(stockById.get(line.productId) ?? 0).toLocaleString("es-AR", { maximumFractionDigits: 3 })}` : ""}
+                {line.kind === "manual" ? "Manual · " : ""}{line.source === "scale" && (line.scaleTickets ?? 1) > 1 ? `${line.scaleTickets} etiquetas · ` : ""}{line.scalePending ? "Esperando el TOTAL del ticket · " : line.scaleTicket ? "Ticket de la balanza · " : ""}{line.priceListId && line.retailPrice !== undefined && line.retailPrice !== line.unitPrice && <s style={{ marginRight: 4 }}>{formatMoney(line.retailPrice)}</s>}{formatMoney(line.unitPrice)}{line.unit === "kg" ? " /kg" : ` /${UNIT_LABELS[line.unit]}`}{per100 && line.unit === "kg" ? ` · ${formatMoney(pricePer100g(line.unitPrice))} los 100 g` : ""}{stockById && line.productId && stockById.has(line.productId) ? ` · stock ${(stockById.get(line.productId) ?? 0).toLocaleString("es-AR", { maximumFractionDigits: 3 })}` : ""}
               </small>
               {line.kind === "product" && !line.scalePending && priceLists.length > 0 && (() => {
                 // Minorista y mayorista en el mismo ticket: cada renglón dice a qué precio va y se cambia acá.
@@ -307,6 +331,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
           </div>
         ))}
       </div>
+      </>
     )}
 
     {cart.length > 0 && (
@@ -366,9 +391,16 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
 
         {/* Forma de pago + factura + total quedan fijos abajo (sticky): con muchos
             productos no hace falta bajar para elegir cómo paga ni para cobrar. */}
-        <div className="pos-checkout-dock">
+        <div className="pos-checkout-dock" ref={dockRef}>
         <div className="pos-payment-card">
-          <p className="pos-section-label">Forma de pago</p>
+          {/* "Dividir el pago" va en el mismo renglón que el título: así la parte fija de abajo
+              ocupa un renglón menos y le deja lugar al ticket. */}
+          <div className="pos-payment-head">
+            <p className="pos-section-label">Forma de pago</p>
+            {!isSplit && (
+              <button type="button" className="pos-link-btn" onClick={addPaymentRow}>+ Dividir el pago en más de un medio</button>
+            )}
+          </div>
           {!isSplit && (
             <div className="pos-payment-methods">
               {accounts.map((a, i) => (
@@ -387,7 +419,10 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
           {!isSplit && singleAccount && pointAccountId && singleAccount.id === pointAccountId && (
             <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Se cobra en el posnet de esta caja: al tocar Cobrar, el importe aparece en el posnet.</p>
           )}
-          {!isSplit && singleAccount && singleAccount.paymentMethod !== "cash" && singleAccount.id !== pointAccountId && (
+          {!isSplit && singleAccount && qrAccountId && singleAccount.id === qrAccountId && singleAccount.id !== pointAccountId && (
+            <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Se cobra con el QR de Mercado Pago: al tocar Cobrar, el QR con el importe aparece en la pantalla.</p>
+          )}
+          {!isSplit && singleAccount && singleAccount.paymentMethod !== "cash" && singleAccount.id !== pointAccountId && singleAccount.id !== qrAccountId && (
             <div className="pos-payment-row">
               <input
                 type="text"
@@ -472,18 +507,14 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
             </div>
           )}
 
-          <div style={{ marginTop: 10, textAlign: "right" }}>
-            {!isSplit ? (
-              <button className="pos-toolbar-btn" onClick={addPaymentRow}>+ Dividir el pago en más de un medio</button>
-            ) : (
-              <>
-                <p className="muted" style={{ margin: "0 0 8px" }}>
-                  {Math.abs(splitRemaining) <= 0.5 ? "Los medios de pago cubren el total." : `Falta pagar ${formatMoney(splitRemaining)}`}
-                </p>
-                <button className="pos-toolbar-btn" onClick={addPaymentRow}>+ Agregar otro medio de pago</button>
-              </>
-            )}
-          </div>
+          {isSplit && (
+            <div style={{ marginTop: 10, textAlign: "right" }}>
+              <p className="muted" style={{ margin: "0 0 8px" }}>
+                {Math.abs(splitRemaining) <= 0.5 ? "Los medios de pago cubren el total." : `Falta pagar ${formatMoney(splitRemaining)}`}
+              </p>
+              <button className="pos-toolbar-btn" onClick={addPaymentRow}>+ Agregar otro medio de pago</button>
+            </div>
+          )}
         </div>
 
         {invoiceSlot}

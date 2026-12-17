@@ -26,7 +26,7 @@ import { downloadScaleExportCsv } from "./scale-export";
 import { ScaleSyncPanel } from "./ScaleSyncPanel";
 import { SystelPanel } from "./systel/SystelPanel";
 import { ScaleLinksPanel } from "../scales/sale/ScaleLinksPanel";
-import { SYSTEL_PILOT_COMPANIES } from "./systel/systel-pilot";
+import { hasScaleFlag, SCALE_FLAG } from "../scales/scale-flags";
 import { MyScale } from "../scales/MyScale";
 import { ScaleSupportTools } from "../scales/ScaleSupportTools";
 import { ScaleButton } from "../scales/ScaleButton";
@@ -997,7 +997,7 @@ export function Inventory() {
         <div>
           <p className="eyebrow">STOCK</p>
           <h1>Productos, costos y márgenes</h1>
-          <p className="muted">Costo, margen y precio de venta por producto: se usa en Mostrador, Compras y Rentabilidad.</p>
+          <p className="muted">Costo, margen y precio de venta por producto: se puede usar en Mostrador, Compras y Rentabilidad.</p>
           {profile?.features?.includes("productos_por_local") && activeBranch && (
             <p className="muted">Productos de <strong>{activeBranch.name}</strong>: lo que cargues o importes acá queda solo para este local.</p>
           )}
@@ -1012,7 +1012,7 @@ export function Inventory() {
           </div>
           {planAllows(profile, "estandar") && (
             <ScaleSupportTools>
-              {SYSTEL_PILOT_COMPANIES.has(profile?.company_id ?? "") ? (
+              {hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features) ? (
                 <SystelPanel products={scaleProducts} pilot extra={<ScaleLinksPanel branchId={branchId} products={scaleProducts} />} />
               ) : (
                 <ScaleSyncPanel products={scaleProducts} onDownloadCsv={() => downloadScaleExportCsv(scaleProducts, categories)} />
@@ -1397,7 +1397,7 @@ export function Inventory() {
                     </td>
                   );
                 })}
-                <td className="num">
+                <td className="num stock-cell">
                   <b className={isLow(product) ? "num-negative" : undefined} title={isLow(product) ? "Está en el mínimo o debajo" : undefined}>
                     {formatQty(product.stock)} {UNIT_LABELS[product.unit]}
                   </b>

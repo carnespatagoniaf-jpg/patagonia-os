@@ -308,6 +308,9 @@ export function Customers() {
   const canCheques = isSupabaseConfigured && canAccessPage(profile, "cheques");
   // Sin "customers.payments" (ej. la cajera): carga ventas a cuenta, pero no registra, edita ni borra pagos.
   const canPayments = can(profile, "customers.payments");
+  // Cajero con 'clientes_cajero': ve y carga a cuenta, pero no da de baja ni borra clientes, ni edita o borra ventas
+  // (la base igual le frena editar/borrar ventas y pagos: require_role dueño/admin).
+  const canFix = profile?.role !== "cashier";
   const chargeAdjustment = salesDetail ? Math.round((chargeAdjKind === "descuento" ? -1 : 1) * (parseAmount(chargeAdjAmount || "0") || 0)) : 0;
   const finalChargeTotal = Math.round(chargeTotal) + chargeAdjustment;
   const [busy, setBusy] = useState(false);
@@ -1007,19 +1010,21 @@ export function Customers() {
                         </select>
                       </label>
                     )}
-                    <label>
-                      Estado
-                      <select value={editActive ? "1" : "0"} onChange={(e) => setEditActive(e.target.value === "1")}>
-                        <option value="1">Activo</option>
-                        <option value="0">Dado de baja</option>
-                      </select>
-                    </label>
+                    {canFix && (
+                      <label>
+                        Estado
+                        <select value={editActive ? "1" : "0"} onChange={(e) => setEditActive(e.target.value === "1")}>
+                          <option value="1">Activo</option>
+                          <option value="0">Dado de baja</option>
+                        </select>
+                      </label>
+                    )}
                   </div>
                   <div className="form-actions">
                     <button disabled={busy} onClick={handleUpdateCustomer}>Guardar</button>
                     <button className="secondary" disabled={busy} onClick={() => setEditingCustomer(false)}>Cancelar</button>
                     <span className="spacer" />
-                    <button className="danger" disabled={busy} onClick={() => void handleDeleteCustomer()}>Eliminar cliente</button>
+                    {canFix && <button className="danger" disabled={busy} onClick={() => void handleDeleteCustomer()}>Eliminar cliente</button>}
                   </div>
                 </div>
               )}
@@ -1286,7 +1291,7 @@ export function Customers() {
                                       })()}
                                     </>
                                   )}
-                                  {(row.type !== "payment" || canPayments) && (
+                                  {canFix && (row.type !== "payment" || canPayments) && (
                                     <>
                                       <button className="secondary" disabled={busy} onClick={() => startEditRow(row)}>Editar</button>
                                       <button className="secondary" disabled={busy} onClick={() => handleDeleteRow(row)}>Borrar</button>

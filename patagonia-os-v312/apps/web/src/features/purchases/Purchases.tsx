@@ -10,7 +10,7 @@ import { listSupplierBalances } from "./suppliers-service";
 import { usePurchases } from "./usePurchases";
 import { useTreasury } from "../shifts/useTreasury";
 import { addSupplierAdjustment, deleteSupplierAdjustment, fetchSupplierAdjustmentsEnabled, type PurchaseLineInput } from "./purchases-service";
-import { parseAmount } from "../../lib/money";
+import { amountInputText, parseAmount } from "../../lib/money";
 import { quantityNumber } from "../sale/quantity";
 import { useAuth } from "../auth/AuthProvider";
 import { can, canAccessPage, planAllows } from "../auth/permissions";
@@ -30,8 +30,9 @@ import { listDefaultCarcassCuts, type DefaultCarcassCut } from "../carcass/carca
 import { listCarcassBatches } from "../carcass/carcass-service";
 import { animalTypeLabel, buildTypeChips, carcassTypeKey, findSameType, type TypeChips } from "../carcass/carcass-types";
 import { PurchaseDistribute } from "./PurchaseDistribute";
-import { checkInvoice, draftLinesFromInvoice, matchSupplier } from "./invoice-draft";
+import { checkInvoice, draftLinesFromInvoice, invoiceTaxes, matchSupplier } from "./invoice-draft";
 import { readInvoiceFile } from "./invoice-reader-service";
+import { goToPage } from "../../lib/navigate";
 
 /** Lo que se muestra arriba del formulario después de leer una factura con foto. */
 interface InvoiceNotice {
@@ -164,6 +165,7 @@ export function Purchases() {
     loadSupplier,
     create: createPurchase,
     editItem,
+    editTaxes,
     editPurchaseDate,
     registerPayment,
     updatePayment,
@@ -231,12 +233,16 @@ export function Purchases() {
   const [supplierCategory, setSupplierCategory] = useState("");
   const [supplierPhone, setSupplierPhone] = useState("");
   const [message, setMessage] = useState("");
+  // Después de registrar una compra con algo para despostar: botón para ir a verla repartida en Despiece.
+  const [carcassArrived, setCarcassArrived] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmDeleteSupplierId, setConfirmDeleteSupplierId] = useState<string | null>(null);
   const [deleteSupplierBusy, setDeleteSupplierBusy] = useState(false);
 
   const [purchaseDate, setPurchaseDate] = useState(todayIso());
   const [invoiceNumber, setInvoiceNumber] = useState("");
+  /** IVA + percepciones del papel: suman a la deuda con el proveedor, no al costo (migración 270). */
+  const [taxText, setTaxText] = useState("");
   const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
   const invoiceFileRef = useRef<HTMLInputElement>(null);
   const [readingInvoice, setReadingInvoice] = useState(false);
@@ -266,6 +272,8 @@ export function Purchases() {
 
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editQuantity, setEditQuantity] = useState("");
+  const [editingTaxPurchaseId, setEditingTaxPurchaseId] = useState<string | null>(null);
+  const [editTaxValue, setEditTaxValue] = useState("");
   const [editUnitPrice, setEditUnitPrice] = useState("");
 
   const [editingDatePurchaseId, setEditingDatePurchaseId] = useState<string | null>(null);
@@ -432,6 +440,8 @@ export function Purchases() {
       setLines(draft.map((line) => ({ ...emptyLine(), ...line })));
       if (invoice.date) setPurchaseDate(invoice.date);
       if (invoice.invoiceNumber) setInvoiceNumber(invoice.invoiceNumber);
+      const taxes = invoiceTaxes(invoice);
+      setTaxText(taxes > 0 ? amountInputText(taxes) : "");
       const supplierId = matchSupplier(
         invoice,
         suppliers.map((s) => ({ id: s.id, name: s.name, taxId: taxInfo[s.id]?.taxId ?? null }))
@@ -476,10 +486,14 @@ export function Purchases() {
         return { description: line.description.trim(), quantity, unit: line.unit, unitPrice };
       });
 
-      const created = await createPurchase(selectedSupplierId, purchaseDate, invoiceNumber.trim() || undefined, parsed);
+      const taxAmount = taxText.trim() ? parseAmount(taxText) : 0;
+      if (!Number.isFinite(taxAmount) || taxAmount < 0) throw new Error("Los impuestos tienen que ser un importe válido (o dejalo vacío).");
+      const created = await createPurchase(selectedSupplierId, purchaseDate, invoiceNumber.trim() || undefined, parsed, taxAmount);
       setLines([emptyLine()]);
       setInvoiceNumber("");
+      setTaxText("");
       setInvoiceNotice(null);
+      setCarcassArrived(created.carcass.length > 0);
       const carcassNote = created.carcass
         .map((c) => c.cuts > 0
           ? ` ${c.animalType}: repartido solo en ${c.cuts} cortes, ya están en Stock (si querés, corregí los kilos reales en Despiece).`
@@ -527,6 +541,23 @@ export function Purchases() {
       setMessage("Ítem actualizado.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "No se pudo editar el ítem.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveTaxes(purchaseId: string) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (!selectedSupplierId) return;
+      const amount = editTaxValue.trim() ? parseAmount(editTaxValue) : 0;
+      if (!Number.isFinite(amount) || amount < 0) throw new Error("Impuestos inválidos.");
+      await editTaxes(selectedSupplierId, purchaseId, amount);
+      setEditingTaxPurchaseId(null);
+      setMessage("Impuestos de la compra actualizados: ya cambió lo que le debés.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "No se pudieron guardar los impuestos.");
     } finally {
       setBusy(false);
     }
@@ -802,7 +833,14 @@ export function Purchases() {
         </div>
       </header>
 
-      {message && <div className="message no-print">{message}</div>}
+      {message && (
+        <div className="message no-print">
+          {message}
+          {carcassArrived && canCarcass && message.startsWith("Compra registrada.") && (
+            <> <button type="button" className="secondary" style={{ marginLeft: 8 }} onClick={() => goToPage("carcass")}>Ver cuánto te deja en Despiece</button></>
+          )}
+        </div>
+      )}
       {suppliersError && <div className="message warning no-print">{suppliersError}</div>}
       {purchasesError && <div className="message warning no-print">{purchasesError}</div>}
 
@@ -1218,8 +1256,22 @@ export function Purchases() {
                       {canCarcass && " Lo que se desposta (media res, cajones de pollo) marcalo \"Para despostar\": aparece solo en Despiece."}
                     </span>
                   </div>
+                  <div className="ws-form-row" style={{ marginTop: 10, alignItems: "flex-end" }}>
+                    <label className="ws-field" style={{ maxWidth: 260 }}>
+                      Impuestos (IVA + percepciones)
+                      <input type="text" inputMode="decimal" placeholder="0" value={taxText} onChange={(e) => setTaxText(e.target.value)} />
+                    </label>
+                    <span className="muted" style={{ fontSize: 12, flex: "1 1 260px" }}>
+                      Si los precios de arriba son sin IVA (factura A), poné acá el IVA y las percepciones: suman a lo que le debés al proveedor, no al costo de los productos.
+                    </span>
+                  </div>
                   <div className="ws-form-total">
-                    <span>Total <b>{formatMoney(draftTotal)}</b></span>
+                    {(() => {
+                      const tax = taxText.trim() ? parseAmount(taxText) : 0;
+                      return Number.isFinite(tax) && tax > 0
+                        ? <span>Neto {formatMoney(draftTotal)} + impuestos {formatMoney(tax)} = Total <b>{formatMoney(draftTotal + tax)}</b></span>
+                        : <span>Total <b>{formatMoney(draftTotal)}</b></span>;
+                    })()}
                     <label className="price-tools-check" style={{ margin: 0 }}>
                       <input type="checkbox" checked={updateCosts} onChange={(e) => setUpdateCosts(e.target.checked)} />
                       Actualizar el costo de los productos con estos precios
@@ -1382,6 +1434,34 @@ export function Purchases() {
                                         ))}
                                       </tbody>
                                     </table>
+                                    {(() => {
+                                      const lines = purchaseItems.reduce((sum, item) => sum + item.lineTotal, 0);
+                                      const tax = Math.round((purchase.total - lines) * 100) / 100;
+                                      if (editingTaxPurchaseId === purchase.id) {
+                                        return (
+                                          <div className="ws-form-row" style={{ marginTop: 8, alignItems: "flex-end" }}>
+                                            <label className="ws-field" style={{ maxWidth: 240 }}>
+                                              Impuestos (IVA + percepciones)
+                                              <input type="text" inputMode="decimal" autoFocus value={editTaxValue} onChange={(e) => setEditTaxValue(e.target.value)} />
+                                            </label>
+                                            <button disabled={busy} onClick={() => handleSaveTaxes(purchase.id)}>Guardar</button>
+                                            <button className="secondary" disabled={busy} onClick={() => setEditingTaxPurchaseId(null)}>Cancelar</button>
+                                          </div>
+                                        );
+                                      }
+                                      return (
+                                        <div className="ws-form-row" style={{ marginTop: 8, justifyContent: "flex-end", gap: 12 }}>
+                                          {Math.abs(tax) >= 0.01 && (
+                                            <span className="muted">Neto {formatMoney(lines)} + impuestos {formatMoney(tax)} = <b>{formatMoney(purchase.total)}</b></span>
+                                          )}
+                                          {!voided && (
+                                            <button className="secondary" onClick={() => { setEditingTaxPurchaseId(purchase.id); setEditTaxValue(tax > 0 ? amountInputText(tax) : ""); }}>
+                                              {tax > 0 ? "Corregir impuestos" : "Sumar impuestos (IVA)"}
+                                            </button>
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
                                   </td>
                                 </tr>
                               )}
