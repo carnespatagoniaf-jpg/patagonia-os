@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { NO_SUPERVISOR_RULES, SUPERVISOR_ACTION_TITLE, supervisorPinError, type SupervisorAction, type SupervisorRules } from "./supervisor";
 import { getSupervisorRules, verifySupervisorPin } from "./supervisor-service";
+import { usePosSessionValue } from "./PosSessionProvider";
 
 // Clave del supervisor en la caja (migración 261). `authorize` abre un cartel que pide la clave y resuelve true si el
 // supervisor la puso bien (la base deja la autorización en la auditoría) o false si se canceló.
@@ -13,8 +14,8 @@ interface Pending {
   resolve: (ok: boolean) => void;
 }
 
-export function useSupervisor(enabled: boolean) {
-  const [rules, setRules] = useState<SupervisorRules>(NO_SUPERVISOR_RULES);
+export function useSupervisor(enabled: boolean, sessionKey: string) {
+  const [rules, setRules] = usePosSessionValue<SupervisorRules>(`${sessionKey}:supervisorRules`, NO_SUPERVISOR_RULES);
   const [pending, setPending] = useState<Pending | null>(null);
   const pendingRef = useRef<Pending | null>(null);
   pendingRef.current = pending;
@@ -24,8 +25,9 @@ export function useSupervisor(enabled: boolean) {
       setRules(NO_SUPERVISOR_RULES);
       return;
     }
-    setRules(await getSupervisorRules().catch(() => NO_SUPERVISOR_RULES));
-  }, [enabled]);
+    try { setRules(await getSupervisorRules()); }
+    catch { /* Conservar las reglas confirmadas durante el corte. */ }
+  }, [enabled, sessionKey]);
 
   useEffect(() => {
     void reload();

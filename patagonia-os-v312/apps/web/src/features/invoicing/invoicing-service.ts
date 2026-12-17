@@ -194,6 +194,14 @@ export async function listUninvoicedSales(branchId: string, days = 7): Promise<U
   return (sales ?? []).filter((s) => !taken.has(s.id)).map((s) => ({ id: s.id, total: Number(s.total), createdAt: s.created_at }));
 }
 
+/** Solo precarga el formulario: no solicita ni autoriza un comprobante. */
+export async function getOfflineInvoiceDraft(saleId: string): Promise<import("./invoicing-view").OfflineInvoiceDraft | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc("get_pos_offline_invoice_draft", { p_sale_id: saleId });
+  if (error) throw toError(error);
+  return data;
+}
+
 export async function requestInvoice(saleId: string, draft: InvoiceDraft): Promise<{ invoiceId: string; letter: InvoiceLetter }> {
   if (!supabase) throw new Error("Supabase no está configurado.");
   const { data, error } = await supabase.rpc("request_invoice", {

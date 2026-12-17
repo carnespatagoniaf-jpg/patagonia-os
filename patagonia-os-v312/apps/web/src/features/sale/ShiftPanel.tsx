@@ -745,6 +745,8 @@ export interface ShiftPanelProps {
   scaleCloseControl: boolean;
   /** Cierre a ciegas en un paso para todos y lo contado no se cambia (companies.features 'caja_primer_conteo', 281). */
   firstCountLocked: boolean;
+  /** La transferencia se llena sola en el cierre (companies.features 'cierre_transferencia_sola'). */
+  autoFillTransferClose?: boolean;
   /** "+ Nuevo" proveedor desde "Pagarle a un proveedor": devuelve el id. */
   onCreateSupplier: (name: string) => Promise<string>;
 
@@ -1106,6 +1108,7 @@ export function ShiftPanel(p: ShiftPanelProps) {
             // "así no trabajan los supermercados, conteo a ciegas y no se puede volver"): se cuenta y se cierra en un paso.
             oneShot={!canSeeShiftTotals || Boolean(p.strictBlindClose) || p.firstCountLocked}
             firstCountLocked={p.firstCountLocked}
+            autoFillTransfer={p.autoFillTransferClose}
             shift={shift}
             accounts={p.accounts}
             cashiers={p.cashiers}

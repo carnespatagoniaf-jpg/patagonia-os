@@ -148,7 +148,7 @@ export function buildCloseTicket({ summary, branchName, accounts, adjustments, v
   t.align("center").bold(true).line("CIERRE DE TURNO").bold(false);
   if (branchName) t.line(branchName);
   t.align("left").separator("-", width);
-  t.line(ticketDateTime());
+  t.line(ticketDateTime(summary?.closedAt));
   if (summary) {
     t.separator("-", width);
     t.bold(true).line(row("Total del turno", formatMoney(summary.total))).bold(false);
