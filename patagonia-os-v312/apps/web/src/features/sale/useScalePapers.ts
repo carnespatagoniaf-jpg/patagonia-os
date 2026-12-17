@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { resolvePilotScale, takePilotChoice, type PilotCandidate } from "../scales/sale/pilot-decode";
+import { legacyPilotSetup, pilotSetup, type PilotSnapshot } from "../scales/sale/pilot-service";
+import { useScalePilot, type PilotScope } from "../scales/sale/use-scale-pilot";
+import { TICKET_TOTAL_CONFIRM_FROM } from "./scale-barcode";
 import type { Product } from "@patagonia/domain";
 import { formatMoney } from "../shifts/format";
 import { decodeAcross } from "../scales/sale/multi-decode";
@@ -45,13 +49,27 @@ const newPaper = (): OpenPaper => ({ id: `papel-${Date.now()}-${Math.random().to
 export function useScalePapers(deps: {
   enabled: boolean;
   branchId: string | null;
+  pilotScope: PilotScope | null;
+  shiftId: string | null;
   products: Product[];
   cart: TicketLine[];
   setCart: React.Dispatch<React.SetStateAction<TicketLine[]>>;
   setMessage: (m: string) => void;
 }) {
   const { enabled, branchId, products, cart, setCart, setMessage } = deps;
-  const [setups, setSetups] = useState<ScaleSetup[]>([]);
+  const pilotRead = useScalePilot(deps.pilotScope);
+  const snapshot = "snapshot" in pilotRead ? pilotRead.snapshot : null;
+  const pilot = snapshot?.enabled === true;
+  const scope = JSON.stringify([deps.pilotScope?.company, branchId, deps.pilotScope?.user, deps.shiftId]);
+  const pending = useRef<{ scope: string; raw: string; choices: PilotCandidate[]; snapshot: PilotSnapshot } | null>(null);
+  const [selection, setSelection] = useState<typeof pending.current>(null);
+  const [legacy, setLegacy] = useState<{ branch: string; setups: ScaleSetup[] } | null>(null);
+  const migrating = pilot ? snapshot.profiles.filter((row) => !pilotSetup(row)) : [];
+  const setups = pilot
+    ? migrating.flatMap((row) => legacyPilotSetup(row) ?? [])
+    : legacy?.branch === branchId ? legacy?.setups ?? [] : [];
+  const waiting = deps.pilotScope !== null && !snapshot;
+  const picker = pilot && selection?.scope === scope && selection.snapshot === snapshot ? selection : null;
   const [open, setOpen] = useState<OpenPaper>(newPaper);
   const [confirmed, setConfirmed] = useState<ConfirmedPaper[]>([]);
   const seq = useRef(0);
@@ -59,12 +77,9 @@ export function useScalePapers(deps: {
   const scanned = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!enabled || !branchId) {
-      setSetups([]);
-      return;
-    }
+    if (!enabled || !branchId || pilot || waiting) return;
     let alive = true;
-    const load = () => void loadScaleSetups(branchId).then((s) => alive && setSetups(s));
+    const load = () => void loadScaleSetups(branchId).then((s) => alive && setLegacy({ branch: branchId, setups: s }));
     load();
     // Si el dueño cambió un vínculo en Stock, la caja lo toma al volver a esta pestaña.
     const onVisible = () => document.visibilityState === "visible" && load();
@@ -73,12 +88,106 @@ export function useScalePapers(deps: {
       alive = false;
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [enabled, branchId]);
+  }, [enabled, branchId, pilot, waiting]);
+
+  useEffect(() => {
+    pending.current = null;
+    setSelection(null);
+    scanned.current.clear();
+  }, [scope]);
+
+  function cancelPilotChoice() {
+    pending.current = null;
+    setSelection(null);
+  }
+
+  function applyPilot(raw: string, candidate: PilotCandidate) {
+    const { setup, effect } = candidate;
+    if (effect.kind === "total") {
+      if (setup.totalMode === "items") {
+        setMessage("Ese es el TOTAL de la balanza. Escaneá el código de cada artículo; el TOTAL no agrega un cobro.");
+        return;
+      }
+      const key = `ticket-${raw}`;
+      if (cart.some((line) => line.key === key)) {
+        setMessage("Ese TOTAL ya está en esta venta.");
+        return;
+      }
+      if (cart.some((line) => line.source === "scale") &&
+        !window.confirm("Ya hay artículos de balanza en esta venta. Si son del mismo ticket, no agregues el TOTAL: se cobraría dos veces. ¿Agregar igual?")) return;
+      if (effect.amount >= TICKET_TOTAL_CONFIRM_FROM &&
+        !window.confirm(`¿Coincide ${formatMoney(effect.amount)} con el TOTAL impreso?`)) return;
+      setCart((lines) => lines.some((line) => line.key === key) ? lines : [...lines, {
+        key, kind: "manual", name: "Ticket de balanza", unit: "unit", quantity: 1,
+        unitPrice: effect.amount, source: "scale_total", scaleTickets: 1,
+      }]);
+      setMessage(`TOTAL agregado: ${formatMoney(effect.amount)}. Para descontar stock, detallá los productos.`);
+      return;
+    }
+    if (cart.some((line) => line.source === "scale_total") &&
+      !window.confirm("Ya hay un TOTAL de balanza en esta venta. Si es del mismo ticket, no agregues el artículo: se cobraría dos veces. ¿Agregar igual?")) return;
+    if (scanned.current.has(raw) && !window.confirm(SAME_SALE_LABEL_QUESTION)) {
+      setMessage("No se agregó: esa etiqueta ya estaba en esta venta.");
+      return;
+    }
+    scanned.current.add(raw);
+    const { item, unitPrice } = effect;
+    const key = lineKey();
+    const scaleAmount = /kretz/i.test(setup.profile.brand) ? item.amount ?? undefined : undefined;
+    setCart((lines) => [...lines, { key, kind: "product", productId: item.productId, name: item.name,
+      unit: item.unit, quantity: item.quantity, unitPrice, source: "scale", scaleTickets: 1,
+      ...(scaleAmount === undefined ? {} : { scaleAmount, scaleTicket: `${raw}@${key}` }),
+    }]);
+    setMessage(`Agregado: ${describeItem(item)}.`);
+  }
+
+  function confirmPilotChoice(scaleKey: string) {
+    const request = pending.current;
+    if (!picker || !request || request.snapshot !== snapshot) return;
+    const choice = takePilotChoice(pending, scope, (c) => c.setup.profile.scaleKey === scaleKey);
+    if (!choice) return;
+    setSelection(null);
+    applyPilot(request.raw, choice);
+  }
 
   const lineKey = () => `${open.id}|${++seq.current}`;
 
   /** true si el código era de la balanza (se agregó, o se explicó por qué no). false = sigue el camino normal. */
   function handleScan(raw: string): boolean {
+    if (picker || (pending.current?.scope === scope && pending.current.snapshot === snapshot)) {
+      setMessage("Elegí la balanza del código pendiente o cancelá antes de escanear otro.");
+      return true;
+    }
+    if (waiting && /^\d{13}$/.test(raw)) {
+      setMessage(pilotRead.kind === "loading"
+        ? "Todavía se están cargando los perfiles de balanza de esta sucursal. Volvé a escanear cuando termine."
+        : "No se pudieron cargar los perfiles de esta sucursal y no hay una copia guardada. Ingresá el producto a mano o recuperá la conexión.");
+      return true;
+    }
+    if (pilot) {
+      const resolution = resolvePilotScale(raw, snapshot.profiles.flatMap((row) => pilotSetup(row) ?? []), products);
+      if (resolution.kind === "match") {
+        applyPilot(raw, resolution.choice);
+        return true;
+      }
+      if (resolution.kind === "choose") {
+        const next = { scope, raw, choices: resolution.choices, snapshot };
+        pending.current = next;
+        setSelection(next);
+        return true;
+      }
+      if (resolution.kind === "blocked") {
+        setMessage(resolution.reason);
+        return true;
+      }
+      // No se reinterpreta una etiqueta ya reconocida por el piloto. Solo un código no reconocido puede
+      // llegar al lector anterior, y solo mientras queden equipos sin migrar.
+      if (!migrating.length && /^2\d{12}$|^0000\d{9}$/.test(raw)) {
+        setMessage(snapshot.profiles.length ? "Ningún perfil activo reconoce esa etiqueta. Revisá el código o ingresá el producto a mano."
+          : "No hay balanzas activas confirmadas para esta sucursal. Ingresá el producto a mano o configurá un perfil.");
+        return true;
+      }
+    }
     if (setups.length === 0) return false;
     const m = decodeAcross(raw, setups, open.paper.items.length ? open.scaleKey : null, undefined, open.paper.items.length || null);
     if (m.kind === "not_scale") return false;
@@ -143,6 +252,7 @@ export function useScalePapers(deps: {
   }
 
   function reset() {
+    cancelPilotChoice();
     scanned.current = new Set();
     setOpen(newPaper());
     setConfirmed([]);
@@ -172,7 +282,7 @@ export function useScalePapers(deps: {
   }
 
   const pendingCount = cart.filter((l) => l.scalePending).length;
-  return { setups, active: setups.length > 0, handleScan, keysToRemove, reset, payload, confirmRepeat, commit, pendingCount };
+  return { setups, pilot, picker, confirmPilotChoice, cancelPilotChoice, active: setups.length > 0, handleScan, keysToRemove, reset, payload, confirmRepeat, commit, pendingCount };
 }
 
 const RECENT_KEY = "patagonia-scale-papers-recent";

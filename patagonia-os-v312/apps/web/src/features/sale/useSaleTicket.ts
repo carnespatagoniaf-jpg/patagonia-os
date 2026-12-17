@@ -20,6 +20,7 @@ import type { TicketCandidate } from "../inventory/systel/systel-ticket-detail";
 import type { SystelTicket } from "../inventory/systel/systel-sales";
 import { chargedScaleTickets } from "./sale-service";
 import { useScalePapers } from "./useScalePapers";
+import type { PilotScope } from "../scales/sale/use-scale-pilot";
 import { submitScaleSupportReport } from "../scales/support-service";
 import type { PosShift } from "./pos-shift-service";
 import { keepCurrentLists, lineGross, lineListFor, roundToPeso, withPriceList, type PaymentRow, type TicketLine } from "./sale-model";
@@ -64,6 +65,7 @@ export interface SaleTicketDeps {
   systelTicketPilot?: boolean;
   /** Sucursal activa: para la balanza "artículos + TOTAL" configurada en ella (migración 119). */
   scaleBranchId?: string | null;
+  scalePilotScope?: PilotScope | null;
   /** Zona de precios del local (plan Empresa, migración 192): el precio de cada renglón si no se eligió otra lista.
    * Las etiquetas de la balanza con importe se cobran por lo que dicen (la balanza ya tiene los precios de la zona). */
   zoneListId?: string | null;
@@ -78,7 +80,7 @@ export interface SaleTicketDeps {
   coupon?: CouponDef | null;
 }
 
-export function useSaleTicket({ products, barcodes = null, supermarketKeys = false, promotions = null, promoBranchId = null, loyaltyDiscount = 0, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false, guardRemoval, coupon = null }: SaleTicketDeps) {
+export function useSaleTicket({ products, barcodes = null, supermarketKeys = false, promotions = null, promoBranchId = null, loyaltyDiscount = 0, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, scalePilotScope = null, zoneListId = null, boxLabels = false, freezer = false, guardRemoval, coupon = null }: SaleTicketDeps) {
   const [search, setSearch] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -128,12 +130,13 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
   const [readingScaleTicket, setReadingScaleTicket] = useState(false);
   // Cualquier sucursal con una balanza "artículos + TOTAL" sincronizada desde Mi balanza (scale_profiles activo).
   // Sin perfil (todas las Kretz y quien no tiene balanza), useScalePapers no hace nada: Mostrador sigue igual.
-  const papers = useScalePapers({ enabled: !!scaleBranchId, branchId: scaleBranchId, products, cart, setCart, setMessage });
+  const papers = useScalePapers({ enabled: !!scaleBranchId, branchId: scaleBranchId, pilotScope: scalePilotScope, shiftId: shift?.id ?? null, products, cart, setCart, setMessage });
   // Formatos de etiqueta de las balanzas Systel ACTIVAS de la sucursal, de la base (por balanza; auditoría 29/10).
   // Sin datos en la base (sucursal sin balanza registrada), la copia guardada en esta PC, como antes.
   const dbSystelTemplates = useMemo(() => templatesFromSetups(papers.setups), [papers.setups]);
   const systelTemplatesList = (): SystelLabelTemplates[] => {
     if (dbSystelTemplates.length > 0) return dbSystelTemplates;
+    if (papers.pilot) return [];
     const local = loadSystelLabelTemplates();
     return local ? [local] : [];
   };
@@ -579,7 +582,7 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
         void settlePendingWithTotal(raw, resolved.amount);
         return;
       }
-      if (!systelTicketPilot || !systelTicketReadConfigured()) {
+      if (!systelTicketPilot || papers.pilot || !systelTicketReadConfigured()) {
         setMessage(resolved.message);
         return;
       }

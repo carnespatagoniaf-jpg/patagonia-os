@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Plus, Scale, TriangleAlert } from "lucide-react";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
+import { companySystem } from "../auth/permissions";
+import { ScaleTicketPilot } from "./ScaleTicketPilot";
 import { hasScaleFlag, SCALE_FLAG } from "./scale-flags";
 import { releaseSerialEverywhere } from "../inventory/kretz/serial-tabs";
 import { connectBranchScale, type BranchConnectResult } from "./engine/connect-branch";
@@ -442,6 +444,13 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
             list.length === 0 && <p className="muted">Para agregar una balanza tiene que entrar el dueño o un administrador.</p>
           )}
         </div>
+      )}
+
+      {branchId && profile && canManage && isSupabaseConfigured && companySystem(profile) === "comercial" && !profile.features?.includes("sin_carniceria") && !working && (showList || !!active) && (
+        <ScaleTicketPilot key={`${profile.company_id}:${branchId}:${profile.id}`}
+          scope={{ company: profile.company_id, branch: branchId, user: profile.id }}
+          products={products}
+          detected={active && session.current ? { key: active.key, catalog: session.current.scaleCatalog?.() ?? [], formats: session.current.codeFormats?.() } : null} />
       )}
 
       {phase.kind === "elegir_marca" && (

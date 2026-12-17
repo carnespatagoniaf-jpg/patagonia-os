@@ -340,7 +340,7 @@ function SaleForBranch() {
       cancelled = true;
     };
   }, [branchId]);
-  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval, coupon: supermercado ? coupon : null });
+  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features), scaleBranchId: branchId ?? null, scalePilotScope: branchId && profile?.id && isSupabaseConfigured && companySystem(profile) === "comercial" && !profile.features?.includes("sin_carniceria") ? { company: profile.company_id, branch: branchId, user: profile.id } : null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval, coupon: supermercado ? coupon : null });
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.
@@ -817,6 +817,7 @@ function SaleForBranch() {
   }
 
   async function checkout() {
+    if (ticket.papers.picker) { setMessage("Elegí la balanza del código pendiente o cancelá antes de cobrar."); return; }
     if (cart.length === 0 || !shift) return;
     const orderBeingCharged = chargingOrder;
     // Etiquetas de una Systel sin su TOTAL: todavía no se sabe qué precio cobró la balanza.

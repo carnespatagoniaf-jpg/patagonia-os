@@ -158,6 +158,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
       )}
     </div>
 
+    {ticket.papers.picker && <PilotScaleChoices ticket={ticket} />}
     {ticket.scaleTicketChoices && <ScaleTicketChoices ticket={ticket} />}
 
     <div className="pos-toolbar">
@@ -554,6 +555,32 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
  * Hay más de un ticket de la balanza con el total escaneado (y la misma cantidad de artículos): la
  * persona elige el que tiene en la mano mirando la hora y el N.º de operación impresos. Nunca a ciegas.
  */
+function PilotScaleChoices({ ticket }: { ticket: SaleTicket }) {
+  const selection = ticket.papers.picker!;
+  const focusSearch = () => ticket.searchInputRef.current?.focus();
+  return (
+    <section className="pos-manual-card" aria-label="Elegir balanza del ticket"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") { e.stopPropagation(); ticket.papers.cancelPilotChoice(); focusSearch(); }
+      }}>
+      <strong>¿Qué balanza imprimió este código?</strong>
+      <p>Compará el producto, la cantidad y el importe con el papel. Todavía no se agregó nada.</p>
+      {selection.choices.map(({ setup, effect }) => (
+        <button type="button" className="secondary" key={setup.profile.scaleKey} onClick={() => {
+          ticket.papers.confirmPilotChoice(setup.profile.scaleKey);
+          focusSearch();
+        }}>
+          <strong>{setup.name}</strong>{" · "}
+          {effect.kind === "item"
+            ? `${effect.item.name} · ${effect.item.quantity.toLocaleString("es-AR")} ${effect.item.unit === "kg" ? "kg" : "u."} · ${formatMoney(effect.item.quantity * effect.unitPrice)}`
+            : `TOTAL ${formatMoney(effect.amount)} · ${setup.totalMode === "items" ? "solo informativo" : "cargar importe"}`}
+        </button>
+      ))}
+      <button type="button" className="secondary" onClick={() => { ticket.papers.cancelPilotChoice(); focusSearch(); }}>Cancelar lectura</button>
+    </section>
+  );
+}
+
 function ScaleTicketChoices({ ticket }: { ticket: SaleTicket }) {
   const choices = ticket.scaleTicketChoices!;
   const qty = (unit: Product["unit"], q: number) => (unit === "kg" ? `${q.toLocaleString("es-AR", { minimumFractionDigits: 3 })} kg` : `${q} u.`);
