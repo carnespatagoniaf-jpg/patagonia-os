@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Product } from "@patagonia/domain";
-import { buildPriceList, contactName, contactsVcf, formatPhone, matchesContact, splitMessage, windowHoursLeft, windowLabel } from "./whatsapp-logic";
+import { buildPriceList, contactName, contactsVcf, formatPhone, matchesContact, splitMessage, UNREAD_LIVE_MS, UNREAD_NO_CHATS_MS, UNREAD_POLL_MS, unreadPollMs, windowHoursLeft, windowLabel } from "./whatsapp-logic";
 
 function product(p: Partial<Product> & Pick<Product, "id" | "name">): Product {
   return { code: p.id, unit: "kg", cost: 1000, priceRetail: 10000, stock: 5, minStock: 0, active: true, ...p } as Product;
@@ -125,5 +125,15 @@ describe("base de contactos", () => {
     assert.ok(matchesContact(marta, "5555"));
     assert.ok(!matchesContact(sinNombre, "marta"));
     assert.ok(!matchesContact(sinNombre, "54"));
+  });
+});
+
+describe("unreadPollMs", () => {
+  it("sin chats casi no pregunta, con tiempo real pregunta poco y sin tiempo real cada 30 s", () => {
+    assert.equal(unreadPollMs(false, false), UNREAD_NO_CHATS_MS);
+    assert.equal(unreadPollMs(false, true), UNREAD_NO_CHATS_MS);
+    assert.equal(unreadPollMs(true, true), UNREAD_LIVE_MS);
+    assert.equal(unreadPollMs(true, false), UNREAD_POLL_MS);
+    assert.ok(UNREAD_POLL_MS >= 30_000, "nunca más seguido que cada 30 s");
   });
 });
