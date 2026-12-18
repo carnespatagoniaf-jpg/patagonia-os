@@ -706,8 +706,14 @@ function connectErrorMessage(err: unknown, choice: ScaleChoice | null): string {
   if (friendlyKind(err) !== "no_contesta" || !choice || choice === "auto") return friendlyMessage(err);
   const label = choiceLabel(choice);
   if (choice === "kretz-report") {
-    // Manual Kretz Report NX/LT: la LT va por Bluetooth o USB (sin adaptador), la NX por red. No usa adaptador USB a serie (DB9).
-    return `Tu ${label} no contestó. La Report LT se conecta por Bluetooth (emparejala en Windows y elegí "Puerto serie estándar a través de vínculo Bluetooth") o con su cable USB directo, no con un adaptador USB a serie DB9. Si tu balanza va con cable de red, tocá "VA CON CABLE DE RED" acá abajo. Revisá también que no esté abierto iTegra.`;
+    const text = err instanceof Error ? err.message : String(err);
+    // La balanza manda señal pero llega rota (FramingError y parecidos): es el cable, no la balanza apagada.
+    if (/llega con ruido/.test(text)) {
+      return `Tu ${label} está mandando señal, pero llega con ruido y no se puede leer. Revisá que el cable esté bien atornillado en los dos lados y que no pase al lado de cables de corriente; si podés, probá con otro cable o adaptador USB a serie. Después tocá PROBAR DE NUEVO.`;
+    }
+    // Report LT: Bluetooth o USB directo. Report con DB9 (RPX y otras): adaptador USB a serie, que SÍ anda (FRICAR,
+    // Carnes Ledesma, petrelli, Don Raúl, diciembre 2026). Report por cable de red: la otra tarjeta.
+    return `Tu ${label} no contestó. Revisá que esté prendida y que no esté abierto iTegra ni otra pestaña de Patagonia. Si va con adaptador USB a serie (DB9): que esté bien atornillado y, si nunca anduvo, probá poniendo un adaptador "null modem" en el medio. Si va por Bluetooth, emparejala en Windows y elegí "Puerto serie estándar a través de vínculo Bluetooth". Si va con cable de red, tocá "VA CON CABLE DE RED" acá abajo.`;
   }
   const check = choice === "kretz-aura" ? "el cable enchufado y, en el menú de la balanza, COMUNI → MODO \"Datos\"" : "el cable USB enchufado y que no esté abierto el programa de la balanza";
   return `Tu ${label} no contestó. Revisá que esté prendida, ${check}, y probá de nuevo.`;

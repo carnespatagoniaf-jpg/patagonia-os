@@ -725,6 +725,16 @@ function diagnosisVerdictMessage(r: DiagnosticRecord, modelId: string, portLabel
   }
   if (r.verdict === "bytes") {
     const echo = r.exchanges.some((e) => e.echo);
+    const noisy = r.exchanges.filter((e) => e.lineErrors?.length);
+    if (!echo && noisy.length && !r.exchanges.some((e) => e.rx)) {
+      // Errores de línea (FramingError y parecidos) sin un solo dato sano: la balanza transmite, pero la señal llega rota.
+      const where = [...new Set(noisy.map((e) => e.link))].join(" y ");
+      return (
+        `⚠️ La balanza está mandando señal por el cable, pero llega con ruido y no se puede leer (${where}).\n` +
+        `Casi siempre es el cable: que esté bien atornillado en los dos lados, que no sea muy largo ni pase al lado de cables de corriente o de la heladera, y probar con otro cable o adaptador USB a serie. Si la balanza tiene en su menú la velocidad del puerto, ponerla en 9600.\n` +
+        `Después tocá PROBAR DE NUEVO. El detalle ya le llega a soporte de Patagonia.`
+      );
+    }
     return (
       (echo
         ? `⚠️ Lo que mandamos vuelve igual: el adaptador o el cable están devolviendo nuestra propia señal (puede ser un cable armado mal o con los pines puenteados).\n`
@@ -741,7 +751,7 @@ function diagnosisVerdictMessage(r: DiagnosticRecord, modelId: string, portLabel
     return (
       `❌ La balanza no mandó ni un dato, en ninguna velocidad ni con ningún número de balanza del 01 al 99 (puerto elegido: ${portLabel}).\n` +
       (viaSerialAdapter
-        ? `⚠️ Elegiste un adaptador USB a serie (DB9). Las Report LT y NX nuevas no usan DB9 (LT: Bluetooth o USB; NX: red). Las Report anteriores con DB9 (por ejemplo modelo RPX) sí: en ese caso lo más común es que el cable tenga que ir CRUZADO: poné un adaptador "null modem" DB9 entre el adaptador USB y la balanza y probá de nuevo.\n`
+        ? `⚠️ Va con adaptador USB a serie (DB9). Hay Report que andan así (FRICAR, Carnes Ledesma, petrelli, Don Raúl): revisá que el cable esté bien atornillado en los dos lados y que la balanza esté prendida. Si nunca anduvo con ese cable, puede que tenga que ir CRUZADO: poné un adaptador "null modem" DB9 entre el adaptador USB y la balanza y probá de nuevo.\n`
         : "") +
       `1) Report LT por Bluetooth (como en las que ya andan): en Windows, Configuración → Bluetooth → Agregar dispositivo → elegí la balanza. Después, en "Elegir el cable", elegí "Puerto serie estándar a través de vínculo Bluetooth" (si hay dos, el primero).\n` +
       `2) Report LT por USB: el cable USB va directo de la balanza a la PC, sin adaptador. En la lista de "Elegir el cable" tiene que aparecer un puerto nuevo al enchufarlo.\n` +
