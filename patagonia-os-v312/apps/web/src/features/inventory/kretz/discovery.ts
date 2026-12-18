@@ -241,6 +241,32 @@ export async function sendRead(
   return exchange;
 }
 
+/**
+ * Para el reporte a soporte: cada intento en que llegó ALGO (bytes o ruido), con lo que se mandó, lo que volvió y
+ * cuánto tardó, más cuántos intentos no trajeron nada en cada velocidad. Antes el reporte de "Mis balanzas" solo
+ * traía el resumen y no se podía saber si una balanza contestaba tarde, con ruido o nada (real Hacienda Tolosa 18/12:
+ * llegó un solo byte "07" a 57600 y no quedó registrado qué ni cuándo).
+ */
+export function supportExchanges(record: DiagnosticRecord, max = 25): { con_datos: Record<string, unknown>[]; sin_respuesta: Record<string, number> } {
+  const withData = record.exchanges.filter((e) => e.rx || e.lineErrors?.length);
+  const silent: Record<string, number> = {};
+  for (const e of record.exchanges) if (!e.rx && !e.lineErrors?.length && e.tx) silent[e.link] = (silent[e.link] ?? 0) + 1;
+  return {
+    con_datos: withData.slice(0, max).map((e) => ({
+      paso: e.step,
+      velocidad: e.link,
+      tx: e.tx,
+      rx: e.rx.slice(0, 300),
+      texto: e.rxText.slice(0, 120),
+      ms: e.ms,
+      ...(e.kretz ? { kretz: `${e.kretz.deviceType}${e.kretz.equipmentId} código ${e.kretz.code}${e.kretz.checksumOk ? "" : " (checksum mal)"}` } : {}),
+      ...(e.echo ? { eco: true } : {}),
+      ...(e.lineErrors?.length ? { ruido: e.lineErrors } : {})
+    })),
+    sin_respuesta: silent
+  };
+}
+
 /** Comandos de lectura que se piden cuando aparece una balanza que contesta (todos de solo lectura). */
 const READS: { command: string; data: string; label: string }[] = [
   { command: "0002", data: "", label: "Test de conexión silencioso" },
@@ -388,6 +414,23 @@ export async function runKretzDiscovery(port: SerialPort, portLabel: string, mod
     }
     if (first.kretz) {
       record.responder = { link: primary, deviceType: first.kretz.deviceType || model.deviceTypes[0], equipmentId: first.kretz.equipmentId || id };
+    }
+
+    // Report por USB (NX con su USB = chip FTDI, o adaptador USB a serie) a su velocidad de siempre, esperando más:
+    // la de Hacienda Tolosa (18/12) conectó una vez a las 12:12 y en los otros 15 intentos "no mandó ni un byte" con la
+    // espera de 500 ms; FRICAR igual (nada 17:58 y 18:21, conectada 18:26). Si contesta tarde, se la ve acá.
+    if (!record.responder && assertLines && model.id === "report-lt") {
+      progress(`Probando la balanza otra vez, esperando más la respuesta (${linkLabel(primary)})…`);
+      try {
+        const ex = await sendRead(port, record.exchanges, "test de conexión (espera larga)", primary, model.deviceTypes[0], id, "0001", "", SLOW_REPLY_MS);
+        noteExchange(ex);
+        if (ex.kretz) {
+          record.responder = { link: primary, deviceType: ex.kretz.deviceType || model.deviceTypes[0], equipmentId: ex.kretz.equipmentId || id };
+          timeout = Math.max(timeout, SLOW_REPLY_MS);
+        }
+      } catch {
+        // sigue con el resto de las pruebas
+      }
     }
 
     // Report vieja con DB9 (RPX) por adaptador USB a serie: habla a 9600 / 1 bit de stop y contesta despacio (más de
