@@ -4,7 +4,7 @@ import { installFakeLocalStorage } from "../test-fake-storage";
 import { FakeCuora } from "../../inventory/systel/systel-fake";
 import { pluEanSetting } from "../../inventory/systel/systel-plu";
 import { auraName } from "../../inventory/kretz/aura-sync";
-import { expectedReportProduct, getReportLabelCode, setReportLabelCode, type ReportProductFields } from "../../inventory/scale-serial";
+import { expectedReportProduct, getReportLabelCode, PluReadError, samePluName, setReportLabelCode, type ReportProductFields } from "../../inventory/scale-serial";
 import { SystelSession, type SystelDeps } from "./adapters/systel";
 import { KretzSession, kretzModelForLetter, makeKretzAdapter, type KretzIO } from "./adapters/kretz";
 import { connectScale } from "./engine";
@@ -430,6 +430,55 @@ describe("[SIMULADO] Mi balanza con una Kretz Report", () => {
     assert.equal(out.ok, true);
     assert.equal(out.verified, 1);
     assert.deepEqual(sent, ["11"]);
+  });
+
+  it("ruido en el cable al leer (REAL FRICAR 16/12): sigue con los demás; mismo nombre se graba, otro nombre no se toca", async () => {
+    const { io, sent } = reportIO({
+      "11": { ...expectedReportProduct({ id: "b", code: "11", name: "Matambre", unit: "kg", priceRetail: 12000 }), price: 11000 }
+    });
+    // 10: lectura rota pero se leyó "VACIO" (es el mismo producto). 12: lectura rota sin nombre legible.
+    const broken = new Map<string, string | null>([["10", "VACIO"], ["12", null]]);
+    const read = io.readReport;
+    let verifying = false;
+    io.readReport = (async (code: string) => {
+      if (broken.has(code) && !verifying) throw new PluReadError(Number(code), broken.get(code)!);
+      return read(code);
+    }) as KretzIO["readReport"];
+    const s = new KretzSession("kretz-report-lt", ctx(products.slice(0, 3)), "datos", io);
+    const prep = await s.prepare(noop);
+    assert.equal(prep.writes, 2, "el 10 (mismo nombre) y el 11 (precio distinto)");
+    assert.deepEqual(prep.skipped?.map((x) => x.code), ["12"]);
+    assert.match(prep.skipped![0].reason, /ruido en el cable\): no se tocó/);
+    assert.equal(prep.upToDate, false);
+    verifying = true;
+    const out = await s.sync(prep, noop);
+    assert.deepEqual(sent.sort(), ["10", "11"]);
+    assert.equal(out.verified, 2);
+  });
+
+  it("si la relectura llega con ruido, se anota ese producto y se verifican los demás", async () => {
+    const { io } = reportIO({});
+    const read = io.readReport;
+    let reads = 0;
+    io.readReport = (async (code: string) => {
+      reads++;
+      if (code === "10" && reads > 3) throw new PluReadError(10, null);
+      return read(code);
+    }) as KretzIO["readReport"];
+    const s = new KretzSession("kretz-report-lt", ctx(products.slice(0, 3)), "datos", io);
+    const prep = await s.prepare(noop);
+    const out = await s.sync(prep, noop);
+    assert.equal(out.ok, false);
+    assert.equal(out.verified, 2);
+    assert.match(out.failures!.map((f) => f.reason).join(" "), /al releerlo llegó con ruido/);
+  });
+
+  it("samePluName: mayúsculas, acentos y espacios aparte; nada o muy corto no cuenta", () => {
+    assert.equal(samePluName("VACIO", "Vacío"), true);
+    assert.equal(samePluName("peceto ", "Peceto"), true);
+    assert.equal(samePluName("NALGA", "Peceto"), false);
+    assert.equal(samePluName(null, "Peceto"), false);
+    assert.equal(samePluName("", "Peceto"), false);
   });
 
   it("un código de 4 cifras no se manda: la etiqueta 2-3-7 lleva 3 (auditoría 28/10, M2)", async () => {
