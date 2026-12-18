@@ -10,6 +10,8 @@ import { isWeightScaleEnabled, readScaleWeight } from "./scale-weight";
 import { labelWeightProblem, MAX_COUNTER_SCALE_KG, resolveScan } from "./scan-resolve";
 import { benchFormatForCheckout, benchPermitted } from "../scales/engine/standard-barcode-bench";
 import { resolveStandardCheckout } from "../scales/sale/standard-checkout";
+import { UNIQUE_ITEM_FORMAT } from "../scales/sale/standard-item-barcode";
+import { hasScaleFlag, SCALE_FLAG } from "../scales/scale-flags";
 import { boxProblem, boxTicket, resolveBoxScan } from "./box-label";
 import { useBoxLabelFormats } from "./box-label-service";
 import { noteLabelRead } from "../scales/label-read";
@@ -527,10 +529,12 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
     // propia línea (cada caja pesa distinto). Solo si la empresa cargó el formato, el código no es un producto, el
     // número de caja tiene producto (si no, null y sigue como siempre) y no es una etiqueta de la balanza de un
     // producto que existe (con los números del medio libres, una etiqueta "20…" también tiene forma de caja).
+    // Formato único ("25" + producto 5 + gramos 5, companies.features balanza_formato_unico): se lee ANTES que la caja
+    // del frigorífico, los tickets de la balanza (piloto) y el formato de la sucursal, para que nada lo tome por otra cosa.
     const standard = resolveStandardCheckout(raw, products, benchFormatForCheckout(
       !supermarketKeys && benchPermitted(import.meta.env.DEV, import.meta.env.MODE, import.meta.env.VITE_SCALE_BARCODE_BENCH, isSupabaseConfigured),
       scaleBranchId,
-    ));
+    ) ?? (hasScaleFlag(SCALE_FLAG.uniqueFormat) ? UNIQUE_ITEM_FORMAT : null));
     const box = !standard && boxFormats.length > 0 && !products.some((p) => (p.active ?? true) && p.code === raw) ? resolveBoxScan(raw, boxFormats, products) : null;
     if (box && resolveScan(raw, products, scaleConfig).type !== "label") {
       setSearch("");

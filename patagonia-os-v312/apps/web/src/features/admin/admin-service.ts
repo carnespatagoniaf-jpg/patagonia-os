@@ -226,6 +226,7 @@ export const COMPANY_FEATURES: { key: string; label: string; short: string }[] =
   { key: "caja_primer_conteo", label: "Cierre de caja a ciegas para todos (también el dueño): se cuenta y se cierra en un paso, sin ver antes cuánto tendría que haber ni volver a contar", short: "Cierre sin volver" },
   { key: "clientes_cajero", label: "Clientes para los cajeros: ven la cuenta corriente de cada cliente y cargan ventas a cuenta (los pagos siguen siendo del dueño)", short: "Clientes del cajero" },
   { key: "cierre_transferencia_sola", label: "Cierre de caja: la transferencia viene llena con lo vendido por transferencia en el turno (la cajera cuenta el efectivo y llena lo demás)", short: "Transferencia sola al cerrar" },
+  { key: "balanza_formato_unico", label: "Balanzas Systel con el formato único: al pasar los productos la balanza queda imprimiendo \"25\" + producto + gramos y Mostrador lo lee sin configurar la sucursal", short: "Formato único (Systel)" },
   { key: "qr_mercado_pago", label: "QR de Mercado Pago en la caja: la pantalla muestra un QR con el importe y la venta se guarda sola al acreditarse el pago", short: "QR Mercado Pago" }
 ];
 

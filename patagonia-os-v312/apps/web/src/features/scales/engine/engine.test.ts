@@ -882,6 +882,18 @@ describe("[SIMULADO, registros REALES] formato único en una Cuora Max (balanza_
       assert.deepEqual(pluEanSetting(f.plus.get(13)!), { type: 1, config: "25PPPPPCCCCC" }, "el 13 tenía 20PPPPCCCCCC: se pasa al formato único");
       assert.deepEqual(pluEanSetting(f.plus.get(1)!), { type: 1, config: "21PPPPCCCCCC" }, "unitario: no cambia de formato");
       assert.ok(calls.catalog!.filter((c) => c.code !== 1).every((c) => c.eanConfig === "25PPPPPCCCCC"));
+      assert.deepEqual(f.received.filter((r) => r.fn === 8).map((r) => r.data), ["P25PPPPPCCCCC"], "también el formato general (productos cargados a mano)");
+      // Una Max que no toma la función 8: el pase sigue igual (los productos de Patagonia llevan su código 25).
+      const g = cuora();
+      g.ignoreConfig = true;
+      const s2 = new SystelSession(g, 20, ctx(PRODUCTS), { ...fakeDb().deps, forceWritable: true });
+      assert.equal((await s2.sync(await s2.prepare(noop), noop)).ok, true);
+      assert.deepEqual(pluEanSetting(g.plus.get(4)!), { type: 1, config: "25PPPPPCCCCC" });
+      // Si al mandarla cambió otra cosa de la configuración, se frena.
+      const h = cuora();
+      h.alsoTouch = ["Ton", "9"];
+      const s3 = new SystelSession(h, 20, ctx(PRODUCTS), { ...fakeDb().deps, forceWritable: true });
+      assert.equal((await s3.sync(await s3.prepare(noop), noop)).ok, false);
     } finally {
       setScaleFeatures([]);
     }
@@ -890,5 +902,6 @@ describe("[SIMULADO, registros REALES] formato único en una Cuora Max (balanza_
     const s = new SystelSession(f, 20, ctx(PRODUCTS), { ...deps, forceWritable: true });
     assert.equal((await s.sync(await s.prepare(noop), noop)).ok, true);
     assert.deepEqual(pluEanSetting(f.plus.get(4)!), { type: 1, config: "20PPPPCCCCCC" });
+    assert.equal(f.received.filter((r) => r.fn === 8).length, 0, "sin la bandera, nunca la función 8");
   });
 });

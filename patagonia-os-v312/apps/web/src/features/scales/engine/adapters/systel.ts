@@ -13,6 +13,14 @@ const uniqueFormatOn = (): boolean => hasScaleFlag(SCALE_FLAG.uniqueFormat);
 function cuora2NeedsUniqueFormat(layout: SystelLayout | null | undefined, config: Record<string, string> | null): boolean {
   return layout === "cuora2" && uniqueFormatOn() && config?.E_P !== UNIQUE_WEIGHED_TICKET_CODE;
 }
+/**
+ * Cuora Max con el formato único: cada producto de Patagonia ya lleva su código 25 (código propio por producto), pero
+ * los que el carnicero carga a mano en la balanza usan el formato GENERAL. También se manda con la función 8; si la
+ * balanza no lo toma, el pase sigue (los productos de Patagonia salen bien igual) y queda anotado para soporte.
+ */
+function maxNeedsGeneralUniqueFormat(layout: SystelLayout | null | undefined, config: Record<string, string> | null): boolean {
+  return !!layout && layout !== "cuora2" && uniqueFormatOn() && !!config && config.E_P !== UNIQUE_WEIGHED_TICKET_CODE;
+}
 import { saveSystelLabelTemplates, saveSystelPluBarcodes } from "../../../sale/systel-label-format";
 import type { ScaleCatalogItem, ScaleLink, ScaleSaleProfile } from "../../sale/profile";
 import type { ScaleSetup } from "../../sale/scale-sale-service";
@@ -308,7 +316,7 @@ export class SystelSession implements ScaleSession {
   }
 
   /**
-   * Formato único en la Cuora 2 (función 8): se manda "P" + 25PPPPPCCCCC y se relee la 39. Solo vale si quedó ese
+   * Formato único con la función 8 (Cuora 2 y formato general de la Max): se manda "P" + 25PPPPPCCCCC y se relee la 39. Solo vale si quedó ese
    * formato y NADA más de la configuración cambió. Si no, se frena (no se mandan productos) y va a soporte.
    */
   private async setCuora2UniqueFormat(before: Record<string, string>): Promise<{ ok: true; values: Record<string, string> } | { ok: false; detail: string }> {
@@ -396,6 +404,9 @@ export class SystelSession implements ScaleSession {
     }
     if (!backup.complete) notes.push("No se pudo leer toda la balanza. Probá de nuevo; si sigue, avisá a soporte.");
     const formatPending = cuora2NeedsUniqueFormat(layout, backup.config?.values ?? null);
+    if (writes > 0 && maxNeedsGeneralUniqueFormat(layout, backup.config?.values ?? null)) {
+      notes.push(`Además, Patagonia le pone el formato de etiqueta de Patagonia ("25" + producto + gramos) al formato general de la balanza (función 8 de Systel), para los productos que se cargan a mano en la balanza. Si la balanza no lo acepta, los productos de Patagonia salen bien igual.`);
+    }
     if (formatPending) {
       notes.push(`Patagonia le va a poner a la balanza el formato de etiqueta de Patagonia ("25" + producto + gramos; hoy tiene ${backup.config?.values.E_P ?? "otro"}), con el comando oficial de Systel (función 8), y lo comprueba releyendo su configuración. Después de sincronizar, imprimí una etiqueta y escaneala para confirmar.`);
     }
@@ -453,6 +464,13 @@ export class SystelSession implements ScaleSession {
       const f = st.backup.config ? await this.setCuora2UniqueFormat(st.backup.config.values) : { ok: false as const, detail: "no se pudo leer la configuración (39): no se cambió el formato" };
       if (!f.ok) return { ok: false, verified: 0, message: FRIENDLY_MESSAGES.frenado, pending: prepared.pending, support: { etapa: "formato", detail: f.detail } };
       configValues = f.values;
+    } else if (maxNeedsGeneralUniqueFormat(layout, st.backup.config?.values ?? null)) {
+      onProgress("sincronizar", "Poniendo el formato de etiqueta de Patagonia…");
+      const f = await this.setCuora2UniqueFormat(st.backup.config!.values);
+      if (f.ok) configValues = f.values;
+      // Si cambió OTRA cosa de la configuración, se frena igual que en la Cuora 2: nunca se sigue con una duda así.
+      else if (/cambió además/.test(f.detail)) return { ok: false, verified: 0, message: FRIENDLY_MESSAGES.frenado, pending: prepared.pending, support: { etapa: "formato", detail: f.detail } };
+      else this.mark(`formato general de la Max sin cambiar (los productos de Patagonia llevan el suyo): ${f.detail}`);
     }
     const plan = opts.allowReplace ? planSystelPush(st.backup.plus, layout, st.backup.signature?.priceDecimals ?? 0, st.products, { replace: true, templates: st.templates, pluCapacity: topPluNumber(layout, st.backup.signature?.pluCapacity ?? 0), uniqueFormat: uniqueFormatOn() }) : st.plan;
     const toWrite = plan.filter((x) => x.action === "crear" || x.action === "actualizar" || x.action === "reemplazar");
