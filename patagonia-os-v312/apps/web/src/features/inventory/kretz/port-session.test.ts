@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DISCOVERY_OPEN_BUDGET, runKretzDiscovery, scanAllPlus } from "./discovery";
+import { DISCOVERY_OPEN_BUDGET, runKretzDiscovery, scanAllPlus, supportExchanges } from "./discovery";
 import { kretzChecksum } from "./kretz-frame";
 import { getKretzModel } from "./models";
 import { classifyOpenError, freshPortFor, newSession, openForSession } from "./port-session";
@@ -198,7 +198,7 @@ class FakeReport {
           } catch {
             // cerrado
           }
-        }, 2);
+        }, self.delayMs);
       }
     });
   }
@@ -241,6 +241,26 @@ describe("Report NX con otro número de balanza", () => {
     const record = await runKretzDiscovery(port as unknown as SerialPort, "prueba", report, quick);
     assert.equal(record.verdict, "datos");
     assert.deepEqual(record.responder, { link: { baudRate: 9600, stopBits: 1 }, deviceType: "C", equipmentId: "01" });
+  });
+
+  it("Report NX por USB que contesta tarde a 115200 (real Hacienda Tolosa 18/12): se la encuentra con la espera larga", async () => {
+    const port = new FakeReport("01", 115200, 1, 1100);
+    const record = await runKretzDiscovery(port as unknown as SerialPort, "prueba", report, quick);
+    assert.equal(record.verdict, "datos");
+    assert.deepEqual(record.responder, { link: { baudRate: 115200, stopBits: 1 }, deviceType: "C", equipmentId: "01" });
+    assert.ok(record.exchanges.some((e) => e.step === "test de conexión (espera larga)" && e.kretz));
+  });
+
+  it("supportExchanges: para soporte van los intentos con datos (bytes, ms, respuesta Kretz) y cuántos no trajeron nada", async () => {
+    const port = new FakeReport("01", 115200, 1, 1100);
+    const record = await runKretzDiscovery(port as unknown as SerialPort, "prueba", report, quick);
+    const s = supportExchanges(record);
+    assert.equal(s.con_datos.length >= 1, true);
+    const hit = s.con_datos.find((x) => x.kretz);
+    assert.ok(hit, "el intento que contestó");
+    assert.match(String(hit!.kretz), /^C01 código 01/);
+    assert.ok(Number(hit!.ms) >= 1000, "con el tiempo que tardó");
+    assert.ok((s.sin_respuesta["115200 baudios, 1 bit(s) de stop"] ?? 0) >= 2, "los dos intentos de 500 ms sin respuesta");
   });
 
   it("Report por adaptador USB a serie (CH340): activa DTR y RTS al abrir; una Report sin USB (Bluetooth) no", async () => {

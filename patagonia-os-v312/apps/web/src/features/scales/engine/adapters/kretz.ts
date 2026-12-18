@@ -3,6 +3,7 @@ import { AURA_BARCODE_CONFIG_22, auraMaySetBranchConfig, planAuraSync, summarize
 import { auraPrefix22 } from "../../scale-flags";
 import { getStoredModelId, saveModelId } from "../../../inventory/kretz/models";
 import { isNetPort } from "../../../inventory/kretz/net-port";
+import { supportExchanges } from "../../../inventory/kretz/discovery";
 import { KRETZ_PLU5_WEIGHT_CONFIG } from "../../../sale/scan-resolve";
 import type { ScaleConfig } from "../../../sale/scale-barcode";
 import { chooseReportLabel, describeLabelSamples, type ReportLabelSample } from "../../../inventory/kretz/report-label";
@@ -448,7 +449,8 @@ export function makeKretzAdapter(io: KretzIO, storedModel: () => string | null =
           if (model !== "kretz-otra") saveModelId(model === "kretz-aura" ? "aura" : "report-lt");
           return new KretzSession(model, ctx, "datos", io, info);
         }
-        tried.push({ buscado_como: modelId, verdict: d.verdict, detalle: d.message });
+        // Bytes crudos y tiempos de los intentos que trajeron algo (supportExchanges): sin esto el reporte solo decía el resumen.
+        tried.push({ buscado_como: modelId, verdict: d.verdict, detalle: d.message, ...(d.record ? supportExchanges(d.record) : {}) });
         ctx.diag?.steps.push(`kretz ${modelId}: ${d.verdict}`);
       }
       ctx.diag?.log.push({ kretz: tried });
