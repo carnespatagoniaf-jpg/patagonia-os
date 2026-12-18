@@ -751,7 +751,9 @@ function diagnosisVerdictMessage(r: DiagnosticRecord, modelId: string, portLabel
     return (
       `❌ La balanza no mandó ni un dato, en ninguna velocidad ni con ningún número de balanza del 01 al 99 (puerto elegido: ${portLabel}).\n` +
       (viaSerialAdapter
-        ? `⚠️ Va con adaptador USB a serie (DB9). Hay Report que andan así (FRICAR, Carnes Ledesma, petrelli, Don Raúl): revisá que el cable esté bien atornillado en los dos lados y que la balanza esté prendida. Si nunca anduvo con ese cable, puede que tenga que ir CRUZADO: poné un adaptador "null modem" DB9 entre el adaptador USB y la balanza y probá de nuevo.\n`
+        ? `⚠️ Va por un puerto USB a serie (adaptador USB a serie (DB9) o el USB propio de la Report NX, que usa ese mismo chip: real FRICAR, Report NX por su USB, 18/12). Hay Report que andan así (FRICAR, Carnes Ledesma, petrelli, Don Raúl).\n` +
+          `- Report NX por su cable USB: que el cable esté firme en los dos lados (en la NX es el enchufe cuadrado de abajo), probar otro puerto USB de la computadora y apagar y prender la balanza.\n` +
+          `- Report vieja con DB9 (por ejemplo RPX): que esté bien atornillado; si nunca anduvo con ese cable, puede que tenga que ir CRUZADO: poné un adaptador "null modem" DB9 entre el adaptador USB y la balanza.\n`
         : "") +
       `1) Report LT por Bluetooth (como en las que ya andan): en Windows, Configuración → Bluetooth → Agregar dispositivo → elegí la balanza. Después, en "Elegir el cable", elegí "Puerto serie estándar a través de vínculo Bluetooth" (si hay dos, el primero).\n` +
       `2) Report LT por USB: el cable USB va directo de la balanza a la PC, sin adaptador. En la lista de "Elegir el cable" tiene que aparecer un puerto nuevo al enchufarlo.\n` +
@@ -826,6 +828,25 @@ function splitPluFields(data: string): string[] {
 const PLU_READ_ATTEMPTS = 3;
 const PLU_READ_RETRY_PAUSE_MS = 250;
 
+/**
+ * Un producto que no se pudo leer después de los reintentos (ruido en el cable). `nameSeen` = el nombre que se
+ * alcanzó a leer en la respuesta rota, si vino legible: con él se sabe si en ese número está el MISMO producto.
+ */
+export class PluReadError extends Error {
+  constructor(public plu: number, public nameSeen: string | null) {
+    super(`La balanza no contestó al leer el producto ${plu}. No se mandó nada: revisá la conexión y probá de nuevo.`);
+    this.name = "PluReadError";
+  }
+}
+
+/** Mismo nombre en la balanza y en Patagonia (mayúsculas, espacios y acentos aparte; la balanza guarda 26 letras). */
+export function samePluName(seen: string | null | undefined, productName: string): boolean {
+  if (!seen) return false;
+  const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+  const a = norm(seen);
+  return a.length >= 3 && a === norm(fixedAscii(productName, 26));
+}
+
 async function readExistingPluFields(port: SerialPort, settings: ScaleSerialSettings, pluDigits: number): Promise<string[] | null> {
   const argument = fixedDigits(pluDigits - 1, 6);
   const frame = buildFrame(settings.deviceType, settings.equipmentId, "5005", argument);
@@ -842,8 +863,9 @@ async function readExistingPluFields(port: SerialPort, settings: ScaleSerialSett
         continue;
       }
       // Sin respuesta (o basura) NO es "libre": tomarlo así pisaba el producto que tenía ese número sin preguntar
-      // (auditoría 29/10/2026, crítico C4). Se frena todo; un número libre es una respuesta de Kretz sin ese PLU.
-      throw new Error(`La balanza no contestó al leer el producto ${pluDigits}. No se mandó nada: revisá la conexión y probá de nuevo.`);
+      // (auditoría 29/10/2026, crítico C4). Quien llama decide: solo se graba si lo leído trae el MISMO nombre.
+      const nameSeen = code === "01" ? (fields[3] ?? "").trimEnd() : "";
+      throw new PluReadError(pluDigits, /^[\x20-\x7e]{3,}$/.test(nameSeen) ? nameSeen : null);
     }
     if (code !== "01") return null;
     if (Number(fields[0]) !== pluDigits) return null; // 5005 encontró otro registro distinto, no el pedido
@@ -930,7 +952,16 @@ async function buildPluFrame(
   if (invalid) throw new Error(`"${product.name}" (${product.code}): ${invalid}`);
 
   const settings = { ...getScaleSerialSettings(), deviceType, equipmentId, altaCommand, baudRate };
-  const read = await readExistingPluFields(port, settings, pluDigits);
+  let read: string[] | null;
+  try {
+    read = await readExistingPluFields(port, settings, pluDigits);
+  } catch (err) {
+    // Lectura rota por ruido, pero se alcanzó a leer el MISMO nombre: es este producto, se graba igual. Sus campos
+    // secundarios no se heredan (podrían venir rotos): van los de un producto de la balanza, como en un alta.
+    // REAL FRICAR 16/12: el envío entero se frenaba por un producto ilegible y la balanza seguía con precios viejos.
+    if (!(err instanceof PluReadError) || !samePluName(err.nameSeen, product.name)) throw err;
+    read = null;
+  }
   // El producto de ejemplo de fábrica ("NOMBRE") no es un producto real: sus campos secundarios
   // no se heredan (real M2 Alimentos 24/10: traía impuesto 21% y la etiqueta salía $12.100 en vez de $10.000).
   const existing = read && !isFactoryPluName(read[3]) ? read : null;

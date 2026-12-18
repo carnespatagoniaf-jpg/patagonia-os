@@ -709,11 +709,11 @@ function connectErrorMessage(err: unknown, choice: ScaleChoice | null): string {
     const text = err instanceof Error ? err.message : String(err);
     // La balanza manda señal pero llega rota (FramingError y parecidos): es el cable, no la balanza apagada.
     if (/llega con ruido/.test(text)) {
-      return `Tu ${label} está mandando señal, pero llega con ruido y no se puede leer. Revisá que el cable esté bien atornillado en los dos lados y que no pase al lado de cables de corriente; si podés, probá con otro cable o adaptador USB a serie. Después tocá PROBAR DE NUEVO.`;
+      return `Tu ${label} está mandando señal, pero llega con ruido y no se puede leer. Revisá que el cable esté firme en los dos lados y que no pase al lado de cables de corriente; si podés, probá con otro cable USB y otro puerto USB de la computadora. Después tocá PROBAR DE NUEVO.`;
     }
-    // Report LT: Bluetooth o USB directo. Report con DB9 (RPX y otras): adaptador USB a serie, que SÍ anda (FRICAR,
-    // Carnes Ledesma, petrelli, Don Raúl, diciembre 2026). Report por cable de red: la otra tarjeta.
-    return `Tu ${label} no contestó. Revisá que esté prendida y que no esté abierto iTegra ni otra pestaña de Patagonia. Si va con adaptador USB a serie (DB9): que esté bien atornillado y, si nunca anduvo, probá poniendo un adaptador "null modem" en el medio. Si va por Bluetooth, emparejala en Windows y elegí "Puerto serie estándar a través de vínculo Bluetooth". Si va con cable de red, tocá "VA CON CABLE DE RED" acá abajo.`;
+    // Report NX: por su propio USB (aparece como chip FTDI, real FRICAR 18/12) o por red. Report LT: Bluetooth o USB.
+    // Report vieja con DB9 (RPX): adaptador USB a serie (Don Raúl). Report por cable de red: la otra tarjeta.
+    return `Tu ${label} no contestó. Revisá que esté prendida y que no esté abierto iTegra ni otra pestaña de Patagonia. Si va con el cable USB de la balanza (Report NX o LT): que esté firme en los dos lados, probá otro puerto USB de la computadora y apagá y prendé la balanza. Si va con adaptador DB9 (Report vieja): que esté bien atornillado y, si nunca anduvo, probá un adaptador "null modem" en el medio. Si va por Bluetooth, emparejala en Windows y elegí "Puerto serie estándar a través de vínculo Bluetooth". Si va con cable de red, tocá "VA CON CABLE DE RED" acá abajo.`;
   }
   const check = choice === "kretz-aura" ? "el cable enchufado y, en el menú de la balanza, COMUNI → MODO \"Datos\"" : "el cable USB enchufado y que no esté abierto el programa de la balanza";
   return `Tu ${label} no contestó. Revisá que esté prendida, ${check}, y probá de nuevo.`;
