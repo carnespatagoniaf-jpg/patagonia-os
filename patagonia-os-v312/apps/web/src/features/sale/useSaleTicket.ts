@@ -22,6 +22,7 @@ import type { TicketCandidate } from "../inventory/systel/systel-ticket-detail";
 import type { SystelTicket } from "../inventory/systel/systel-sales";
 import { chargedScaleTickets } from "./sale-service";
 import { useScalePapers } from "./useScalePapers";
+import { useCartDraft } from "./useCartDraft";
 import { submitScaleSupportReport } from "../scales/support-service";
 import type { PosShift } from "./pos-shift-service";
 import { keepCurrentLists, lineGross, lineListFor, roundToPeso, withPriceList, type PaymentRow, type TicketLine } from "./sale-model";
@@ -78,19 +79,23 @@ export interface SaleTicketDeps {
   guardRemoval?: { line?: (name: string, amount: number) => Promise<boolean>; ticket?: (amount: number, lines: number) => Promise<boolean> };
   /** Supermercado (migración 265): el cupón cargado en este ticket. Descuenta sobre el total antes de los puntos. */
   coupon?: CouponDef | null;
+  cartDraftKey?: string | null;
+  excludeCartDraft?: boolean;
 }
 
-export function useSaleTicket({ products, barcodes = null, supermarketKeys = false, promotions = null, promoBranchId = null, loyaltyDiscount = 0, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false, guardRemoval, coupon = null }: SaleTicketDeps) {
+export function useSaleTicket({ products, barcodes = null, supermarketKeys = false, promotions = null, promoBranchId = null, loyaltyDiscount = 0, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false, guardRemoval, coupon = null, cartDraftKey = null, excludeCartDraft = false }: SaleTicketDeps) {
   const [search, setSearch] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [showProductTable, setShowProductTable] = useState(false);
-  const [baseCart, setCart] = useState<TicketLine[]>([]);
+  const localCart = useCartDraft(cartDraftKey, excludeCartDraft);
+  const { baseCart, priceListId, lineLists, itemDiscounts, saleDiscount, saleDiscountMode, saleSurcharge, saleSurchargeMode } = localCart.draft;
+  const setCart = (next: React.SetStateAction<TicketLine[]>) => localCart.setField("baseCart", next);
   /** Lista de precios de lo que se agrega (botón Minorista / Mayorista, migración 167); null = minorista. */
-  const [priceListId, setPriceListId] = useState<string | null>(null);
+  const setPriceListId = (next: string | null) => localCart.setField("priceListId", next);
   /** Minorista y mayorista en el mismo ticket (dueño, 2026-11-10: "tendría que estar todo junto"): la lista
    * propia de cada línea (null = minorista). Una línea sin entrada sigue al botón de arriba. */
-  const [lineLists, setLineLists] = useState<Record<string, string | null>>({});
+  const setLineLists = (next: React.SetStateAction<Record<string, string | null>>) => localCart.setField("lineLists", next);
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   // El ticket que se ve y se cobra: cada línea con su lista (withPriceList no pierde el precio minorista,
   // así volver a Minorista deja todo como estaba). Minorista en un local con zona = precio de la zona.
@@ -168,11 +173,11 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
     if (!cartEmpty || !freezer || !scaleBranchId) return;
     void loadFreezerStored(scaleBranchId).then(setFreezerStored).catch(() => undefined);
   }, [cartEmpty, freezer, scaleBranchId]);
-  const [itemDiscounts, setItemDiscounts] = useState<Record<string, string>>({});
-  const [saleDiscount, setSaleDiscount] = useState("");
-  const [saleDiscountMode, setSaleDiscountMode] = useState<"amount" | "percent" | "final">("amount");
-  const [saleSurcharge, setSaleSurcharge] = useState("");
-  const [saleSurchargeMode, setSaleSurchargeMode] = useState<"amount" | "percent">("amount");
+  const setItemDiscounts = (next: React.SetStateAction<Record<string, string>>) => localCart.setField("itemDiscounts", next);
+  const setSaleDiscount = (next: string) => localCart.setField("saleDiscount", next);
+  const setSaleDiscountMode = (next: typeof saleDiscountMode) => localCart.setField("saleDiscountMode", next);
+  const setSaleSurcharge = (next: string) => localCart.setField("saleSurcharge", next);
+  const setSaleSurchargeMode = (next: typeof saleSurchargeMode) => localCart.setField("saleSurchargeMode", next);
   const [showDiscountForm, setShowDiscountForm] = useState(false);
 
   const [showManualForm, setShowManualForm] = useState(false);
@@ -1052,14 +1057,7 @@ ${l.name} ${qty}`);
     scannedLabels.current = new Map();
     setScaleTicketChoices(null);
     papers.reset();
-    setCart([]);
-    setPriceListId(null);
-    setLineLists({});
-    setItemDiscounts({});
-    setSaleDiscount("");
-    setSaleDiscountMode("amount");
-    setSaleSurcharge("");
-    setSaleSurchargeMode("amount");
+    localCart.clear();
     setShowDiscountForm(false);
     setPayments([{ accountId: "", amount: "", reference: "" }]);
     setCashTendered("");
@@ -1148,7 +1146,7 @@ ${l.name} ${qty}`);
 
   /** Lista con la que se muestran los precios al buscar: la elegida o la zona del local. */
   const displayListId = priceListId ?? zoneListId;
-  return { promo, promoTicketDiscount, totalBeforeLoyalty, couponDiscountValue, priceListId, setPriceListId: choosePriceList, applyPriceListToAll, setLinePriceList, mixedPrices, displayListId, search, setSearch, highlightedIndex, setHighlightedIndex, showProductTable, setShowProductTable, cart, setCart, itemDiscounts, setItemDiscounts, saleDiscount, setSaleDiscount, saleDiscountMode, setSaleDiscountMode, saleSurcharge, setSaleSurcharge, saleSurchargeMode, setSaleSurchargeMode, showDiscountForm, setShowDiscountForm, showManualForm, setShowManualForm, weighing, setWeighing, manualDesc, setManualDesc, manualPrice, setManualPrice, manualQty, setManualQty, manualUnit, setManualUnit, payments, setPayments, confirmCharge, setConfirmCharge, cashTendered, setCashTendered, focusRowIndex, setFocusRowIndex, searchInputRef, accountSelectRefs, amountInputRefs, cashTenderedRef, chargeButtonRef, grossTotal, itemDiscountTotal, saleSurchargeRaw, saleSurchargeValue, saleDiscountRaw, saleDiscountValue, total, hasAdjustment, isSplit, singleAccount, isSingleCash, tenderedValue, change, splitPaymentsTotal, splitRemaining, filteredProducts, CATEGORY_LESS_LABEL, productGroups, searchMatches, activeMatchIndex, quickAdd, addProductFromSearch, addManualItem, handleSearchKeyDown, removeFromCart, userRemoveLine, userCancelTicket, guardsQuantity, userLowerQuantity, updateCartQuantity, clearTicket, detailing, startTicketDetail, stopTicketDetail, commitScaleTickets, papers, readingScaleTicket, scaleTicketChoices, setScaleTicketChoices, addScaleTicket, addPaymentRow, removePaymentRow, updatePaymentRow, selectSinglePaymentAccount };
+  return { promo, promoTicketDiscount, totalBeforeLoyalty, couponDiscountValue, priceListId, setPriceListId: choosePriceList, applyPriceListToAll, setLinePriceList, mixedPrices, displayListId, search, setSearch, highlightedIndex, setHighlightedIndex, showProductTable, setShowProductTable, cart, setCart, itemDiscounts, setItemDiscounts, saleDiscount, setSaleDiscount, saleDiscountMode, setSaleDiscountMode, saleSurcharge, setSaleSurcharge, saleSurchargeMode, setSaleSurchargeMode, showDiscountForm, setShowDiscountForm, showManualForm, setShowManualForm, weighing, setWeighing, manualDesc, setManualDesc, manualPrice, setManualPrice, manualQty, setManualQty, manualUnit, setManualUnit, payments, setPayments, confirmCharge, setConfirmCharge, cashTendered, setCashTendered, focusRowIndex, setFocusRowIndex, searchInputRef, accountSelectRefs, amountInputRefs, cashTenderedRef, chargeButtonRef, grossTotal, itemDiscountTotal, saleSurchargeRaw, saleSurchargeValue, saleDiscountRaw, saleDiscountValue, total, hasAdjustment, isSplit, singleAccount, isSingleCash, tenderedValue, change, splitPaymentsTotal, splitRemaining, filteredProducts, CATEGORY_LESS_LABEL, productGroups, searchMatches, activeMatchIndex, quickAdd, addProductFromSearch, addManualItem, handleSearchKeyDown, removeFromCart, userRemoveLine, userCancelTicket, guardsQuantity, userLowerQuantity, updateCartQuantity, clearTicket, suspendCartDraft: localCart.suspend, resumeCartDraft: localCart.resume, detailing, startTicketDetail, stopTicketDetail, commitScaleTickets, papers, readingScaleTicket, scaleTicketChoices, setScaleTicketChoices, addScaleTicket, addPaymentRow, removePaymentRow, updatePaymentRow, selectSinglePaymentAccount };
 }
 
 export type SaleTicket = ReturnType<typeof useSaleTicket>;

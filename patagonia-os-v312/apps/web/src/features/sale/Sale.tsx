@@ -59,6 +59,7 @@ import { ShiftPanel } from "./ShiftPanel";
 import { SaleConfigPanel } from "./SaleConfigPanel";
 import { SaleTicketPanel } from "./SaleTicketPanel";
 import { useSaleTicket } from "./useSaleTicket";
+import { cartDraftKey } from "./cart-draft";
 import { applySoldToStock, shouldReloadCatalog } from "./sale-stock";
 import { emptyRemitoX, remitoRef, remitoXError, type RemitoXDraft } from "./remito-x";
 import { RemitoXFields } from "./RemitoXFields";
@@ -340,11 +341,17 @@ function SaleForBranch() {
       cancelled = true;
     };
   }, [branchId]);
-  const ticket = useSaleTicket({ products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval, coupon: supermercado ? coupon : null });
+  const [chargingOrder, setChargingOrder] = useState<OrderToCharge | null>(null);
+  const localCartKey = shift && companySystem(profile) === "comercial" && !profile?.features?.includes("sin_carniceria")
+    ? isSupabaseConfigured
+      ? profile?.id && profile.company_id && branchId
+        ? cartDraftKey(profile.company_id, profile.id, branchId, chargeRegister, shift.id) : null
+      : cartDraftKey("demo", profile?.id ?? "demo", branchId ?? "demo", chargeRegister, shift.openedAt)
+    : null;
+  const ticket = useSaleTicket({ cartDraftKey: localCartKey, excludeCartDraft: Boolean(chargingOrder), products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval, coupon: supermercado ? coupon : null });
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.
-  const [chargingOrder, setChargingOrder] = useState<OrderToCharge | null>(null);
   useEffect(() => {
     if (products.length === 0 || !branchId) return;
     const order = takeOrderToCharge(branchId);
@@ -923,6 +930,8 @@ function SaleForBranch() {
         pointOrder = pointPaidRef.current.order;
       } else {
         if (pointPaidRef.current && !window.confirm(`Ya se cobró ${formatMoney(pointPaidRef.current.amount)} con Mercado Pago para un ticket que no se guardó y el ticket cambió. ¿Cobrar de NUEVO? (El anterior se devuelve desde Mercado Pago.)`)) return;
+        // No restaurar como impago un carrito con un cobro externo en curso.
+        ticket.suspendCartDraft();
         setBusy(true);
         setMessage("");
         const result = await point.run(chargeTerminal, total, crypto.randomUUID(), `Venta caja ${registerNo}`);
@@ -930,6 +939,7 @@ function SaleForBranch() {
         if (result === "manual") {
           manualQrReference = "QR del mostrador (confirmado por la cajera)";
         } else if (!result) {
+          ticket.resumeCartDraft();
           setMessage(isQr ? "No se cobró con el QR: el ticket sigue abierto." : "No se cobró con el posnet: el ticket sigue abierto.");
           return;
         } else {
@@ -939,6 +949,10 @@ function SaleForBranch() {
       }
     }
 
+    ticket.suspendCartDraft();
+    let saleWriteStarted = false;
+    let saleSaved = false;
+    let saleWriteUncertain = false;
     setBusy(true);
     setMessage("");
     // Una recarga de fondo de la venta anterior traería datos de antes de esta: se descarta.
@@ -1044,6 +1058,7 @@ function SaleForBranch() {
       try {
         let result;
         try {
+          saleWriteStarted = true;
           result = await createPosSale(salePayload);
         } catch (err) {
           const repeatedAt = repeatedPaperTime(err);
@@ -1064,8 +1079,10 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         }
         saleTotal = result.total;
         saleId = result.saleId;
+        saleSaved = true;
       } catch (err) {
         if (!isRetryableError(err)) throw err;
+        saleWriteUncertain = true;
         // Si falla la escritura, sale al catch exterior antes de emitir, limpiar
         // el ticket o descontar stock. Las refs de idempotencia y cobro se conservan.
         const pendingPayload = saveInvoiceDraftOffline
@@ -1073,6 +1090,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
           : salePayload;
         await addPendingSale(pendingPayload, { companyId: profile?.company_id, total, ...(wantsRemito ? { remito: { name: remitoSnapshot.name, doc: remitoSnapshot.doc } } : {}), ...(supermercado ? { promos: promoUsage(promoSnapshot) } : {}) });
         queuedOffline = true;
+        saleSaved = true;
       }
 
       // Remito X (259): el número se pide con la venta guardada, antes de imprimir. Sin conexión sale "pendiente".
@@ -1200,6 +1218,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         void refreshAfterSale(shift.id);
       }
     } catch (err) {
+      if (!saleSaved && !saleWriteUncertain && !pointOrder && !manualQrReference && (!saleWriteStarted || !isRetryableError(err))) ticket.resumeCartDraft();
       // Los errores de RPC de Supabase (PostgrestError) sí son instancias de
       // Error, pero por las dudas -- que nunca se le muestre al cajero un
       // mensaje genérico e inútil cuando el motivo real está ahí adentro.
