@@ -6,6 +6,14 @@ export type ItemBarcodeFormat = Readonly<{
   gramsDigits: number;
 }>;
 
+/**
+ * Formato único de las etiquetas de productos pesados (proyecto/formato-unico, 18/12/2026): "25" + producto en 5 cifras +
+ * gramos en 5 cifras + verificador. El "25" no lo usa hoy ningún cliente (en producción hay etiquetas y códigos con 20,
+ * 21, 22 y un producto con 27): así una etiqueta nueva nunca se confunde con una vieja y las dos conviven.
+ * Solo para empresas con companies.features 'balanza_formato_unico'.
+ */
+export const UNIQUE_ITEM_FORMAT: ItemBarcodeFormat = Object.freeze({ prefix: "25", pluDigits: 5, gramsDigits: 5 });
+
 export function isItemBarcodeFormat(format: ItemBarcodeFormat): boolean {
   return /^2\d$/.test(format.prefix) &&
     Number.isInteger(format.pluDigits) && format.pluDigits > 0 &&

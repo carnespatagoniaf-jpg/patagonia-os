@@ -8,6 +8,8 @@
  *   balanza_report_plu5            Kretz Report por USB/Bluetooth igual que por red: "21" + producto 5 + gramos 5 (Oliem).
  *   balanza_rpx_escuchar           Report vieja RPX: botón "Escuchar la balanza" y flag decimal 0 (Darío, Don Raúl).
  *   balanza_aura_22@<sucursal>     Esa sucursal tiene una Aura con inicio "22" (comparte local con una Report).
+ *   balanza_formato_unico          Formato único "25" + producto 5 + gramos 5: Patagonia se lo manda a la balanza al pasar
+ *                                  los productos y Mostrador lo lee sin mirar el formato de la sucursal (18/12/2026).
  *
  * Por qué cada uno: Carplat (18/11) envasa con días de anticipación y el precio lo pone el sistema; El Abastero (24/11)
  * tiene Report en pesos enteros junto a una Aura en centavos, y la Aura con "22" (25/11) para no chocar con la Report
@@ -21,7 +23,8 @@ export const SCALE_FLAG = {
   reportWeight: "balanza_report_peso",
   reportPesos: "balanza_report_pesos",
   reportPlu5: "balanza_report_plu5",
-  rpxListen: "balanza_rpx_escuchar"
+  rpxListen: "balanza_rpx_escuchar",
+  uniqueFormat: "balanza_formato_unico"
 } as const;
 export type ScaleFlag = (typeof SCALE_FLAG)[keyof typeof SCALE_FLAG];
 

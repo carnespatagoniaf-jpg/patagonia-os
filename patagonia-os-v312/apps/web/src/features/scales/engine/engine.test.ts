@@ -867,3 +867,28 @@ describe("[SIMULADO, REAL GRANJAVIER 22/11/2026] Systel: un código más alto qu
     assert.match(JSON.stringify(prep), /9521.*(8\.000|último número)/);
   });
 });
+
+describe("[SIMULADO, registros REALES] formato único en una Cuora Max (balanza_formato_unico)", () => {
+  it("los pesables quedan con 25 + producto 5 + gramos 5; los unitarios no cambian; sin la bandera, como siempre", async () => {
+    const PRODUCTS = [P("p4", "4", "POLLO ENTEROxKG", "kg", 5400), P("p13", "13", "PECHUGA S/H x1x3", "kg", 9200), P("p1", "1", "ALPINA CAJON DE 15 KG", "unit", 82000)];
+    setScaleFeatures(["balanza_formato_unico"]);
+    try {
+      const f = cuora();
+      const { deps, calls } = fakeDb();
+      const s = new SystelSession(f, 20, ctx(PRODUCTS), { ...deps, forceWritable: true });
+      const out = await s.sync(await s.prepare(noop), noop);
+      assert.equal(out.ok, true, out.message);
+      assert.deepEqual(pluEanSetting(f.plus.get(4)!), { type: 1, config: "25PPPPPCCCCC" });
+      assert.deepEqual(pluEanSetting(f.plus.get(13)!), { type: 1, config: "25PPPPPCCCCC" }, "el 13 tenía 20PPPPCCCCCC: se pasa al formato único");
+      assert.deepEqual(pluEanSetting(f.plus.get(1)!), { type: 1, config: "21PPPPCCCCCC" }, "unitario: no cambia de formato");
+      assert.ok(calls.catalog!.filter((c) => c.code !== 1).every((c) => c.eanConfig === "25PPPPPCCCCC"));
+    } finally {
+      setScaleFeatures([]);
+    }
+    const f = cuora();
+    const { deps } = fakeDb();
+    const s = new SystelSession(f, 20, ctx(PRODUCTS), { ...deps, forceWritable: true });
+    assert.equal((await s.sync(await s.prepare(noop), noop)).ok, true);
+    assert.deepEqual(pluEanSetting(f.plus.get(4)!), { type: 1, config: "20PPPPCCCCCC" });
+  });
+});

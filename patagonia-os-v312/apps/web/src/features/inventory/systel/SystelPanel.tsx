@@ -18,6 +18,8 @@ import { saveSystelLabelTemplates, saveSystelPluBarcodes } from "../../sale/syst
 import type { SystelExchangeLog } from "./systel-client";
 import type { SystelLinkEvent } from "./systel-serial";
 import { submitScaleSupportReport } from "../../scales/support-service";
+import { hasScaleFlag, SCALE_FLAG } from "../../scales/scale-flags";
+import { UniqueFormatCheck } from "../../scales/UniqueFormatCheck";
 import { logScaleActivity } from "../../scales/activity-log";
 import { useAuth } from "../../auth/AuthProvider";
 import { useActiveBranch } from "../../branches/BranchProvider";
@@ -602,6 +604,7 @@ ${JSON.stringify({ pasos: r.steps, datos: r.data })}`, { error: r.steps.some((s)
               La balanza lo importa desde un servidor FTP/SFTP (Configuración → Importación).
             </p>
           )}
+          {model.products === "archivo_ftp" && hasScaleFlag(SCALE_FLAG.uniqueFormat) && <UniqueFormatCheck />}
           {model.products === "no" && <p style={{ fontSize: 13 }}>Estas balanzas no guardan productos de la PC: solo se puede leer el peso.</p>}
         </div>
       )}

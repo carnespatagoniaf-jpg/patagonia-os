@@ -1,4 +1,5 @@
 import type { SystelClient } from "./systel-client";
+import { hasScaleFlag, SCALE_FLAG } from "../../scales/scale-flags";
 import { buildSystelWeighedFormat } from "../../scales/engine/standard-native-format";
 import type { ItemBarcodeFormat } from "../../scales/sale/standard-item-barcode";
 import { describeSystelError } from "./systel-frame";
@@ -24,6 +25,11 @@ import { LAYOUT_INFO, pluEanSetting, type SystelLayout } from "./systel-plu";
 
 export const WEIGHED_TICKET_CODE = "20PPPPCCCCCC";
 export const UNIT_TICKET_CODE = "21PPPPCCCCCC";
+/**
+ * Formato único (companies.features balanza_formato_unico, 18/12/2026): "25" + producto 5 + gramos 5, el mismo que
+ * imprimen todas las balanzas de esas empresas (UNIQUE_ITEM_FORMAT). Solo pesables: los unitarios no cambian.
+ */
+export const UNIQUE_WEIGHED_TICKET_CODE = "25PPPPPCCCCC";
 
 export type BarcodeRewriteVerdict = "ya_estaba" | "confirmado" | "indeterminado" | "rechazado" | "diferencia_restaurado" | "diferencia_sin_restaurar" | "sin_lectura" | "no_soportado" | "bloqueado";
 
@@ -37,8 +43,8 @@ export interface BarcodeRewriteResult {
 }
 
 /** El código que corresponde según la forma de venta del producto (P/C pesable, U unitario). */
-export function targetCodeFor(saleType: string): string | null {
-  if (saleType === "P" || saleType === "C") return WEIGHED_TICKET_CODE;
+export function targetCodeFor(saleType: string, uniqueFormat = false): string | null {
+  if (saleType === "P" || saleType === "C") return uniqueFormat ? UNIQUE_WEIGHED_TICKET_CODE : WEIGHED_TICKET_CODE;
   if (saleType === "U") return UNIT_TICKET_CODE;
   return null;
 }
@@ -113,8 +119,8 @@ export function sameIgnoringLotePadding(a: string, b: string, i: number, end: nu
   return i >= end - 25 && i < end - 13 && pad(a) && pad(b);
 }
 
-export async function rewriteProductBarcode(client: SystelClient, layout: SystelLayout, number: number, saleType: string, mode: TypeByteMode = "binario"): Promise<BarcodeRewriteResult> {
-  const target = targetCodeFor(saleType);
+export async function rewriteProductBarcode(client: SystelClient, layout: SystelLayout, number: number, saleType: string, mode: TypeByteMode = "binario", uniqueFormat = hasScaleFlag(SCALE_FLAG.uniqueFormat)): Promise<BarcodeRewriteResult> {
+  const target = targetCodeFor(saleType, uniqueFormat);
   if (!target) return { ...emptyRewrite(number), verdict: "no_soportado", ok: false, detail: `forma de venta "${saleType}" sin código definido` };
   return rewriteBarcode(client, layout, number, target, mode);
 }

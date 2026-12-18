@@ -4,6 +4,7 @@ import type { Product } from "@patagonia/domain";
 import { DEFAULT_SCALE_CONFIG } from "./scale-barcode";
 import { CARNES_PATAGONIA_CONFIG, CARNES_PATAGONIA_LABELS, LOS_GRINGOS_LABEL_CONFIG, LOS_GRINGOS_TOTAL_TICKET, LOS_GRINGOS_TWO_ITEM_TICKET, SYSTEL_LABEL_CONFIG, TRIPLES_LABELS, TRIPLES_TOTAL_WITHOUT_AMOUNT } from "./scale-real-labels";
 import { labelWeightProblem, resolveScan, validEan13 } from "./scan-resolve";
+import { withCheckDigit } from "../scales/sale/label-template";
 
 const product = (code: string, name: string, unit: "kg" | "unit", priceRetail: number, active = true) =>
   ({ id: `id-${code}`, code, name, unit, priceRetail, active }) as unknown as Product;
@@ -528,4 +529,23 @@ describe("[REAL] Granja vital 14/12/2026: etiqueta 2-3-7 sin el N.º del product
     assert.equal(r.type, "label");
     if (r.type === "label") assert.deepEqual([r.product.code, r.quantity, r.amount], ["41", 1.005, 7537.5]);
   });
+});
+
+// Formato único (proyecto/formato-unico, 18/12/2026): "25" + producto 5 + gramos 5, convive con las etiquetas viejas.
+it("formato único: un 25… se lee sin el formato de la sucursal y lo viejo sigue igual", () => {
+  const asado = { id: "a", code: "22", name: "Tapa de asado", unit: "kg" as const, cost: 0, priceRetail: 10000, stock: 0, minStock: 0 };
+  const branch237 = { prefixLength: 2, pluLength: 3, weightLength: 7, weightDivisor: 1000, totalLength: 13, payloadType: "weight" as const };
+  const nuevo = withCheckDigit("250002200215"); // producto 22, 215 g
+  const viejo = "2002200002158"; // Punto Carne 2: 20 + producto 3 + kilos 7
+  const conFormato = { ...branch237, uniqueFormat: true };
+  const r1 = resolveScan(nuevo, [asado], conFormato);
+  assert.equal(r1.type, "label");
+  if (r1.type === "label") { assert.equal(r1.product.code, "22"); assert.equal(r1.quantity, 0.215); }
+  const r2 = resolveScan(viejo, [asado], conFormato);
+  assert.equal(r2.type, "label");
+  if (r2.type === "label") { assert.equal(r2.product.code, "22"); assert.equal(r2.quantity, 0.215); }
+  // Sin la bandera, un "25…" se lee como siempre (no lo intercepta el formato único).
+  assert.notDeepEqual(resolveScan(nuevo, [asado], { ...branch237, uniqueFormat: false }), r1);
+  // Con el prefijo propio y un producto que no existe: error, nunca otro formato.
+  assert.equal(resolveScan(withCheckDigit("250009900215"), [asado], conFormato).type, "error");
 });

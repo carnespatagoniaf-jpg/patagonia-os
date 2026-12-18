@@ -44,13 +44,14 @@ test("el checkout estricto carga 215 gramos con el precio de la ficha", () => {
   assert.equal(result.quantity * result.product.priceRetail, 2580);
 });
 
-test("el checkout estricto no adivina PLU, peso, importe, códigos viejos o TOTAL", () => {
+test("los códigos viejos y los TOTAL no son del formato único: siguen el camino de siempre", () => {
+  for (const raw of ["2100100002152", "2220000007801", "0000014550003", "000014550003", "000123456786", "7790001000014"]) {
+    assert.equal(resolveStandardCheckout(raw, [product], BENCH_FORMAT), null, raw);
+  }
+});
+
+test("el checkout estricto no adivina PLU ni peso con el prefijo propio", () => {
   const invalid = [
-    ["2100100002152", [product]], // Legacy ambiguo: PLU 1 o 100.
-    ["2220000007801", [product]], // TOTAL.
-    ["0000014550003", [product]], // TOTAL Kretz.
-    ["000014550003", [product]], // TOTAL Kretz escaneado como UPC-A.
-    ["000123456786", [product]], // UPC-A: al reponer el cero, forma de TOTAL.
     [code.slice(0, -1) + ((Number(code.at(-1)) + 1) % 10), [product]],
     [withCheckDigit("290005000000"), [product]], // Cero.
     [withCheckDigit("290005031001"), [product]], // Mayor a 31 kg.

@@ -4,7 +4,15 @@ import type { SystelExchangeLog } from "../../../inventory/systel/systel-client"
 import { discoverSystelLink, loadSavedSystelLink, saveSystelLink, type SystelFoundLink } from "../../../inventory/systel/systel-discovery";
 import type { SystelLinkEvent } from "../../../inventory/systel/systel-serial";
 import { LAYOUT_INFO, pluEanSetting, rawToPesos, type SystelLayout } from "../../../inventory/systel/systel-plu";
-import { takeProductBackup } from "../../../inventory/systel/systel-product-barcode";
+import { takeProductBackup, UNIQUE_WEIGHED_TICKET_CODE } from "../../../inventory/systel/systel-product-barcode";
+import { hasScaleFlag, SCALE_FLAG } from "../../scale-flags";
+
+/** Empresa con el formato único (companies.features balanza_formato_unico): los pesables van con "25" + producto 5 + gramos 5. */
+const uniqueFormatOn = (): boolean => hasScaleFlag(SCALE_FLAG.uniqueFormat);
+/** Cuora 2 con el formato único y un formato general distinto (o sin leer): hay que mandarlo con la función 8. */
+function cuora2NeedsUniqueFormat(layout: SystelLayout | null | undefined, config: Record<string, string> | null): boolean {
+  return layout === "cuora2" && uniqueFormatOn() && config?.E_P !== UNIQUE_WEIGHED_TICKET_CODE;
+}
 import { saveSystelLabelTemplates, saveSystelPluBarcodes } from "../../../sale/systel-label-format";
 import type { ScaleCatalogItem, ScaleLink, ScaleSaleProfile } from "../../sale/profile";
 import type { ScaleSetup } from "../../sale/scale-sale-service";
@@ -299,6 +307,24 @@ export class SystelSession implements ScaleSession {
     this.syncWaitFixed = !!(r && r.kind === "ack" && after?.values.Sinc === "0");
   }
 
+  /**
+   * Formato único en la Cuora 2 (función 8): se manda "P" + 25PPPPPCCCCC y se relee la 39. Solo vale si quedó ese
+   * formato y NADA más de la configuración cambió. Si no, se frena (no se mandan productos) y va a soporte.
+   */
+  private async setCuora2UniqueFormat(before: Record<string, string>): Promise<{ ok: true; values: Record<string, string> } | { ok: false; detail: string }> {
+    const c = new SystelClient(this.link, { address: this.address, log: this.log, writes: { barcodeFormat: true } });
+    const r = await c.setBarcodeFormat("P", UNIQUE_WEIGHED_TICKET_CODE);
+    const after = await c.config();
+    const reply = r === null ? "sin respuesta" : r === "bloqueado" ? "bloqueado" : `${r.kind}${r.kind === "error" ? ` ${r.data}` : ""}`;
+    if (!after) return { ok: false, detail: `función 8 (${reply}) y no se pudo releer la configuración (39): no se sabe si cambió el formato` };
+    const others = [...new Set([...Object.keys(before), ...Object.keys(after.values)])].filter((k) => k !== "E_P" && before[k] !== after.values[k]);
+    if (after.values.E_P !== UNIQUE_WEIGHED_TICKET_CODE || others.length > 0) {
+      return { ok: false, detail: `función 8 (${reply}): E_P antes ${before.E_P ?? "?"}, después ${after.values.E_P ?? "?"}${others.length ? `; cambió además ${others.join(", ")}` : ""}` };
+    }
+    this.mark(`formato único: E_P ${before.E_P ?? "?"} → ${UNIQUE_WEIGHED_TICKET_CODE} (función 8, releído)`);
+    return { ok: true, values: after.values };
+  }
+
   /** Señales y número con los que atendió esta balanza (se guardan con la conexión). */
   connectionHints(): { lines?: { dtr: boolean; rts: boolean }; requestAddress?: number } {
     return { ...(this.lines ? { lines: this.lines } : {}), ...(this.address !== this.number ? { requestAddress: this.address } : {}) };
@@ -353,7 +379,7 @@ export class SystelSession implements ScaleSession {
       : null;
     const readyIds = new Set((check?.ready ?? []).map((p) => p.id));
     const products = this.pushProducts().filter((p) => readyIds.has(p.id));
-    const plan = layout ? planSystelPush(backup.plus, layout, backup.signature?.priceDecimals ?? 0, products, { templates, pluCapacity: topPluNumber(layout, backup.signature?.pluCapacity ?? 0) }) : [];
+    const plan = layout ? planSystelPush(backup.plus, layout, backup.signature?.priceDecimals ?? 0, products, { templates, pluCapacity: topPluNumber(layout, backup.signature?.pluCapacity ?? 0), uniqueFormat: uniqueFormatOn() }) : [];
     this.state = { backup, products, plan, setup, templates };
 
     const count = (a: string) => plan.filter((x) => x.action === a).length;
@@ -369,6 +395,10 @@ export class SystelSession implements ScaleSession {
       notes.push(`Es la primera vez que Patagonia le manda productos a este modelo (${layout ? LAYOUT_INFO[layout].label : "Cuora Max"}). Antes de tocar tus productos, Patagonia crea un producto de prueba, "${PROOF_NAME}" a $1, en un número libre de la balanza, lo relee y lo compara. Si algo no coincide, frena sin tocar tus productos. Ese producto de prueba queda en la balanza: lo podés borrar desde la balanza.`);
     }
     if (!backup.complete) notes.push("No se pudo leer toda la balanza. Probá de nuevo; si sigue, avisá a soporte.");
+    const formatPending = cuora2NeedsUniqueFormat(layout, backup.config?.values ?? null);
+    if (formatPending) {
+      notes.push(`Patagonia le va a poner a la balanza el formato de etiqueta de Patagonia ("25" + producto + gramos; hoy tiene ${backup.config?.values.E_P ?? "otro"}), con el comando oficial de Systel (función 8), y lo comprueba releyendo su configuración. Después de sincronizar, imprimí una etiqueta y escaneala para confirmar.`);
+    }
     const changing = count("actualizar");
     if (changing) notes.push(`${changing === 1 ? "1 producto que ya está" : `${changing} productos que ya están`} en la balanza cambia de precio o nombre. Los totales de venta que guarda la balanza para ${changing === 1 ? "ese producto" : "esos productos"} podrían volver a cero (no está comprobado). Las ventas de Patagonia no cambian.`);
     if (extra) notes.push(extra === 1 ? "La balanza tiene 1 producto que no está en Patagonia: no se toca." : `La balanza tiene ${extra} productos que no están en Patagonia: no se tocan.`);
@@ -379,7 +409,7 @@ export class SystelSession implements ScaleSession {
     // Un modelo que no se puede escribir solo está "al día" si la balanza ya tiene cada producto igual. Antes, sin plan
     // (o todo "omitir"), decía "ya está igual" con 0 productos y nunca avisaba que el modelo no recibe productos
     // (real La cosa es con carne, Systel no comprobada, 17/11).
-    const upToDate = writes === 0 && linked && !(empty && !fallback) && (writable || (plan.length > 0 && plan.every((x) => x.action === "sin_cambios")));
+    const upToDate = writes === 0 && !formatPending && linked && !(empty && !fallback) && (writable || (plan.length > 0 && plan.every((x) => x.action === "sin_cambios")));
     return {
       model: this.model,
       label: this.label,
@@ -416,7 +446,15 @@ export class SystelSession implements ScaleSession {
     // Avisado en las notas antes de confirmar "Sincronizar productos".
     if (this.startupWaitOn) await this.ensureNoStartupWait(st.backup.config);
     const layout = st.backup.layout;
-    const plan = opts.allowReplace ? planSystelPush(st.backup.plus, layout, st.backup.signature?.priceDecimals ?? 0, st.products, { replace: true, templates: st.templates, pluCapacity: topPluNumber(layout, st.backup.signature?.pluCapacity ?? 0) }) : st.plan;
+    // Formato único en la Cuora 2: el formato GENERAL se cambia con la función 8 antes de mandar productos.
+    let configValues = st.backup.config?.values ?? {};
+    if (cuora2NeedsUniqueFormat(layout, st.backup.config?.values ?? null)) {
+      onProgress("sincronizar", "Poniendo el formato de etiqueta de Patagonia…");
+      const f = st.backup.config ? await this.setCuora2UniqueFormat(st.backup.config.values) : { ok: false as const, detail: "no se pudo leer la configuración (39): no se cambió el formato" };
+      if (!f.ok) return { ok: false, verified: 0, message: FRIENDLY_MESSAGES.frenado, pending: prepared.pending, support: { etapa: "formato", detail: f.detail } };
+      configValues = f.values;
+    }
+    const plan = opts.allowReplace ? planSystelPush(st.backup.plus, layout, st.backup.signature?.priceDecimals ?? 0, st.products, { replace: true, templates: st.templates, pluCapacity: topPluNumber(layout, st.backup.signature?.pluCapacity ?? 0), uniqueFormat: uniqueFormatOn() }) : st.plan;
     const toWrite = plan.filter((x) => x.action === "crear" || x.action === "actualizar" || x.action === "reemplazar");
 
     let written: { number: number }[] = [];
@@ -434,7 +472,7 @@ export class SystelSession implements ScaleSession {
         mode = this.proof.mode;
         saveWriteProof(st.backup, this.number, mode);
       }
-      const modePlan = mode === "ascii" ? plan : planSystelPush(st.backup.plus, layout, st.backup.signature?.priceDecimals ?? 0, st.products, { replace: !!opts.allowReplace, mode, templates: st.templates, pluCapacity: topPluNumber(layout, st.backup.signature?.pluCapacity ?? 0) });
+      const modePlan = mode === "ascii" ? plan : planSystelPush(st.backup.plus, layout, st.backup.signature?.priceDecimals ?? 0, st.products, { replace: !!opts.allowReplace, mode, templates: st.templates, pluCapacity: topPluNumber(layout, st.backup.signature?.pluCapacity ?? 0), uniqueFormat: uniqueFormatOn() });
       // Balanza vacía: el sector de los modelos tiene que existir (si lo borraron, cada producto da E7).
       if (st.templates.length > 0) {
         onProgress("sincronizar", "Revisando los sectores de tu balanza…");
@@ -459,10 +497,10 @@ export class SystelSession implements ScaleSession {
     const sent = plan.filter((x) => x.number !== null && (x.action === "sin_cambios" || written.some((w) => w.number === x.number)));
     const catalog: ScaleCatalogItem[] = sent.map((x) => {
       // La Cuora 2 no tiene código por producto: imprime con el formato general de la balanza (tipo 0).
-      const ean = layout === "cuora2" ? { type: 0, config: null } : { type: 1, config: x.product.byWeight ? "20PPPPCCCCCC" : "21PPPPCCCCCC" };
+      const ean = layout === "cuora2" ? { type: 0, config: null } : { type: 1, config: x.product.byWeight ? (uniqueFormatOn() ? UNIQUE_WEIGHED_TICKET_CODE : "20PPPPCCCCCC") : "21PPPPCCCCCC" };
       return { code: x.number!, name: x.product.name.slice(0, 18), saleType: x.product.byWeight ? "P" : "U", prices: [x.product.price, 0], eanType: ean.type, eanConfig: ean.config };
     });
-    const values = st.backup.config?.values ?? {};
+    const values = configValues;
     if (this.ctx.online && this.ctx.branchId) {
       await this.deps.saveCatalog(
         this.ctx.branchId,

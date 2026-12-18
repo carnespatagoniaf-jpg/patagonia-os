@@ -6,6 +6,7 @@ import { parsePluAs } from "../../inventory/systel/systel-plu";
 import { SystelSession, type SystelDeps } from "./adapters/systel";
 import { cuora2WriteData, CUORA2_FIXED, planSystelPush, PROOF_NAME } from "./adapters/systel-push";
 import type { EngineContext, EngineProduct } from "./types";
+import { setScaleFeatures } from "../scale-flags";
 
 /**
  * Systel Cuora 2 (firma 0040, formato cuora2). Registros REALES leídos de la balanza de La cosa es con carne
@@ -167,5 +168,72 @@ describe("[SIMULADO, registros REALES] Systel Cuora 2: Patagonia → balanza", (
     assert.equal(again.writes, 0);
     assert.equal(again.ready, 1);
     assert.equal(writes(f).length, before);
+  });
+});
+
+describe("[SIMULADO, registros REALES] Cuora 2 con el formato único (función 8, balanza_formato_unico)", () => {
+  const one = [P("p19", "19", "PECETO", 27000)];
+  const db = () => {
+    const seen: { weighed?: string | null } = {};
+    const deps: SystelDeps = { ...fakeDb().deps, saveCatalog: async (_b, profile) => void (seen.weighed = profile.weighedFormat) };
+    return { deps, seen };
+  };
+
+  it("manda P + 25PPPPPCCCCC, lo relee y Mostrador queda con ese formato; la segunda vez no lo vuelve a mandar", async () => {
+    setScaleFeatures(["balanza_formato_unico"]);
+    try {
+      const f = cuora2();
+      const { deps, seen } = db();
+      const prep = await new SystelSession(f, 20, ctx(one), deps).prepare(noop);
+      assert.ok(prep.notes.some((n) => /función 8/.test(n)), "avisa antes de sincronizar");
+      const s = new SystelSession(f, 20, ctx(one), deps);
+      const out = await s.sync(await s.prepare(noop), noop);
+      assert.equal(out.ok, true, out.message);
+      assert.deepEqual(f.received.filter((r) => r.fn === 8).map((r) => r.data), ["P25PPPPPCCCCC"]);
+      assert.equal(seen.weighed, "25PPPPPCCCCC");
+      const again = new SystelSession(f, 20, ctx(one), deps);
+      const prep2 = await again.prepare(noop);
+      assert.equal(prep2.writes, 0);
+      assert.ok(!prep2.notes.some((n) => /función 8/.test(n)), "ya tiene el formato: no lo vuelve a anunciar");
+      assert.equal((await again.sync(prep2, noop)).ok, true);
+      assert.equal(f.received.filter((r) => r.fn === 8).length, 1);
+    } finally {
+      setScaleFeatures([]);
+    }
+  });
+
+  it("si la balanza no lo toma (relectura distinta), frena sin mandar productos", async () => {
+    setScaleFeatures(["balanza_formato_unico"]);
+    try {
+      const f = cuora2();
+      f.ignoreConfig = true;
+      const s = new SystelSession(f, 20, ctx(one), db().deps);
+      const out = await s.sync(await s.prepare(noop), noop);
+      assert.equal(out.ok, false);
+      assert.equal(writes(f).length, 0, "ningún producto escrito");
+    } finally {
+      setScaleFeatures([]);
+    }
+  });
+
+  it("si además cambió otra cosa de la configuración, frena", async () => {
+    setScaleFeatures(["balanza_formato_unico"]);
+    try {
+      const f = cuora2();
+      f.alsoTouch = ["Ton", "9"];
+      const s = new SystelSession(f, 20, ctx(one), db().deps);
+      const out = await s.sync(await s.prepare(noop), noop);
+      assert.equal(out.ok, false);
+      assert.equal(writes(f).length, 0);
+    } finally {
+      setScaleFeatures([]);
+    }
+  });
+
+  it("sin la bandera, la Cuora 2 nunca recibe la función 8", async () => {
+    const f = cuora2();
+    const s = new SystelSession(f, 20, ctx(one), db().deps);
+    assert.equal((await s.sync(await s.prepare(noop), noop)).ok, true);
+    assert.equal(f.received.filter((r) => r.fn === 8).length, 0);
   });
 });

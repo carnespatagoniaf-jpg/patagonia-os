@@ -1,4 +1,7 @@
 import type { Product } from "@patagonia/domain";
+import { resolveStandardCheckout } from "../scales/sale/standard-checkout";
+import { UNIQUE_ITEM_FORMAT } from "../scales/sale/standard-item-barcode";
+import { hasScaleFlag, SCALE_FLAG } from "../scales/scale-flags";
 import { parseAuraSumTicket, parseSumTicketWithConfig, parseSystelSumTicket, parseTicketTotalBarcode, parseWeightBarcode, systelSumWithoutAmount, type ScaleConfig } from "./scale-barcode";
 
 /**
@@ -7,6 +10,8 @@ import { parseAuraSumTicket, parseSumTicketWithConfig, parseSystelSumTicket, par
  *
  * Orden:
  * 1. Código idéntico al de un producto: ese producto (gana sobre cualquier lectura de balanza).
+ * 1b. Formato único ("25" + producto 5 + gramos 5, companies.features balanza_formato_unico): se lee igual en todos
+ *    los locales, sin mirar el formato de la sucursal. Los demás códigos siguen como siempre.
  * 2. Ticket de TOTAL de balanza (Kretz Aura, Kretz "0000…"): una línea de plata, sin producto
  *    ni stock (el código no dice qué productos son). El TOTAL de una Systel ("22…") NO se carga:
  *    trae solo el importe y la cantidad de artículos ("22AAIIIIIIII"), y se cobra escaneando el
@@ -200,6 +205,12 @@ export function resolveScan(rawInput: string, products: Product[], config: Scale
   // 1. Código exacto de un producto.
   const exact = active.find((p) => p.code === raw);
   if (exact) return { type: "product", product: exact };
+
+  // 1b. Formato único: un "25…" de 13 cifras se lee solo con ese formato (nunca con el de la sucursal).
+  if (config.uniqueFormat ?? hasScaleFlag(SCALE_FLAG.uniqueFormat)) {
+    const unique = resolveStandardCheckout(raw, active, UNIQUE_ITEM_FORMAT);
+    if (unique) return unique;
+  }
 
   // Aura con inicio "22" en un local que tiene además otra balanza (companies.features balanza_aura_22@<sucursal>, El Abastero 25/11/2026).
   if (config.auraPrefix22 && /^22\d{11}$/.test(raw) && validEan13(raw)) return resolveAura22(raw, products);

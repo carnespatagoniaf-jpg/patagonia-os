@@ -51,7 +51,9 @@ try {
   const cartText = await page.locator("body").innerText();
   assert.match(cartText, /2[.\s]580/);
 
-  for (const serial of [code.slice(0, -1) + ((Number(code.at(-1)) + 1) % 10), "2100100002152", "2220000007801"]) {
+  // Con el prefijo propio y el verificador mal: no se carga nada. Las etiquetas viejas y los TOTAL ya no los frena este
+  // lector: siguen el camino de siempre (formato de la sucursal), para que convivan mientras los locales se pasan.
+  for (const serial of [code.slice(0, -1) + ((Number(code.at(-1)) + 1) % 10)]) {
     await scanCode(serial);
     await page.getByText(/no se agregó nada/i).waitFor();
     const current = await page.locator("body").innerText();
@@ -64,7 +66,7 @@ try {
   await scanCode(body + check);
   await page.getByText(/Agregado: Vacío de prueba 1,740 kg/).waitFor();
   assert.match(await page.locator("body").innerText(), /30[.\s]420/);
-  console.log("OK: Mis balanzas → 2 equipos → relectura → Mostrador → 0,215 kg y $2.580; rechaza verificador, legacy y TOTAL.");
+  console.log("OK: Mis balanzas → 2 equipos → relectura → Mostrador → 0,215 kg y $2.580; rechaza el verificador mal.");
 } finally {
   await browser?.close();
   await site.close();

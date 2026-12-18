@@ -110,6 +110,17 @@ export class FakeCuora implements SystelLink {
         return this.reply(fn, "00T");
       case 39:
         return this.reply(fn, this.config ?? `Ton=2;Gris=0;Pap=0;Apa=1;Vel=5;Cpr=${this.options.decimals ?? 0};Sinc=0;E_P=20PPPPIIIIII;E_U=21PPPPIIIIII;Cim=1`);
+      case 8: {
+        // DOCUMENTADO (función 8, Cuora 2 V4.0 y Max V7): letra P/U/S + 12 caracteres del formato general.
+        if (data.length !== 13 || !"PUS".includes(data[0])) return this.reply(fn, "E5");
+        if (!this.ignoreConfig) {
+          this.config ??= `Ton=2;Gris=0;Pap=0;Apa=1;Vel=5;Cpr=${this.options.decimals ?? 0};Sinc=0;E_P=20PPPPIIIIII;E_U=21PPPPIIIIII;Cim=1`;
+          const key = data[0] === "P" ? "E_P" : data[0] === "U" ? "E_U" : "E_S";
+          this.config = this.config.replace(new RegExp(`(^|;)${key}=[^;]*`), `$1${key}=${data.slice(1)}`);
+          if (this.alsoTouch) this.config = this.config.replace(new RegExp(`(^|;)${this.alsoTouch[0]}=[^;]*`), `$1${this.alsoTouch[0]}=${this.alsoTouch[1]}`);
+        }
+        return this.reply(fn, "ACK");
+      }
       case 7: {
         // DOCUMENTADO (función 7, igual en V4.0/V6.0/V6.2/V7): 2 letras, S/N u otro valor = sin cambio.
         // En la configuración (39) real son "SEt" (sumas) y "ETi" (código en tickets).

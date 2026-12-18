@@ -61,10 +61,18 @@ const TRANSIENT_ERRORS = new Set(["E1", "E2", "E3"]);
 export const SYSTEL_READ_FUNCTIONS = [1, 2, 3, 11, 23, 28, 31, 39, 62, 72] as const;
 /**
  * Escrituras posibles, cada una solo a través de su método (que relee y compara):
- * 33 cambio de precio, 61/4 alta, 7 SOLO para "imprimir el código de barras en los tickets"
+ * 33 cambio de precio, 61/4 alta, 8 formato general del código de barras (setBarcodeFormat, solo con el formato único),
+ * 7 SOLO para "imprimir el código de barras en los tickets"
  * (setTicketBarcodes: el otro parámetro de la 7 va con "X" = "el parámetro permanece sin cambio").
  */
-export const SYSTEL_WRITE_FUNCTIONS = [4, 7, 10, 25, 33, 35, 61] as const;
+export const SYSTEL_WRITE_FUNCTIONS = [4, 7, 8, 10, 25, 33, 35, 61] as const;
+/*
+ * 8 "Configuración de código de barras" salió de la lista prohibida el 18/12/2026 (protocolo Cuora 2 V4.0 pág. 6, Cuora
+ * Max V7 pág. 6, iguales): 1 letra (P pesables, U unitarios, S sumas) + 12 caracteres (0-9 fijos, P código del PLU,
+ * C cantidad, I importe, B balanza, S sección, A artículos). Es la única forma de cambiar el formato GENERAL (E_P), que
+ * es con el que imprime la Cuora 2 (no tiene código por producto). Solo con companies.features balanza_formato_unico,
+ * y quien llama relee la 39 y compara: nunca se da por hecho con el ACK solo. SIN PRUEBA EN UNA BALANZA REAL todavía.
+ */
 /*
  * 11 (lista de sectores, solo lectura) y 10 (alta de sector) desde el 13/11/2026 (protocolo Cuora Max V6.0 págs. 10-11,
  * V6.2 y V7 iguales): sector = 2 números (01-99) + nombre (18). Real Los gringos: borraron todos los productos a mano y
@@ -79,7 +87,7 @@ export const SYSTEL_WRITE_FUNCTIONS = [4, 7, 10, 25, 33, 35, 61] as const;
  * - 35 "Esperar sincronización de datos al inicio": IP + 35 + "S"/"N". Patagonia solo manda "N" (que NO espere), y solo
  *   si la configuración (39) dice ";Sinc=1"; después relee la 39 para comprobarlo.
  */
-export const SYSTEL_FORBIDDEN_FUNCTIONS = [5, 6, 8, 9, 12, 13, 15, 16, 17, 18, 22, 24, 26, 32, 34, 38, 40, 41, 42, 45, 46, 47, 64, 65, 68, 69, 70, 71, 74, 87];
+export const SYSTEL_FORBIDDEN_FUNCTIONS = [5, 6, 9, 12, 13, 15, 16, 17, 18, 22, 24, 26, 32, 34, 38, 40, 41, 42, 45, 46, 47, 64, 65, 68, 69, 70, 71, 74, 87];
 
 const WRITE_TOKEN = Symbol("systel-write");
 
@@ -120,7 +128,7 @@ export interface SystelClientOptions {
    * Que una funcione no habilita la otra: en producción salen de SYSTEL_VERIFIED_WRITE_PROFILES
    * (por firma + formato + operación), hoy vacío.
    */
-  writes?: { price?: boolean; create?: boolean; ticketBarcodes?: boolean; productBarcode?: boolean; products?: boolean };
+  writes?: { price?: boolean; create?: boolean; ticketBarcodes?: boolean; productBarcode?: boolean; products?: boolean; barcodeFormat?: boolean };
 }
 
 export class SystelError extends Error {
@@ -136,14 +144,14 @@ export class SystelClient {
   private readonly timeoutMs: number;
   private readonly busyRetryMs: number[];
   private readonly createChecksum: "con" | "sin_experimental";
-  private readonly writes: { price: boolean; create: boolean; ticketBarcodes: boolean; productBarcode: boolean; products: boolean };
+  private readonly writes: { price: boolean; create: boolean; ticketBarcodes: boolean; productBarcode: boolean; products: boolean; barcodeFormat: boolean };
 
   constructor(private readonly link: SystelLink, options: SystelClientOptions) {
     this.address = options.address;
     this.timeoutMs = options.timeoutMs ?? 1500;
     this.createChecksum = options.createChecksum ?? "con";
     this.log = options.log ?? [];
-    this.writes = { price: options.writes?.price === true, create: options.writes?.create === true, ticketBarcodes: options.writes?.ticketBarcodes === true, productBarcode: options.writes?.productBarcode === true, products: options.writes?.products === true };
+    this.writes = { price: options.writes?.price === true, create: options.writes?.create === true, ticketBarcodes: options.writes?.ticketBarcodes === true, productBarcode: options.writes?.productBarcode === true, products: options.writes?.products === true, barcodeFormat: options.writes?.barcodeFormat === true };
     this.busyRetryMs = options.busyRetryMs ?? [300, 800, 1500, 3000, 5000];
   }
 
@@ -352,6 +360,16 @@ export class SystelClient {
   /** Función 35 con "N": que la balanza NO espere sincronización al encender. Solo esa opción. */
   async disableStartupSyncWait(): Promise<SystelReply | null> {
     return this.callOnce("no esperar sincronización al encender (función 35, N)", 35, "N", { token: WRITE_TOKEN });
+  }
+
+  /**
+   * Función 8: formato general del código de barras de los pesables ("P") o unitarios ("U"). Bloqueado salvo
+   * `writes.barcodeFormat`. Devuelve la respuesta tal cual: quien llama relee la configuración (39) y compara.
+   */
+  async setBarcodeFormat(kind: "P" | "U", template: string): Promise<SystelReply | null | "bloqueado"> {
+    if (!this.writes.barcodeFormat) return "bloqueado";
+    if (!/^[0-9PCIBS]{12}$/.test(template)) throw new Error(`Formato de código de barras inválido: ${template}`);
+    return this.call(`formato del código de barras ${kind === "P" ? "pesables" : "unitarios"} = ${template} (función 8)`, 8, kind + template, { token: WRITE_TOKEN });
   }
 
   async setTicketBarcodes(on: boolean): Promise<SystelReply | null | "bloqueado"> {

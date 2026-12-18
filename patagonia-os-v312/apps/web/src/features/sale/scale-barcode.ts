@@ -12,6 +12,11 @@ export interface ScaleConfig {
   payloadType: ScalePayloadType;
   /** Solo en el navegador (no se guarda): la sucursal tiene una Aura con inicio "22" además de su formato (companies.features balanza_aura_22@<sucursal>). */
   auraPrefix22?: boolean;
+  /**
+   * Solo en el navegador (no se guarda): leer el formato único "25" + producto 5 + gramos 5. Sin el dato, lo dice
+   * companies.features 'balanza_formato_unico' de la empresa con la sesión abierta.
+   */
+  uniqueFormat?: boolean;
 }
 
 export type ScaleBarcodeResult =
