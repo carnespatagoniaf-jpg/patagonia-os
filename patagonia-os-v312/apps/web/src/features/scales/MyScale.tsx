@@ -57,6 +57,9 @@ const CHOICE_FOR_TARGET: Record<ReturnType<typeof choiceForScale>, ScaleChoice> 
 export function MyScale({ products, branchId }: { products: EngineProduct[]; branchId: string | null }) {
   const { profile } = useAuth();
   const canManage = profile?.role === "owner" || profile?.role === "admin";
+  // Agregar (y registrar al conectar) una balanza: dueño/admin, o cualquier usuario si la empresa tiene
+  // 'balanza_agrega_cualquiera' (migración 302, Carnes Patagonia). Cambiar nombre y quitar siguen con canManage.
+  const canAdd = canManage || hasScaleFlag(SCALE_FLAG.anyRoleAdds, profile?.features);
   // Ajustes de balanza del cliente: companies.features (scale-flags.ts, auditoría 02/12 A-07).
   const weightBarcode = hasScaleFlag(SCALE_FLAG.reportWeight, profile?.features);
   const pesosBarcode = hasScaleFlag(SCALE_FLAG.reportPesos, profile?.features);
@@ -295,7 +298,7 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
     const label = result.session.label;
     const realTarget = target && target.key !== LOCAL_KEY ? target : null;
     let key = realTarget?.key ?? (result.matched && result.matched.key !== LOCAL_KEY ? result.matched.key : null);
-    if (branchId && isSupabaseConfigured && canManage) {
+    if (branchId && isSupabaseConfigured && canAdd) {
       try {
         key = await registerBranchScale(branchId, {
           key,
@@ -434,7 +437,7 @@ export function MyScale({ products, branchId }: { products: EngineProduct[]; bra
               })}
             </ul>
           )}
-          {canManage ? (
+          {canAdd ? (
             <button className={list.length === 0 ? "my-scale-primary" : "secondary"} onClick={() => setPhase({ kind: "elegir_marca" })}>
               <Plus size={16} /> AGREGAR BALANZA
             </button>
