@@ -10,6 +10,7 @@ interface CustomerRow {
   number: number | null;
   name: string;
   phone: string | null;
+  address?: string | null;
   notes: string | null;
   locality: string | null;
   province: string | null;
@@ -25,6 +26,7 @@ function mapCustomer(row: CustomerRow): Customer {
     number: row.number ?? undefined,
     name: row.name,
     phone: row.phone ?? undefined,
+    address: row.address ?? undefined,
     notes: row.notes ?? undefined,
     locality: row.locality ?? undefined,
     province: row.province ?? undefined,
@@ -45,7 +47,8 @@ export async function listCustomers(includeInactive = false): Promise<Customer[]
       if (!includeInactive) query = query.eq("active", true);
       return query.range(from, to);
     });
-  let { data, error } = await run(`${BASE},price_list_id`);
+  let { data, error } = await run(`${BASE},price_list_id,address`);
+  if (error && (error.code === "42703" || error.code === "PGRST204")) ({ data, error } = await run(`${BASE},price_list_id`));
   // Antes de la migración 167 la columna no existe: se lee como siempre.
   if (error && (error.code === "42703" || error.code === "PGRST204")) ({ data, error } = await run(BASE));
   if (error) throw toError(error);
@@ -56,6 +59,7 @@ export interface CreateCustomerInput {
   branchId: string;
   name: string;
   phone?: string;
+  address?: string;
   notes?: string;
   locality?: string;
   province?: string;
@@ -64,13 +68,14 @@ export interface CreateCustomerInput {
 export async function createCustomer(input: CreateCustomerInput): Promise<{ id: string }> {
   if (!supabase) throw new Error("Supabase no está configurado.");
 
-  const { data, error } = await supabase.rpc("create_customer", {
+  const { data, error } = await supabase.rpc(input.address !== undefined ? "create_butcher_customer" : "create_customer", {
     p_branch_id: input.branchId,
     p_name: input.name,
     p_phone: input.phone ?? null,
     p_notes: input.notes ?? null,
     p_locality: input.locality ?? null,
-    p_province: input.province ?? null
+    p_province: input.province ?? null,
+    ...(input.address !== undefined ? { p_address: input.address } : {})
   });
 
   if (error) throw toError(error);
@@ -81,6 +86,7 @@ export interface UpdateCustomerInput {
   id: string;
   name: string;
   phone?: string;
+  address?: string;
   notes?: string;
   locality?: string;
   province?: string;
@@ -91,7 +97,7 @@ export interface UpdateCustomerInput {
 export async function updateCustomer(input: UpdateCustomerInput): Promise<void> {
   if (!supabase) throw new Error("Supabase no está configurado.");
 
-  const { error } = await supabase.rpc("update_customer", {
+  const { error } = await supabase.rpc(input.address !== undefined ? "update_butcher_customer" : "update_customer", {
     p_customer_id: input.id,
     p_name: input.name,
     p_phone: input.phone ?? null,
@@ -99,7 +105,8 @@ export async function updateCustomer(input: UpdateCustomerInput): Promise<void> 
     p_payment_term_days: input.paymentTermDays ?? null,
     p_active: input.active,
     p_locality: input.locality ?? null,
-    p_province: input.province ?? null
+    p_province: input.province ?? null,
+    ...(input.address !== undefined ? { p_address: input.address } : {})
   });
 
   if (error) throw toError(error);
@@ -108,6 +115,7 @@ export async function updateCustomer(input: UpdateCustomerInput): Promise<void> 
 interface CustomerChargeRow {
   id: string;
   customer_id: string;
+  delivery_address?: string | null;
   charge_date: string;
   amount: number;
   reason: string;
@@ -115,7 +123,7 @@ interface CustomerChargeRow {
 }
 
 function mapCharge(row: CustomerChargeRow): CustomerCharge {
-  return { id: row.id, customerId: row.customer_id, chargeDate: row.charge_date, amount: Number(row.amount), reason: row.reason, createdAt: row.created_at };
+  return { id: row.id, customerId: row.customer_id, deliveryAddress: row.delivery_address ?? undefined, chargeDate: row.charge_date, amount: Number(row.amount), reason: row.reason, createdAt: row.created_at };
 }
 
 export async function listCustomerCharges(customerId: string): Promise<CustomerCharge[]> {
@@ -123,7 +131,7 @@ export async function listCustomerCharges(customerId: string): Promise<CustomerC
 
   const { data, error } = await supabase
     .from("customer_charges")
-    .select("id,customer_id,charge_date,amount,reason,created_at")
+    .select("id,customer_id,charge_date,amount,reason,created_at,delivery_address")
     .eq("customer_id", customerId)
     .order("charge_date", { ascending: false });
 
@@ -212,6 +220,7 @@ export interface CreateCustomerChargeItemInput {
 
 export interface CreateCustomerChargeWithItemsInput {
   customerId: string;
+  deliveryAddress?: string;
   branchId: string;
   chargeDate: string;
   items: CreateCustomerChargeItemInput[];
@@ -225,10 +234,10 @@ export interface CreateCustomerChargeWithItemsInput {
  * entrega de productos reales: descuenta stock igual que una venta de
  * Mostrador, y guarda el detalle por producto para poder imprimir un
  * remito de verdad. */
-export async function createCustomerChargeWithItems(input: CreateCustomerChargeWithItemsInput): Promise<{ id: string; amount: number }> {
+export async function createCustomerChargeWithItems(input: CreateCustomerChargeWithItemsInput): Promise<{ id: string; amount: number; deliveryAddress?: string }> {
   if (!supabase) throw new Error("Supabase no está configurado.");
 
-  const { data, error } = await supabase.rpc("create_customer_charge_with_items", {
+  const { data, error } = await supabase.rpc(input.deliveryAddress !== undefined ? "create_butcher_charge_with_items" : "create_customer_charge_with_items", {
     p_customer_id: input.customerId,
     p_branch_id: input.branchId,
     p_charge_date: input.chargeDate,
@@ -238,11 +247,12 @@ export async function createCustomerChargeWithItems(input: CreateCustomerChargeW
         : { description: item.description, unit_price: item.unitPrice, quantity: item.quantity }
     ),
     p_reason: input.reason ?? null,
-    ...(input.adjustment ? { p_adjustment: input.adjustment } : {})
+    ...(input.adjustment ? { p_adjustment: input.adjustment } : {}),
+    ...(input.deliveryAddress !== undefined ? { p_delivery_address: input.deliveryAddress } : {})
   });
 
   if (error) throw toError(error);
-  return { id: data.id, amount: Number(data.amount) };
+  return { id: data.id, amount: Number(data.amount), deliveryAddress: data.delivery_address ?? undefined };
 }
 
 export interface CustomerChargeItem {

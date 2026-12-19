@@ -336,6 +336,7 @@ export function can(profile: UserProfile | null, permission: Permission) {
   if (profile.features?.includes(`no:${permission}`)) return false;
   // Negocio que no es carnicería (migración 196, ej. mates and chill): sin Despiece, Balanzas ni Frigorífico.
   if (isNotButcher(profile) && NOT_BUTCHER_HIDDEN.includes(permission)) return false;
+  if (isNotButcher(profile) && permission === "freezer.manage") return false;
   // Sistema de Reparto (246): sin Mostrador, Despiece, balanzas, recetas, freezer ni planta.
   if (isReparto(profile) && REPARTO_HIDDEN.includes(permission)) return false;
   // Sistema Frigorífico (247): sin Mostrador, venta en ruta, Despiece, balanzas, recetas, freezer ni entre locales.

@@ -137,6 +137,15 @@ export async function updateProduct(input: UpdateProductInput): Promise<void> {
   if (error) throw toError(error);
 }
 
+/** Cambia solo el minorista general; conserva costo, listas, zonas y presentaciones. */
+export async function updateRetailPrice(branchId: string, productId: string, price: number): Promise<void> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { error } = await supabase.rpc("update_butcher_retail_price", {
+    p_branch_id: branchId, p_product_id: productId, p_price: price
+  });
+  if (error) throw toError(error);
+}
+
 export interface AdjustProductStockInput {
   branchId: string;
   productId: string;

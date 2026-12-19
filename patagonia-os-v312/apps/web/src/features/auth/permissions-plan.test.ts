@@ -7,6 +7,22 @@ function owner(plan?: Plan | string): UserProfile {
   return { id: "u", company_id: "c", branch_id: "b", full_name: "Dueño", role: "owner", active: true, plan: plan as Plan };
 }
 
+describe("Freezer de carnicerías", () => {
+  it("requiere la habilitación por empresa y el permiso del usuario", () => {
+    assert.equal(canAccessPage(owner("full"), "freezer"), false);
+    const enabled = { ...owner("full"), features: ["freezer"] };
+    for (const role of ["owner", "admin", "manager", "production", "cashier"] as const) {
+      assert.equal(canAccessPage({ ...enabled, role }, "freezer"), true, role);
+    }
+    for (const role of ["readonly", "accountant"] as const) assert.equal(canAccessPage({ ...enabled, role }, "freezer"), false);
+    assert.equal(canAccessPage({ ...enabled, denied_permissions: ["freezer.manage"] }, "freezer"), false);
+    assert.equal(canAccessPage({ ...enabled, features: ["freezer", "no:page:freezer"] }, "freezer"), false);
+    for (const feature of ["sin_carniceria", "reparto", "sistema_frigorifico", "sistema_envasado", "sistema_fiambreria", "sistema_supermercado"]) {
+      assert.equal(canAccessPage({ ...enabled, features: ["freezer", feature] }, "freezer"), false, feature);
+    }
+  });
+});
+
 describe("WhatsApp viene con el plan Full (migración 241)", () => {
   it("Full, Empresa y Planta lo ven sin pedirlo; Estándar y Básico no", () => {
     for (const plan of ["full", "empresa", "planta"] as const) assert.equal(canAccessPage(owner(plan), "whatsapp"), true, plan);
