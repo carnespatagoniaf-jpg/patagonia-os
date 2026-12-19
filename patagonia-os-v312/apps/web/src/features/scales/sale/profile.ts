@@ -77,7 +77,9 @@ export function itemFormat(item: ScaleCatalogItem, profile: ScaleSaleProfile): s
 export type DecodedScan =
   | { kind: "total"; amount: number; articles: number | null; barcode: string }
   /** `amount`: importe en pesos, cuando el código del artículo lo trae (campo I). */
-  | { kind: "item"; code: number; barcode: string; item: ScaleCatalogItem | null; generic: boolean; quantity: number | null; quantityNote?: string; amount?: number | null }
+  | { kind: "item"; code: number; barcode: string; item: ScaleCatalogItem | null; generic: boolean; quantity: number | null; quantityNote?: string; amount?: number | null;
+      /** Producto que no está en el catálogo leído: el campo C tal cual (gramos o unidades), sin interpretar. */
+      rawQuantity?: number | null }
   | { kind: "not_scale" }
   | { kind: "error"; reason: string };
 
@@ -155,9 +157,14 @@ export function decodeScaleCode(raw: string, profile: ScaleSaleProfile): Decoded
     tpl = parseTemplate(text);
     if (!tpl || !matchesTemplate(code, tpl)) return { kind: "error", reason: `el código no tiene el formato con el que imprime el producto ${productCode} de la balanza` };
   } else {
-    // Producto que no está en el catálogo leído: la cantidad solo si todos los formatos posibles la leen igual.
-    const qs = unique(itemMatches.map((t) => (t.fields.C ? readFields(code, t)?.C : undefined)));
-    tpl = qs.length === 1 && qs[0] !== undefined ? itemMatches[0] : null;
+    // Producto que no está en el catálogo leído: cantidad e importe solo si todos los formatos posibles los leen igual.
+    // Se cuentan también los formatos generales aunque ningún producto leído los use: un producto nuevo puede imprimir
+    // con el general (REAL Mercado de la Cruz: "20PPPPIIIIII" general y los leídos con "20PPPPCCCCCC"; el 112 traía
+    // $13.892, que leído con el propio serían 13,892 kg). Si no leen todos lo mismo, no se adivina.
+    const general = [profile.weighedFormat, profile.unitFormat].map(parseTemplate).filter((t): t is ParsedTemplate => !!t && !!t.fields.P && matchesTemplate(code, t));
+    const read = (t: ParsedTemplate) => { const f = readFields(code, t); return `${t.fields.C ? f?.C : "-"}|${t.fields.I ? f?.I : "-"}`; };
+    const qs = unique([...itemMatches, ...general].map(read));
+    tpl = qs.length === 1 && qs[0] !== "-|-" ? itemMatches[0] : null;
   }
   const c = tpl?.fields.C ? readFields(code, tpl)!.C! : null;
   const amount = tpl?.fields.I ? readFields(code, tpl)!.I! / 10 ** profile.amountDecimals : null;
@@ -168,6 +175,8 @@ export function decodeScaleCode(raw: string, profile: ScaleSaleProfile): Decoded
   }
   // Venta libre con importe en el código: la cantidad no importa (no descuenta stock).
   if (c === null && amount !== null && generic) return { kind: "item", code: productCode, barcode: code, item, generic, quantity: 1, amount };
+  // No estaba cuando se leyó la balanza: la cantidad la pone la caja con el producto de Patagonia de ese código (paper.ts).
+  if (!item && !generic) return { kind: "item", code: productCode, barcode: code, item, generic, quantity: null, rawQuantity: c, amount, quantityNote: UNKNOWN_SCALE_PRODUCT_NOTE };
   if (c === null) return { kind: "item", code: productCode, barcode: code, item, generic, quantity: null, quantityNote: "el código no trae la cantidad" };
   if (!item) return { kind: "item", code: productCode, barcode: code, item, generic, quantity: null, quantityNote: UNKNOWN_SCALE_PRODUCT_NOTE };
   if (isWeighed(item.saleType)) return { kind: "item", code: productCode, barcode: code, item, generic, quantity: c > 0 ? c / 1000 : null };
