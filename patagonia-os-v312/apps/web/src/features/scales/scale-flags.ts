@@ -9,7 +9,7 @@
  *   balanza_rpx_escuchar           Report vieja RPX: botón "Escuchar la balanza" y flag decimal 0 (Darío, Don Raúl).
  *   balanza_aura_22@<sucursal>     Esa sucursal tiene una Aura con inicio "22" (comparte local con una Report).
  *   balanza_agrega_cualquiera      Cualquier usuario de la empresa (no solo dueño/admin) puede agregar una balanza
- *                                  (Carnes Patagonia, 19/12/2026, migración 302). Cambiar nombre y quitar siguen siendo
+ *                                  (Carnes Patagonia, 19/12/2026, migración 302; se prende en Pantallas a pedido). Cambiar nombre y quitar siguen siendo
  *                                  de dueño/admin.
  *
  * Por qué cada uno: Carplat (18/11) envasa con días de anticipación y el precio lo pone el sistema; El Abastero (24/11)

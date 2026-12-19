@@ -1,4 +1,5 @@
--- Rollback de la 302: vuelve register_branch_scale a solo dueño/admin y saca el ajuste de Carnes Patagonia.
+-- Rollback de la 302: vuelve register_branch_scale a solo dueño/admin, set_company_feature a la de la 299 y saca el
+-- ajuste de las empresas que lo tengan prendido.
 
 create or replace function public.register_branch_scale(
   p_branch_id uuid,
@@ -57,6 +58,41 @@ begin
   return v_key;
 end;
 $$;
+
+CREATE OR REPLACE FUNCTION public.set_company_feature(p_company_id uuid, p_feature text, p_enabled boolean)
+ RETURNS text[]
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_features text[];
+begin
+  if not public.am_i_platform_admin() then
+    raise exception 'No autorizado';
+  end if;
+  if p_feature is null or p_feature not in ('frigorifico', 'cuentas', 'gastos', 'reporte_ventas', 'ventas_detalle', 'paquetes',
+                                             'venta_ruta', 'costo_parejo', 'traer_balanza', 'pedidos',
+                                             'sin_carniceria', 'pedidos_tienda', 'productos_por_local', 'etiquetas_caja',
+                                             'precios_excel', 'freezer', 'reparto', 'sistema_frigorifico', 'sistema_envasado',
+                                             'sistema_fiambreria', 'sistema_supermercado', 'whatsapp', 'balanzas_v2',
+                                             'delivery', 'caja_primer_conteo', 'qr_mercado_pago', 'clientes_cajero',
+                                             'cierre_transferencia_sola') then
+    raise exception 'Pantalla inválida';
+  end if;
+  update public.companies
+  set features = case
+    when coalesce(p_enabled, false) then (select array(select distinct unnest(features || array[p_feature])))
+    else array_remove(features, p_feature)
+  end
+  where id = p_company_id
+  returning features into v_features;
+  if not found then
+    raise exception 'Cliente inválido';
+  end if;
+  return v_features;
+end;
+$function$;
 
 update public.companies set features = array_remove(features, 'balanza_agrega_cualquiera')
 where 'balanza_agrega_cualquiera' = any(coalesce(features, '{}'));
