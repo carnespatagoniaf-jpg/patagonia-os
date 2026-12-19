@@ -6,8 +6,7 @@
 -- dueño/admin. La sucursal tiene que seguir siendo de la empresa y estar activa.
 --
 -- register_branch_scale se redefine entera (regla de la auditoría 02/12), copiada de la 134 (ninguna migración
--- posterior la cambió): antes de aplicar, comparar con producción
---   select pg_get_functiondef('public.register_branch_scale(uuid,text,text,text,text,text,jsonb)'::regprocedure);
+-- posterior la cambió).
 -- set_company_feature también entera, copiada de la 299 (la última que la cambió) + 'balanza_agrega_cualquiera'.
 -- Rollback: 302_balanza_agrega_cualquiera.rollback.sql.
 
