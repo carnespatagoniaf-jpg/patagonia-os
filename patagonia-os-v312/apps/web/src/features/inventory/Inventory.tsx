@@ -1384,7 +1384,6 @@ export function Inventory() {
                 </td>
                 <td className="num">
                   {canEditRetail ? <RetailPriceCell key={`${branchId}-${product.id}`} price={product.priceRetail} name={product.name} save={(price) => saveRetail(product, price)} /> : formatMoney(product.priceRetail)}
-                  {canEditRetail && <span className="cell-sub">Precio general</span>}
                   <span className="cell-sub">IVA {productVatLabel(vatRates[product.id], generalVatRate)}</span>
                 </td>
                 {shownLists.map((l) => {
