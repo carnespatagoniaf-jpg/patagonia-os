@@ -84,7 +84,8 @@ export function useCustomers() {
       if (!branchId) throw new Error("Tu usuario no tiene sucursal asignada.");
 
       if (!isSupabaseConfigured) {
-        const customer: CustomerWithBalance = { id: crypto.randomUUID(), branchId, active: true, balance: 0, ...input };
+        const number = Math.max(0, ...customers.map((c) => c.number ?? 0)) + 1;
+        const customer: CustomerWithBalance = { id: crypto.randomUUID(), branchId, number, active: true, balance: 0, ...input };
         setCustomers((current) => [...current, customer]);
         return customer;
       }
@@ -93,12 +94,15 @@ export function useCustomers() {
       const list = await reload();
       return { id: result.id, number: list?.find((c) => c.id === result.id)?.number };
     },
-    [branchId, reload]
+    [branchId, reload, customers]
   );
 
   const update = useCallback(
     async (input: UpdateCustomerInput) => {
       if (!isSupabaseConfigured) {
+        if (input.number !== undefined && customers.some((c) => c.id !== input.id && c.number === input.number)) {
+          throw new Error("Ya existe un cliente con ese número.");
+        }
         setCustomers((current) =>
           current
             .map((c) => (c.id === input.id ? { ...c, ...input } : c))
@@ -110,7 +114,7 @@ export function useCustomers() {
       await updateCustomer(input);
       await reload();
     },
-    [reload]
+    [reload, customers]
   );
 
   const loadDetail = useCallback(

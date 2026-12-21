@@ -331,6 +331,7 @@ export function Customers() {
 
   const [editingCustomer, setEditingCustomer] = useState(false);
   const [editName, setEditName] = useState("");
+  const [editNumber, setEditNumber] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editNotesField, setEditNotesField] = useState("");
   const [editLocality, setEditLocality] = useState("");
@@ -355,6 +356,7 @@ export function Customers() {
 
   const selectedCustomer = customers.find((c) => c.id === selectedId) ?? null;
   const butcherRemito = companySystem(profile) === "comercial" && !isNotButcher(profile);
+  const canEditCustomerNumber = butcherRemito && ["owner", "admin"].includes(profile?.role ?? "") && can(profile, "customers.manage");
   useEffect(() => {
     setChargeAddress(selectedCustomer?.address ?? "");
   }, [selectedCustomer?.id, selectedCustomer?.address]);
@@ -398,6 +400,7 @@ export function Customers() {
   useEffect(() => {
     if (selectedCustomer) {
       setEditName(selectedCustomer.name);
+      setEditNumber(selectedCustomer.number?.toString() ?? "");
       setEditPhone(selectedCustomer.phone ?? "");
       setEditNotesField(selectedCustomer.notes ?? "");
       setEditLocality(selectedCustomer.locality ?? "");
@@ -447,11 +450,16 @@ export function Customers() {
     setBusy(true);
     try {
       if (!editName.trim()) throw new Error("El nombre es obligatorio.");
+      const number = Number(editNumber.trim());
+      if (canEditCustomerNumber && (!/^[1-9]\d*$/.test(editNumber.trim()) || !Number.isSafeInteger(number) || number > 2147483647)) {
+        throw new Error("El número de cliente debe ser un entero positivo.");
+      }
       const termDays = editTermDays.trim() ? Number(editTermDays) : undefined;
       if (termDays !== undefined && (!Number.isFinite(termDays) || termDays <= 0)) throw new Error("El plazo tiene que ser un número mayor que cero.");
       await update({
         id: selectedCustomer.id,
         name: editName.trim(),
+        ...(canEditCustomerNumber ? { number } : {}),
         phone: editPhone.trim() || undefined,
         notes: editNotesField.trim() || undefined,
         locality: editLocality.trim() || undefined,
@@ -1008,6 +1016,7 @@ export function Customers() {
                 <div className="form-box no-print" style={{ marginTop: 12 }}>
                   <div className="form-grid">
                     <label>Nombre<input value={editName} onChange={(e) => setEditName(e.target.value)} /></label>
+                    {canEditCustomerNumber && <label>N.º de cliente<input type="number" min="1" step="1" value={editNumber} onChange={(e) => setEditNumber(e.target.value)} /></label>}
                     <label>Teléfono<input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} /></label>
                     {butcherRemito && <label>Dirección<input maxLength={1000} value={editAddress} onChange={(e) => setEditAddress(e.target.value)} /></label>}
                     <label>Localidad<input value={editLocality} onChange={(e) => setEditLocality(e.target.value)} /></label>

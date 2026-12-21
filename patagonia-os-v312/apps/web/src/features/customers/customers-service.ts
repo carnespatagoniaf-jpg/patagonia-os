@@ -85,6 +85,7 @@ export async function createCustomer(input: CreateCustomerInput): Promise<{ id: 
 export interface UpdateCustomerInput {
   id: string;
   name: string;
+  number?: number;
   phone?: string;
   address?: string;
   notes?: string;
@@ -106,7 +107,7 @@ export async function updateCustomer(input: UpdateCustomerInput): Promise<void> 
     p_active: input.active,
     p_locality: input.locality ?? null,
     p_province: input.province ?? null,
-    ...(input.address !== undefined ? { p_address: input.address } : {})
+    ...(input.address !== undefined ? { p_address: input.address, p_number: input.number ?? null } : {})
   });
 
   if (error) throw toError(error);
