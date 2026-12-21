@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { parseAmount } from "../../lib/money";
-import { deleteBranchScaleConfig, detectScaleConfig, saveBranchScaleConfig, type ScaleConfig, type ScalePayloadType } from "./scale-config-service";
+import { deleteBranchScaleConfig, detectScaleConfig, saveBranchScaleConfig, type ScalePayloadType } from "./scale-config-service";
 import { ScaleWeightSettings } from "./ScaleWeightSettings";
 import { setMostradorPin } from "./company-settings-service";
 import { isThermalPrintSupported } from "./thermal-printer";
@@ -25,7 +25,6 @@ export interface SaleConfigPanelProps {
   onConnectThermal: () => void;
   scaleConfigCalibrated: boolean;
   /** Formato detectado, o null si se borró la calibración. */
-  onScaleConfigChange: (config: ScaleConfig | null) => void;
   mostradorPin: string | null;
   onPinChange: (pin: string | null) => void;
   onMessage: (message: string) => void;
@@ -39,7 +38,7 @@ export interface SaleConfigPanelProps {
 
 export function SaleConfigPanel({
   visible, branchId, canSeeShiftTotals, autoPrintEnabled, onAutoPrintChange, thermalPaired, thermalConnectBusy, onConnectThermal,
-  scaleConfigCalibrated, onScaleConfigChange, mostradorPin, onPinChange, onMessage, products, boxLabelsEnabled, canEditBoxFormats
+  scaleConfigCalibrated, mostradorPin, onPinChange, onMessage, products, boxLabelsEnabled, canEditBoxFormats
 }: SaleConfigPanelProps) {
   const [scaleWizardCode, setScaleWizardCode] = useState("");
   const [scaleWizardWeight, setScaleWizardWeight] = useState("");
@@ -73,7 +72,6 @@ export function SaleConfigPanel({
         return;
       }
       await saveBranchScaleConfig(branchId, detected);
-      onScaleConfigChange(detected);
       setScaleWizardResult("success");
       setScaleWizardCode("");
       setScaleWizardWeight("");
@@ -88,7 +86,6 @@ export function SaleConfigPanel({
     if (!branchId) return;
     try {
       await deleteBranchScaleConfig(branchId);
-      onScaleConfigChange(null);
       setScaleWizardResult("idle");
       onMessage("Se borró la calibración de la balanza -- vuelve al formato Kretz por defecto.");
     } catch (err) {

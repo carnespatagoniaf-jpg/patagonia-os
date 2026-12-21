@@ -50,3 +50,57 @@ export function scaleConfigOnError(branchId: string): ScaleConfigState {
 
 export const SCALE_CONFIG_UNKNOWN_MESSAGE =
   "No se pudo cargar cómo se leen las etiquetas de la balanza en esta sucursal. Hasta que vuelva la conexión, las etiquetas no se leen: buscá el producto y escribí los kilos del ticket.";
+
+type Listener = (branchId: string, state: ScaleConfigState) => void;
+const listeners = new Set<Listener>();
+
+/** Solo después de que la base confirme el cambio. storage avisa a las otras pestañas. */
+export function scaleConfigSaved(branchId: string, config: ScaleConfig | null) {
+  const state = scaleConfigLoaded(branchId, config);
+  for (const notify of listeners) notify(branchId, state);
+}
+
+export function watchScaleConfig(
+  branchId: string,
+  read: (branchId: string) => Promise<ScaleConfig | null>,
+  apply: (state: ScaleConfigState, confirmed: boolean) => void,
+  events: EventTarget | undefined = typeof window === "undefined" ? undefined : window
+) {
+  let revision = 0;
+  const changed: Listener = (branch, state) => {
+    if (branch !== branchId) return;
+    revision++;
+    apply(state, true);
+  };
+  const refresh = async () => {
+    const request = ++revision;
+    let config: ScaleConfig | null;
+    try {
+      config = await read(branchId);
+    } catch {
+      if (request === revision) apply(scaleConfigOnError(branchId), false);
+      return;
+    }
+    if (request === revision) apply(scaleConfigLoaded(branchId, config), true);
+  };
+  const stored = (event: Event) => {
+    if ((event as StorageEvent).key !== key(branchId)) return;
+    const latest = cachedScaleConfig(branchId);
+    if (latest) changed(branchId, latest);
+    else void refresh();
+  };
+  listeners.add(changed);
+  events?.addEventListener("storage", stored);
+  events?.addEventListener("online", refresh);
+  events?.addEventListener("focus", refresh);
+  const cached = cachedScaleConfig(branchId);
+  if (cached) apply(cached, false);
+  void refresh();
+  return () => {
+    revision++;
+    listeners.delete(changed);
+    events?.removeEventListener("storage", stored);
+    events?.removeEventListener("online", refresh);
+    events?.removeEventListener("focus", refresh);
+  };
+}

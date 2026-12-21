@@ -1,4 +1,4 @@
-import { cachedScaleConfig, scaleConfigLoaded, scaleConfigOnError, SCALE_CONFIG_UNKNOWN_MESSAGE, type ScaleConfigState } from "./scale-config-cache";
+import { watchScaleConfig, SCALE_CONFIG_UNKNOWN, SCALE_CONFIG_UNKNOWN_MESSAGE, type ScaleConfigState } from "./scale-config-cache";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePosSession, usePosSessionValue } from "./PosSessionProvider";
 import { posScopeKey } from "./pos-session";
@@ -48,7 +48,7 @@ import { cashOnStreet, cashOnStreetWarning, weightWarnings } from "../orders/del
 import { notifyOrdersChanged } from "../orders/useOrdersToday";
 import { buildTestTicket, getThermalPrintSettings, isThermalPrinterPaired, printBytes } from "./thermal-printer";
 import { pingPrintAgent } from "./printer-agent";
-import { DEFAULT_SCALE_CONFIG, getBranchScaleConfig, type ScaleConfig } from "./scale-config-service";
+import { getBranchScaleConfig } from "./scale-config-service";
 import { CloseSummaryView, MovementReceiptView, ReceiptView } from "./SaleReceipts";
 import { useSupervisor } from "./useSupervisor";
 import { usePointCharge } from "./usePointCharge";
@@ -321,10 +321,11 @@ function SaleForBranch() {
    */
   const saleKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
-  const [scaleConfig, setScaleConfig] = useState<ScaleConfig>(DEFAULT_SCALE_CONFIG);
-  const [scaleConfigCalibrated, setScaleConfigCalibrated] = useState(false);
-  // La base contestó si la sucursal tiene formato (no la copia de esta computadora): solo entonces "sin calibrar" es cierto.
-  const [scaleConfigFromServer, setScaleConfigFromServer] = useState(false);
+  const [labelState, setLabelState] = useState<{ branchId: string; state: ScaleConfigState; confirmed: boolean } | null>(null);
+  const currentLabels = labelState?.branchId === branchId ? labelState : null;
+  const scaleConfig = currentLabels?.state.config ?? SCALE_CONFIG_UNKNOWN;
+  const scaleConfigCalibrated = currentLabels?.state.calibrated ?? false;
+  const scaleConfigFromServer = currentLabels?.confirmed ?? false;
 
 
   // Listas de precios (Mayorista, migración 167): sin listas, Mostrador queda como siempre.
@@ -350,11 +351,7 @@ function SaleForBranch() {
         ? cartDraftKey(profile.company_id, profile.id, branchId, chargeRegister, shift.id) : null
       : cartDraftKey("demo", profile?.id ?? "demo", branchId ?? "demo", chargeRegister, shift.openedAt)
     : null;
-  const ticket = useSaleTicket({ cartDraftKey: localCartKey, excludeCartDraft: Boolean(chargingOrder), products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, scaleConfigCalibrated: scaleConfigCalibrated || !scaleConfigFromServer, onScaleConfigDetected: (config) => {
-    setScaleConfig(config);
-    setScaleConfigCalibrated(true);
-    if (branchId) scaleConfigLoaded(branchId, config);
-  }, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval, coupon: supermercado ? coupon : null });
+  const ticket = useSaleTicket({ cartDraftKey: localCartKey, excludeCartDraft: Boolean(chargingOrder), products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, scaleConfigCalibrated: scaleConfigCalibrated || !scaleConfigFromServer, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval, coupon: supermercado ? coupon : null });
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.
@@ -534,23 +531,10 @@ function SaleForBranch() {
     if (!isSupabaseConfigured || !branchId) return;
     // Nunca el formato de fábrica a ciegas: mientras carga, el último de esta computadora; si falla y no hay, no se
     // leen etiquetas y se avisa (auditoría 28/10: con el de fábrica una etiqueta 1-6-5 se leía como otro producto).
-    const apply = (s: ScaleConfigState) => {
-      setScaleConfig(s.config);
-      setScaleConfigCalibrated(s.calibrated);
-    };
-    setScaleConfigFromServer(false);
-    const cached = cachedScaleConfig(branchId);
-    if (cached) apply(cached);
-    void getBranchScaleConfig(branchId)
-      .then((config) => {
-        apply(scaleConfigLoaded(branchId, config));
-        setScaleConfigFromServer(true);
-      })
-      .catch(() => {
-        const s = scaleConfigOnError(branchId);
-        apply(s);
-        if (s.unknown) setMessage(SCALE_CONFIG_UNKNOWN_MESSAGE);
-      });
+    return watchScaleConfig(branchId, getBranchScaleConfig, (state, confirmed) => {
+      setLabelState({ branchId, state, confirmed });
+      if (state.unknown) setMessage(SCALE_CONFIG_UNKNOWN_MESSAGE);
+    });
   }, [branchId]);
 
   useEffect(() => {
@@ -1594,11 +1578,6 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         thermalConnectBusy={thermalConnectBusy}
         onConnectThermal={handleConnectThermalPrinter}
         scaleConfigCalibrated={scaleConfigCalibrated}
-        onScaleConfigChange={(config) => {
-          setScaleConfig(config ?? DEFAULT_SCALE_CONFIG);
-          setScaleConfigCalibrated(config !== null);
-          if (branchId) scaleConfigLoaded(branchId, config);
-        }}
         mostradorPin={mostradorPin}
         onPinChange={setMostradorPinValue}
         onMessage={setMessage}

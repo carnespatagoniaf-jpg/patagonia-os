@@ -1,6 +1,7 @@
 import { supabase } from "../../lib/supabase";
 import { toError } from "../../lib/supabase-error";
 import { DEFAULT_SCALE_CONFIG, type ScaleConfig, type ScalePayloadType } from "./scale-barcode";
+import { scaleConfigSaved } from "./scale-config-cache";
 import { auraPrefix22 } from "../scales/scale-flags";
 
 export * from "./scale-barcode";
@@ -54,6 +55,7 @@ export async function saveBranchScaleConfig(branchId: string, config: ScaleConfi
   });
 
   if (error) throw toError(error);
+  scaleConfigSaved(branchId, auraPrefix22(branchId) ? { ...config, auraPrefix22: true } : config);
 }
 
 export async function deleteBranchScaleConfig(branchId: string): Promise<void> {
@@ -61,4 +63,5 @@ export async function deleteBranchScaleConfig(branchId: string): Promise<void> {
 
   const { error } = await supabase.rpc("delete_branch_scale_config", { p_branch_id: branchId });
   if (error) throw toError(error);
+  scaleConfigSaved(branchId, null);
 }
