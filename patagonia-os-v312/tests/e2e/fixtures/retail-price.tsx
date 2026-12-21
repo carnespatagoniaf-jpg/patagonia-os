@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { RetailPriceCell } from "../../../apps/web/src/features/inventory/RetailPriceCell";
 
-// Servicio controlado solo para verificar interacciones del editor; la RPC real se prueba en SQL 302.
+// Servicio controlado solo para verificar interacciones del editor; la RPC real se prueba en SQL 303.
 function Fixture() {
   const [price, setPrice] = useState(100);
   const [calls, setCalls] = useState(0);

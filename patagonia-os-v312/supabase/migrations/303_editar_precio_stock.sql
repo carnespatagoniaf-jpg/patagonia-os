@@ -30,4 +30,4 @@ $$;
 revoke all on function public.update_butcher_retail_price(uuid, uuid, numeric) from public, anon;
 grant execute on function public.update_butcher_retail_price(uuid, uuid, numeric) to authenticated;
 notify pgrst, 'reload schema';
-insert into public.schema_migrations(version) values ('302_editar_precio_stock') on conflict do nothing;
+insert into public.schema_migrations(version) values ('303_editar_precio_stock') on conflict do nothing;
