@@ -1,0 +1,75 @@
+# Publica la PÁGINA DE VENTA (carpeta landing/) en su sitio de Netlify. No toca el sistema ni la base de datos.
+#
+# La página es un sitio de Netlify aparte del sistema, sin el repo conectado: antes se subía a mano.
+#   * Sola: cuando un cambio en landing/ llega a main, si la variable del repositorio LANDING_SITIO
+#     tiene el nombre del sitio de la página en Netlify. Sin esa variable no hace nada.
+#   * A mano: Actions → "Publicar página de venta" → Run workflow.
+#       accion = sitios    -> muestra los nombres de los sitios "patagonia" que ve la clave (no cambia nada).
+#       accion = publicar  -> sube landing/ y la deja publicada (sitio = nombre, o vacío para usar LANDING_SITIO).
+#       accion = volver    -> vuelve a la versión anterior de la página.
+# Usa la misma clave de Netlify que "Publicar" (entorno "produccion", que pide aprobación).
+name: Publicar página de venta
+
+on:
+  push:
+    branches: [main]
+    paths: ["landing/**"]
+  workflow_dispatch:
+    inputs:
+      accion:
+        description: "sitios (solo mira), publicar o volver (a la versión anterior)"
+        required: true
+        type: choice
+        options: [sitios, publicar, volver]
+        default: sitios
+      sitio:
+        description: "Nombre del sitio de la página en Netlify (vacío = el de la variable LANDING_SITIO)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publicar-landing
+  cancel-in-progress: false
+
+jobs:
+  landing:
+    name: ${{ inputs.accion || 'publicar' }} la página de venta
+    # En un push sin LANDING_SITIO no hay dónde publicar: no corre (y no pide aprobación de más).
+    if: github.event_name == 'workflow_dispatch' || vars.LANDING_SITIO != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: produccion
+    defaults:
+      run:
+        working-directory: patagonia-os-v312
+    env:
+      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+      ACCION: ${{ inputs.accion || 'publicar' }}
+      SITIO: ${{ inputs.sitio || vars.LANDING_SITIO }}
+      RAMA: ${{ github.ref_name }}
+    steps:
+      - name: ¿Está habilitado?
+        working-directory: .
+        run: |
+          if [ "$RAMA" != "main" ]; then echo "::error::Solo desde main (se pidió desde $RAMA)."; exit 1; fi
+          if [ -z "$NETLIFY_AUTH_TOKEN" ]; then echo "::error::Falta el secreto NETLIFY_AUTH_TOKEN en el entorno produccion."; exit 1; fi
+          if [ "$ACCION" != "sitios" ] && [ -z "$SITIO" ]; then
+            echo "::error::Falta el nombre del sitio de la página (campo sitio o variable LANDING_SITIO). Corré primero con accion = sitios."; exit 1
+          fi
+          if [ -n "$SITIO" ] && ! printf '%s' "$SITIO" | grep -Eq '^[A-Za-z0-9._-]{1,100}$'; then echo "::error::Nombre de sitio inválido."; exit 1; fi
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: ${{ inputs.accion || 'publicar' }}
+        run: |
+          case "$ACCION" in
+            sitios)   node scripts/deploy-landing.mjs sitios | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            publicar) node scripts/deploy-landing.mjs publicar "$SITIO" | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            volver)   node scripts/deploy-landing.mjs volver "$SITIO" | tee -a "$GITHUB_STEP_SUMMARY" ;;
+          esac
