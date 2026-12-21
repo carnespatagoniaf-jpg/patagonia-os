@@ -27,17 +27,19 @@ grant execute on function pg_temp.must_fail(text) to authenticated;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000302a001',true);
 select set_config('request.jwt.claim.role','authenticated',true);
+select public.update_butcher_retail_price('00000000-0000-0000-0000-00000302b001','00000000-0000-0000-0000-00000302d001',300.50);
+reset role;
 do $$
 begin
-  perform public.update_butcher_retail_price('00000000-0000-0000-0000-00000302b001','00000000-0000-0000-0000-00000302d001',300.50);
   if not exists (select 1 from public.products where id='00000000-0000-0000-0000-00000302d001' and price_retail=300.50 and cost=100) then
     raise exception 'Precio o costo incorrectos';
   end if;
   if not exists (select 1 from public.audit_log where action='product.bulk_price_update' and new_data->>'count'='1') then
     raise exception 'Sin auditoría';
   end if;
-  perform public.update_butcher_retail_price('00000000-0000-0000-0000-00000302b001','00000000-0000-0000-0000-00000302d001',0);
 end $$;
+set local role authenticated;
+select public.update_butcher_retail_price('00000000-0000-0000-0000-00000302b001','00000000-0000-0000-0000-00000302d001',0);
 select pg_temp.must_fail($q$select public.update_butcher_retail_price('00000000-0000-0000-0000-00000302b001','00000000-0000-0000-0000-00000302d001',-1)$q$);
 select pg_temp.must_fail($q$select public.update_butcher_retail_price('00000000-0000-0000-0000-00000302b001','00000000-0000-0000-0000-00000302d002',100)$q$);
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000302a003',true);
