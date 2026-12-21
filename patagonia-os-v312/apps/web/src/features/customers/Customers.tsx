@@ -1140,7 +1140,7 @@ export function Customers() {
                         ))}
                       </div>
                       <div className="ws-form-row" style={{ marginTop: 10 }}>
-                        {butcherRemito && <label style={{ flex: "1 1 100%" }}>Dirección del remito (opcional)
+                        {butcherRemito && <label className="ws-remito-address"><span>Dirección del remito (opcional)</span>
                           <textarea rows={2} maxLength={1000} value={chargeAddress} onChange={(e) => setChargeAddress(e.target.value)} />
                           <small className="muted">Se guarda para esta venta. Podés corregirla sin cambiar la ficha del cliente.</small>
                         </label>}
