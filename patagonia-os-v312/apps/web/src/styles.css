@@ -1505,6 +1505,9 @@ td.emp-date { color: var(--muted); width: 1%; white-space: nowrap; }
 .ws-seg button.active { background: var(--ink); color: #fff; }
 .ws-form { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-2); padding: 12px 14px; margin-top: 10px; }
 .ws-form-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.ws-remito-address { display: grid; gap: 6px; flex: 1 1 100%; min-width: 0; font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.ws-remito-address textarea { display: block; width: 100%; min-height: 62px; resize: vertical; font-weight: 400; }
+.ws-remito-address small { font-size: 12px; font-weight: 400; line-height: 1.4; }
 .ws-field { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
 .ws-field input, .ws-field select { font-weight: 400; }
 .ws-field-label { display: block; font-size: 12px; font-weight: 700; color: var(--ink-2); margin-bottom: 4px; }
