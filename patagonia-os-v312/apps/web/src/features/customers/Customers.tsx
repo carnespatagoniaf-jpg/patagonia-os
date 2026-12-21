@@ -29,7 +29,7 @@ import { InvoiceRequestFields } from "../invoicing/InvoiceRequestFields";
 import { InvoicePaperFooter, InvoicePaperHeader } from "../invoicing/InvoicePaper";
 import { RemitoRButton, useRemitoREnabled } from "../invoicing/RemitoRButton";
 import { RecFromChargeButton, useRecEnabled } from "../invoicing/RecFromChargeButton";
-import { can, canAccessPage, planAllows } from "../auth/permissions";
+import { can, canAccessPage, companySystem, isNotButcher, planAllows } from "../auth/permissions";
 import { ChequeFields, EMPTY_CHEQUE, readChequeForm, type ChequeForm } from "../cheques/ChequeFields";
 import { receiveCustomerCheque } from "../cheques/cheques-service";
 import { cleanCuit } from "../cheques/cheque-logic";
@@ -131,12 +131,13 @@ export function Customers() {
   const [chargeSearch, setChargeSearch] = useState("");
   const [chargeCart, setChargeCart] = useState<ChargeCartLine[]>([]);
   const [chargeNote, setChargeNote] = useState("");
+  const [chargeAddress, setChargeAddress] = useState("");
   const [showManualForm, setShowManualForm] = useState(false);
   const [manualDesc, setManualDesc] = useState("");
   const [manualPrice, setManualPrice] = useState("");
   const [manualQty, setManualQty] = useState("1");
   const [manualUnit, setManualUnit] = useState<Product["unit"]>("unit");
-  const [printCharge, setPrintCharge] = useState<{ date: string; reason: string; amount: number; items: CustomerChargeItem[]; invoice?: InvoicePrint; adjustment?: number } | null>(null);
+  const [printCharge, setPrintCharge] = useState<{ date: string; reason: string; amount: number; items: CustomerChargeItem[]; invoice?: InvoicePrint; adjustment?: number; deliveryAddress?: string } | null>(null);
   // Descuento o recargo en la venta + cantidad y precio en el detalle (migración 145, solo 'ventas_detalle': Martínez).
   const [chargeAdjKind, setChargeAdjKind] = useState<"descuento" | "recargo">("descuento");
   const [chargeAdjAmount, setChargeAdjAmount] = useState("");
@@ -324,10 +325,13 @@ export function Customers() {
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
   const [locality, setLocality] = useState("");
+  const [address, setAddress] = useState("");
+  const [editAddress, setEditAddress] = useState("");
   const [province, setProvince] = useState("");
 
   const [editingCustomer, setEditingCustomer] = useState(false);
   const [editName, setEditName] = useState("");
+  const [editNumber, setEditNumber] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editNotesField, setEditNotesField] = useState("");
   const [editLocality, setEditLocality] = useState("");
@@ -351,6 +355,11 @@ export function Customers() {
   const [editNotes, setEditNotes] = useState("");
 
   const selectedCustomer = customers.find((c) => c.id === selectedId) ?? null;
+  const butcherRemito = companySystem(profile) === "comercial" && !isNotButcher(profile);
+  const canEditCustomerNumber = butcherRemito && ["owner", "admin"].includes(profile?.role ?? "") && can(profile, "customers.manage");
+  useEffect(() => {
+    setChargeAddress(selectedCustomer?.address ?? "");
+  }, [selectedCustomer?.id, selectedCustomer?.address]);
   const activePriceLists = priceLists.filter((l) => l.active);
   const customerList = activeList(priceLists, selectedCustomer?.priceListId);
   // Precio de la venta a cuenta: lista del cliente → zona del local → minorista (igual que la base).
@@ -391,9 +400,11 @@ export function Customers() {
   useEffect(() => {
     if (selectedCustomer) {
       setEditName(selectedCustomer.name);
+      setEditNumber(selectedCustomer.number?.toString() ?? "");
       setEditPhone(selectedCustomer.phone ?? "");
       setEditNotesField(selectedCustomer.notes ?? "");
       setEditLocality(selectedCustomer.locality ?? "");
+      setEditAddress(selectedCustomer.address ?? "");
       setEditProvince(selectedCustomer.province ?? "");
       setEditTermDays(selectedCustomer.paymentTermDays ? String(selectedCustomer.paymentTermDays) : "");
       setEditActive(selectedCustomer.active);
@@ -439,14 +450,20 @@ export function Customers() {
     setBusy(true);
     try {
       if (!editName.trim()) throw new Error("El nombre es obligatorio.");
+      const number = Number(editNumber.trim());
+      if (canEditCustomerNumber && (!/^[1-9]\d*$/.test(editNumber.trim()) || !Number.isSafeInteger(number) || number > 2147483647)) {
+        throw new Error("El número de cliente debe ser un entero positivo.");
+      }
       const termDays = editTermDays.trim() ? Number(editTermDays) : undefined;
       if (termDays !== undefined && (!Number.isFinite(termDays) || termDays <= 0)) throw new Error("El plazo tiene que ser un número mayor que cero.");
       await update({
         id: selectedCustomer.id,
         name: editName.trim(),
+        ...(canEditCustomerNumber ? { number } : {}),
         phone: editPhone.trim() || undefined,
         notes: editNotesField.trim() || undefined,
         locality: editLocality.trim() || undefined,
+        ...(butcherRemito ? { address: editAddress.trim() } : {}),
         province: editProvince.trim() || undefined,
         paymentTermDays: termDays,
         active: editActive
@@ -525,6 +542,7 @@ export function Customers() {
         phone: phone.trim() || undefined,
         notes: notes.trim() || undefined,
         locality: locality.trim() || undefined,
+        ...(butcherRemito ? { address: address.trim() } : {}),
         province: province.trim() || undefined
       });
       if (canSetPriceList && newPriceListId) {
@@ -540,6 +558,7 @@ export function Customers() {
       setPhone("");
       setNotes("");
       setLocality("");
+      setAddress("");
       setProvince("");
       setOpeningBalance("");
       setShowNewCustomer(false);
@@ -637,6 +656,7 @@ export function Customers() {
             : { description: l.name, unitPrice: l.unitPrice, quantity: l.quantity }
         ),
         reason: noteSnapshot || undefined,
+        ...(butcherRemito ? { deliveryAddress: chargeAddress.trim() } : {}),
         adjustment: adjustmentSnapshot || undefined
       });
       setChargeCart([]);
@@ -647,6 +667,7 @@ export function Customers() {
       // que salir con la boleta en el momento, no buscarla después en el
       // historial (ahí es fácil confundir la de hoy con una vieja).
       const sale = {
+        deliveryAddress: result.deliveryAddress,
         date: chargeDate,
         reason: noteSnapshot || cartSnapshot.map((l) => l.name).join(", "),
         amount: result.amount,
@@ -687,7 +708,7 @@ export function Customers() {
         return;
       }
       const adjustment = salesDetail ? chargeAdjustmentOf(row.debit, items) : 0;
-      setPrintCharge({ date: row.date, reason: row.detail, amount: row.debit, items, adjustment: adjustment || undefined });
+      setPrintCharge({ date: row.date, reason: row.detail, amount: row.debit, items, adjustment: adjustment || undefined, deliveryAddress: charges.find((c) => c.id === row.id)?.deliveryAddress });
     } catch (err) {
       // Detalle crudo del error -- para diagnosticar sin acceso a la base,
       // ya que el mensaje "lindo" de más abajo no alcanzó para ver la causa
@@ -895,6 +916,7 @@ export function Customers() {
               <div className="form-grid">
                 <label>Nombre<input value={name} onChange={(e) => setName(e.target.value)} /></label>
                 <label>Teléfono (opcional)<input value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
+                {butcherRemito && <label>Dirección (opcional)<input maxLength={1000} value={address} onChange={(e) => setAddress(e.target.value)} /></label>}
                 <label>Localidad (opcional)<input value={locality} onChange={(e) => setLocality(e.target.value)} /></label>
                 <label>Provincia (opcional)<input value={province} onChange={(e) => setProvince(e.target.value)} /></label>
                 <label>Nota (opcional)<input value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
@@ -994,7 +1016,9 @@ export function Customers() {
                 <div className="form-box no-print" style={{ marginTop: 12 }}>
                   <div className="form-grid">
                     <label>Nombre<input value={editName} onChange={(e) => setEditName(e.target.value)} /></label>
+                    {canEditCustomerNumber && <label>N.º de cliente<input type="number" min="1" step="1" value={editNumber} onChange={(e) => setEditNumber(e.target.value)} /></label>}
                     <label>Teléfono<input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} /></label>
+                    {butcherRemito && <label>Dirección<input maxLength={1000} value={editAddress} onChange={(e) => setEditAddress(e.target.value)} /></label>}
                     <label>Localidad<input value={editLocality} onChange={(e) => setEditLocality(e.target.value)} /></label>
                     <label>Provincia<input value={editProvince} onChange={(e) => setEditProvince(e.target.value)} /></label>
                     <label>Nota<input value={editNotesField} onChange={(e) => setEditNotesField(e.target.value)} /></label>
@@ -1125,6 +1149,10 @@ export function Customers() {
                         ))}
                       </div>
                       <div className="ws-form-row" style={{ marginTop: 10 }}>
+                        {butcherRemito && <label className="ws-remito-address"><span>Dirección del remito (opcional)</span>
+                          <textarea rows={2} maxLength={1000} value={chargeAddress} onChange={(e) => setChargeAddress(e.target.value)} />
+                          <small className="muted">Se guarda para esta venta. Podés corregirla sin cambiar la ficha del cliente.</small>
+                        </label>}
                         <input style={{ flex: "1 1 220px", minWidth: 0 }} placeholder="Nota (opcional, ej. nº de factura)" value={chargeNote} onChange={(e) => setChargeNote(e.target.value)} />
                         {salesDetail && (
                           <>
@@ -1338,6 +1366,7 @@ export function Customers() {
             </div>
           </div>
           {printCharge.invoice && <InvoicePaperHeader invoice={printCharge.invoice} />}
+          {!printCharge.invoice && printCharge.deliveryAddress && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Dirección: {printCharge.deliveryAddress}</p>}
           <div className="print-only-header">
             <p className="muted">{selectedCustomer?.number !== undefined ? `Cliente N.º ${selectedCustomer.number} · ` : ""}{selectedCustomer?.name}</p>
             <p className="muted">Fecha de venta: {printCharge.date}</p>
