@@ -179,11 +179,12 @@ export function useCustomers() {
           chargeDate: input.chargeDate,
           amount: Math.round(total),
           reason: input.reason?.trim() || "Venta (modo demo)",
+          deliveryAddress: input.deliveryAddress?.trim() || undefined,
           createdAt: new Date().toISOString()
         };
         const existing = demoLedgers[input.customerId] ?? { charges: [], payments: [] };
         applyDemoLedger(input.customerId, { ...existing, charges: [charge, ...existing.charges] });
-        return { id: charge.id, amount: charge.amount };
+        return { id: charge.id, amount: charge.amount, deliveryAddress: charge.deliveryAddress };
       }
 
       const result = await createCustomerChargeWithItems({ ...input, branchId });

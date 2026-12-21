@@ -478,6 +478,7 @@ export interface Customer {
   number?: number;
   name: string;
   phone?: string;
+  address?: string;
   notes?: string;
   locality?: string;
   province?: string;
@@ -490,6 +491,7 @@ export interface Customer {
 export interface CustomerCharge {
   id: string;
   customerId: string;
+  deliveryAddress?: string;
   chargeDate: string;
   amount: Money;
   reason: string;
