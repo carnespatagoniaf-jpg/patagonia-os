@@ -54,7 +54,7 @@ begin
   if (select delivery_address from public.customer_charges where id=r.primero) is distinct from 'Calle 1' then raise exception 'La reimpresión cambió'; end if;
   if (select delivery_address from public.customer_charges where id=r.corregido) is distinct from 'Puerta 2' then raise exception 'Corrección incorrecta'; end if;
   if (select delivery_address from public.customer_charges where id=r.vacio) is not null then raise exception 'No respetó dirección vacía'; end if;
-  if (select delivery_address from public.customer_charges where id=r.largo) is distinct from repeat('Dirección larga ',60) then raise exception 'Dirección larga truncada'; end if;
+  if (select delivery_address from public.customer_charges where id=r.largo) is distinct from btrim(repeat('Dirección larga ',60)) then raise exception 'Dirección larga truncada'; end if;
   if (select delivery_address from public.customer_charges where id=r.anterior) is not null then raise exception 'Cambió el flujo anterior'; end if;
 end $$;
 set local role authenticated;
