@@ -323,6 +323,8 @@ function SaleForBranch() {
 
   const [scaleConfig, setScaleConfig] = useState<ScaleConfig>(DEFAULT_SCALE_CONFIG);
   const [scaleConfigCalibrated, setScaleConfigCalibrated] = useState(false);
+  // La base contestó si la sucursal tiene formato (no la copia de esta computadora): solo entonces "sin calibrar" es cierto.
+  const [scaleConfigFromServer, setScaleConfigFromServer] = useState(false);
 
 
   // Listas de precios (Mayorista, migración 167): sin listas, Mostrador queda como siempre.
@@ -348,7 +350,11 @@ function SaleForBranch() {
         ? cartDraftKey(profile.company_id, profile.id, branchId, chargeRegister, shift.id) : null
       : cartDraftKey("demo", profile?.id ?? "demo", branchId ?? "demo", chargeRegister, shift.openedAt)
     : null;
-  const ticket = useSaleTicket({ cartDraftKey: localCartKey, excludeCartDraft: Boolean(chargingOrder), products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval, coupon: supermercado ? coupon : null });
+  const ticket = useSaleTicket({ cartDraftKey: localCartKey, excludeCartDraft: Boolean(chargingOrder), products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, scaleConfigCalibrated: scaleConfigCalibrated || !scaleConfigFromServer, onScaleConfigDetected: (config) => {
+    setScaleConfig(config);
+    setScaleConfigCalibrated(true);
+    if (branchId) scaleConfigLoaded(branchId, config);
+  }, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval, coupon: supermercado ? coupon : null });
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.
@@ -532,10 +538,14 @@ function SaleForBranch() {
       setScaleConfig(s.config);
       setScaleConfigCalibrated(s.calibrated);
     };
+    setScaleConfigFromServer(false);
     const cached = cachedScaleConfig(branchId);
     if (cached) apply(cached);
     void getBranchScaleConfig(branchId)
-      .then((config) => apply(scaleConfigLoaded(branchId, config)))
+      .then((config) => {
+        apply(scaleConfigLoaded(branchId, config));
+        setScaleConfigFromServer(true);
+      })
       .catch(() => {
         const s = scaleConfigOnError(branchId);
         apply(s);

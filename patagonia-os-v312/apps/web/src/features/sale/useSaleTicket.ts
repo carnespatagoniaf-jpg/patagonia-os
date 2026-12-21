@@ -5,7 +5,8 @@ import type { Product, TreasuryAccount } from "@patagonia/domain";
 import { parseAmount } from "../../lib/money";
 import { formatMoney, localDateIso } from "../shifts/format";
 import type { ProductCategory } from "../inventory/product-categories-service";
-import { parseTicketTotalBarcode, parseWeightBarcode, TICKET_TOTAL_CONFIRM_FROM, type ScaleConfig } from "./scale-config-service";
+import { DEFAULT_SCALE_CONFIG, parseTicketTotalBarcode, parseWeightBarcode, saveBranchScaleConfig, TICKET_TOTAL_CONFIRM_FROM, type ScaleConfig } from "./scale-config-service";
+import { calibrateFromPaperAmount, FACTORY_LABEL_AMOUNT_PROMPT, FACTORY_LABEL_NOT_DETECTED, factoryLabelQuestion } from "./factory-label-check";
 import { isWeightScaleEnabled, readScaleWeight } from "./scale-weight";
 import { labelWeightProblem, MAX_COUNTER_SCALE_KG, resolveScan } from "./scan-resolve";
 import { boxProblem, boxTicket, resolveBoxScan } from "./box-label";
@@ -56,6 +57,11 @@ export interface SaleTicketDeps {
   loyaltyDiscount?: number;
   categories: ProductCategory[];
   scaleConfig: ScaleConfig;
+  /** La sucursal tiene su formato de etiquetas guardado. Sin él, la primera etiqueta se confirma contra el papel
+   * (factory-label-check.ts). */
+  scaleConfigCalibrated?: boolean;
+  /** Se guardó el formato de etiquetas de la sucursal desde Mostrador (confirmado o detectado con el papel). */
+  onScaleConfigDetected?: (config: ScaleConfig) => void;
   accounts: TreasuryAccount[];
   shift: PosShift | null;
   busy: boolean;
@@ -81,7 +87,7 @@ export interface SaleTicketDeps {
   excludeCartDraft?: boolean;
 }
 
-export function useSaleTicket({ products, barcodes = null, supermarketKeys = false, promotions = null, promoBranchId = null, loyaltyDiscount = 0, categories, scaleConfig, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false, guardRemoval, coupon = null, cartDraftKey = null, excludeCartDraft = false }: SaleTicketDeps) {
+export function useSaleTicket({ products, barcodes = null, supermarketKeys = false, promotions = null, promoBranchId = null, loyaltyDiscount = 0, categories, scaleConfig, scaleConfigCalibrated = true, onScaleConfigDetected, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false, guardRemoval, coupon = null, cartDraftKey = null, excludeCartDraft = false }: SaleTicketDeps) {
   const [search, setSearch] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -147,6 +153,8 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
   /** Etiquetas de balanza escaneadas en ESTA venta (para avisar si se escanea dos veces la misma). */
   // Código de etiqueta → cuándo se escaneó por última vez en esta venta (para detectar la doble lectura del lector).
   const scannedLabels = useRef<Map<string, number>>(new Map());
+  /** Sucursal sin formato calibrado: la primera etiqueta ya se confirmó contra el papel en esta sesión (factory-label-check.ts). */
+  const factoryLabelConfirmed = useRef(false);
   const { formats: boxFormats } = useBoxLabelFormats(boxLabels);
   // Freezer (migración 214): las etiquetas guardadas en el freezer del local. Primero la última lista guardada (así
   // anda sin conexión), después la de la base: al abrir, cada 2 minutos y cuando se vacía el ticket (después de cobrar).
@@ -661,6 +669,35 @@ export function useSaleTicket({ products, barcodes = null, supermarketKeys = fal
         }
         addPendingLabel(resolved.product, resolved.quantity);
         return;
+      }
+      // Sucursal sin formato calibrado (cliente 157, 19/12/2026: su balanza imprime el importe y el formato de fábrica
+      // leía $21.565 como 2,156 kg). La primera etiqueta se confirma contra el papel; si no coincide, no se agrega.
+      if (!scaleConfigCalibrated && !factoryLabelConfirmed.current && scaleBranchId && scaleConfig.totalLength > 0) {
+        const charged = resolved.amount ?? resolved.quantity * resolved.product.priceRetail;
+        if (window.confirm(factoryLabelQuestion(resolved.product.name, resolved.quantity, resolved.product.unit, charged))) {
+          factoryLabelConfirmed.current = true;
+          void saveBranchScaleConfig(scaleBranchId, DEFAULT_SCALE_CONFIG)
+            .then(() => onScaleConfigDetected?.(DEFAULT_SCALE_CONFIG))
+            .catch(() => undefined);
+        } else {
+          const typed = window.prompt(FACTORY_LABEL_AMOUNT_PROMPT) ?? "";
+          const paperAmount = parseAmount(typed) || Number(typed);
+          const detected = typed.trim() ? calibrateFromPaperAmount(raw, paperAmount, products) : null;
+          if (!detected) {
+            setMessage(typed.trim() ? FACTORY_LABEL_NOT_DETECTED : "No se agregó nada. Buscá el producto por nombre y cargá los kilos del papel, o calibrá la balanza en Configuración (engranaje) → \"Etiquetas de la balanza\".");
+            done();
+            return;
+          }
+          const branchId = scaleBranchId;
+          void saveBranchScaleConfig(branchId, detected)
+            .then(() => {
+              onScaleConfigDetected?.(detected);
+              setMessage("Listo: se guardó el formato de etiquetas de la balanza para esta sucursal. No se agregó nada todavía: escaneá de nuevo la etiqueta.");
+            })
+            .catch((err) => setMessage(`No se agregó nada y no se pudo guardar el formato: ${err instanceof Error ? err.message : "error"}. Calibrá la balanza en Configuración → "Etiquetas de la balanza".`));
+          done();
+          return;
+        }
       }
       // Fuera del piloto Systel (Kretz, formato de fábrica, El Dorado): una etiqueta de más de 31 kg casi seguro es un
       // formato mal leído (real El Dorado 29/10: $99.934 leído como 99,934 kg). Se pregunta mostrando el importe.
