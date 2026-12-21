@@ -44,6 +44,8 @@ Darío Díaz (Don Raúl, 24/10): adaptador USB a serie DB9 CH340 1a86:7523; abre
 **Actualización 26/10 (fotos de Darío):** su balanza es **Mod. RPX NP31P2C** (Report anterior a LT/NX, 31 kg) y SÍ tiene un DB9 hembra abajo, con el adaptador USB a serie macho enchufado directo. | Real
 Cambio: la búsqueda y el envío de la Report activan DTR y RTS cuando el puerto es un adaptador USB a serie (CH340/PL2303/FTDI/CP210x); Aura y Report por Bluetooth sin cambios (test de regresión en port-session.test.ts). Si con eso sigue en 0 bytes, el sospechoso es el cruce Tx/Rx: probar un adaptador null modem DB9. Ningún dato oficial del pinout de la RPX todavía.
 
+**Actualización 18/12 (fotos de FRICAR):** la **Report NX tiene un USB tipo B** abajo (además de la red) y en Chrome aparece como **FTDI 0403:6001**, igual que un adaptador USB a serie. Las Report de Hacienda Tolosa, FRICAR, petrelli y Carnes Ledesma conectan con ese chip: son NX por su USB, no adaptadores DB9. FRICAR anda a 115200/1, equipo C02, pero a veces llega basura en la lectura (1 de cada ~10) y "Framing error": por eso la búsqueda tolera errores de línea y el envío sigue si un producto no se puede leer (solo graba si se leyó el mismo nombre). | Real
+
 No verificado: si alguna variante de Report trae un DB9 de datos, ni qué chip usa el USB de la LT. Una Report NX no se puede conectar desde el navegador (TCP crudo): haría falta un puente local.
 
 

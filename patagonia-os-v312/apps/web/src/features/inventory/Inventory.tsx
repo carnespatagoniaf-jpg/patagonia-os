@@ -7,7 +7,9 @@ import { isSupabaseConfigured } from "../../lib/supabase";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useBranchZone } from "../pricing/useBranchZone";
 import { useAuth } from "../auth/AuthProvider";
-import { isNotButcher, planAllows } from "../auth/permissions";
+import { can, companySystem, isNotButcher, planAllows } from "../auth/permissions";
+import { RetailPriceCell } from "./RetailPriceCell";
+import { updateRetailPrice } from "./inventory-service";
 import { parseVariants, variantProducts } from "./product-variants";
 import { adjustProductStock, clearProductPackages, createProduct, deleteProduct, listProductPackages, listProductsForBranch, listProductVatRates, registerProductPackages, setProductActive, setProductsVatRate, setProductStockSource, updateProduct } from "./inventory-service";
 import { getFiscalSettings } from "../invoicing/invoicing-service";
@@ -205,7 +207,22 @@ export function Inventory() {
   // "Solo lectura" ve Stock pero no lo cambia (la base lo rechaza desde la 178): sin botones de editar. Por rol, no por
   // el tilde "Ajustar stock" (a un encargado sin ese tilde no se le esconde Editar; revisión 30/10).
   const canEdit = profile?.role !== "readonly";
+  const canEditRetail = companySystem(profile) === "comercial" && !notButcher
+    && ["owner", "admin", "manager"].includes(profile?.role ?? "") && can(profile, "inventory.adjust");
   const productCols = PRODUCT_COLS + shownLists.length;
+
+  async function saveRetail(product: Product, price: number) {
+    if (!canEditRetail || !branchId) throw new Error("No tenés permiso para cambiar el precio.");
+    if (isSupabaseConfigured) await updateRetailPrice(branchId, product.id, price);
+    // Actualizar margen y reglas visibles sin pisar los precios manuales ni el stock.
+    setProducts((current) => current.map((p) => p.id !== product.id ? p : {
+      ...p, priceRetail: price,
+      listPrices: Object.fromEntries(Object.entries(p.listPrices ?? {}).map(([id, value]) => {
+        const list = priceLists.find((l) => l.id === id);
+        return [id, value.manual || !list ? value : { ...value, price: rulePrice(list, p.cost, price, Boolean(p.stockSourceId)) }];
+      }))
+    }));
+  }
 
 
   async function reload() {
@@ -1366,7 +1383,7 @@ export function Inventory() {
                   )}
                 </td>
                 <td className="num">
-                  {formatMoney(product.priceRetail)}
+                  {canEditRetail ? <RetailPriceCell key={`${branchId}-${product.id}`} price={product.priceRetail} name={product.name} save={(price) => saveRetail(product, price)} /> : formatMoney(product.priceRetail)}
                   <span className="cell-sub">IVA {productVatLabel(vatRates[product.id], generalVatRate)}</span>
                 </td>
                 {shownLists.map((l) => {

@@ -40,6 +40,8 @@ export interface DiagnosticExchange {
   ms: number;
   kretz: KretzResponse | null;
   echo: boolean;
+  /** Errores de línea mientras se esperaba la respuesta (ruido en el cable o velocidad distinta). */
+  lineErrors?: string[];
 }
 
 export type DiscoveryVerdict = "datos" | "peso" | "bytes" | "nada" | "puerto";
@@ -112,33 +114,63 @@ export interface DiscoveryOptions {
 
 const linkLabel = (l: SerialLink) => `${l.baudRate} baudios, ${l.stopBits} bit(s) de stop`;
 
-/** Lee lo que llegue hasta `ms` (o hasta EOT si `untilEot`). Una sola lectura pendiente a la vez. */
-export async function collect(port: SerialPort, ms: number, untilEot: boolean): Promise<number[]> {
-  const reader = port.readable!.getReader();
+/**
+ * Errores de línea de Web Serial que NO cierran el puerto: llegó señal por el cable pero con ruido o en otra
+ * velocidad. Chrome corta la lectura en curso y deja un `port.readable` nuevo para seguir leyendo.
+ * Antes cortaban la prueba entera y el reporte decía "la balanza no mandó ni un byte" (Report por adaptador
+ * USB a serie DB9 a 115200: FRICAR 16/12 "Framing error" con la misma balanza que minutos antes no "contestó").
+ */
+const LINE_ERRORS = new Set(["FramingError", "ParityError", "BreakError", "BufferOverrunError"]);
+
+export function isLineError(err: unknown): boolean {
+  return err instanceof Error ? LINE_ERRORS.has(err.name) : LINE_ERRORS.has(String((err as { name?: unknown } | null)?.name ?? ""));
+}
+
+/**
+ * Lee lo que llegue hasta `ms` (o hasta EOT si `untilEot`). Una sola lectura pendiente a la vez.
+ * Si hay un error de línea (ruido), lo anota en `lineErrors` y sigue leyendo hasta el plazo.
+ */
+export async function collect(port: SerialPort, ms: number, untilEot: boolean, lineErrors?: string[]): Promise<number[]> {
   const got: number[] = [];
   const deadline = Date.now() + ms;
+  let reader = port.readable!.getReader();
   let pending: Promise<ReadableStreamReadResult<Uint8Array>> | null = null;
-  try {
-    while (Date.now() < deadline) {
-      pending ??= reader.read();
-      const r = await Promise.race([pending, new Promise<null>((res) => setTimeout(() => res(null), Math.max(1, deadline - Date.now())))]);
-      if (r === null) break;
-      pending = null;
-      if (r.done) break;
-      if (r.value) got.push(...r.value);
-      if (untilEot && got.includes(0x04)) {
-        // la respuesta Kretz termina en EOT; esperar un instante por si llega algo más
-        const extra = await Promise.race([reader.read(), new Promise<null>((res) => setTimeout(() => res(null), 30))]);
-        if (extra && !extra.done && extra.value) got.push(...extra.value);
-        break;
-      }
-    }
-  } finally {
+  const release = () => {
     try {
       reader.releaseLock();
     } catch {
       // lectura pendiente: se cancela al cerrar
     }
+  };
+  try {
+    while (Date.now() < deadline) {
+      let r: ReadableStreamReadResult<Uint8Array> | null;
+      try {
+        pending ??= reader.read();
+        r = await Promise.race([pending, new Promise<null>((res) => setTimeout(() => res(null), Math.max(1, deadline - Date.now())))]);
+        if (r !== null && !r.done && r.value) got.push(...r.value);
+        if (r !== null && !r.done && untilEot && got.includes(0x04)) {
+          // la respuesta Kretz termina en EOT; esperar un instante por si llega algo más
+          const extra = await Promise.race([reader.read(), new Promise<null>((res) => setTimeout(() => res(null), 30))]);
+          if (extra && !extra.done && extra.value) got.push(...extra.value);
+          break;
+        }
+      } catch (err) {
+        if (!isLineError(err)) throw err;
+        lineErrors?.push((err as Error).name);
+        pending = null;
+        release();
+        // El puerto sigue abierto: Chrome ya dejó otra lectura lista.
+        if (!port.readable) return got;
+        reader = port.readable.getReader();
+        continue;
+      }
+      if (r === null) break;
+      pending = null;
+      if (r.done) break;
+    }
+  } finally {
+    release();
   }
   return got;
 }
@@ -192,7 +224,8 @@ export async function sendRead(
   } finally {
     writer.releaseLock();
   }
-  const rx = await collect(port, timeoutMs, true);
+  const lineErrors: string[] = [];
+  const rx = await collect(port, timeoutMs, true, lineErrors);
   const exchange: DiagnosticExchange = {
     step,
     link: linkLabel(link),
@@ -201,10 +234,37 @@ export async function sendRead(
     rxText: toPrintable(rx),
     ms: Date.now() - t0,
     kretz: parseKretzResponse(rx),
-    echo: rx.length >= frame.length && toHex(rx.slice(0, frame.length)) === toHex(frame)
+    echo: rx.length >= frame.length && toHex(rx.slice(0, frame.length)) === toHex(frame),
+    ...(lineErrors.length ? { lineErrors } : {})
   };
   log.push(exchange);
   return exchange;
+}
+
+/**
+ * Para el reporte a soporte: cada intento en que llegó ALGO (bytes o ruido), con lo que se mandó, lo que volvió y
+ * cuánto tardó, más cuántos intentos no trajeron nada en cada velocidad. Antes el reporte de "Mis balanzas" solo
+ * traía el resumen y no se podía saber si una balanza contestaba tarde, con ruido o nada (real Hacienda Tolosa 18/12:
+ * llegó un solo byte "07" a 57600 y no quedó registrado qué ni cuándo).
+ */
+export function supportExchanges(record: DiagnosticRecord, max = 25): { con_datos: Record<string, unknown>[]; sin_respuesta: Record<string, number> } {
+  const withData = record.exchanges.filter((e) => e.rx || e.lineErrors?.length);
+  const silent: Record<string, number> = {};
+  for (const e of record.exchanges) if (!e.rx && !e.lineErrors?.length && e.tx) silent[e.link] = (silent[e.link] ?? 0) + 1;
+  return {
+    con_datos: withData.slice(0, max).map((e) => ({
+      paso: e.step,
+      velocidad: e.link,
+      tx: e.tx,
+      rx: e.rx.slice(0, 300),
+      texto: e.rxText.slice(0, 120),
+      ms: e.ms,
+      ...(e.kretz ? { kretz: `${e.kretz.deviceType}${e.kretz.equipmentId} código ${e.kretz.code}${e.kretz.checksumOk ? "" : " (checksum mal)"}` } : {}),
+      ...(e.echo ? { eco: true } : {}),
+      ...(e.lineErrors?.length ? { ruido: e.lineErrors } : {})
+    })),
+    sin_respuesta: silent
+  };
 }
 
 /** Comandos de lectura que se piden cuando aparece una balanza que contesta (todos de solo lectura). */
@@ -276,6 +336,10 @@ export async function runKretzDiscovery(port: SerialPort, portLabel: string, mod
     if (ex.rx && !ex.echo) {
       record.anyBytes = true;
       stages.recibir = { id: "recibir", status: "ok", detail: `llegaron bytes (${ex.link}): ${ex.rx.slice(0, 60)}` };
+    } else if (ex.lineErrors?.length && stages.recibir.status !== "ok") {
+      // Llegó señal, pero con ruido: no es "ni un byte". Apunta al cable o a la velocidad, no a la balanza apagada.
+      record.anyBytes = true;
+      stages.recibir = { id: "recibir", status: "ok", detail: `llegó señal con ruido (${ex.link}): ${[...new Set(ex.lineErrors)].join(", ")}` };
     }
     if (ex.kretz) {
       stages.interpretar = {
@@ -350,6 +414,23 @@ export async function runKretzDiscovery(port: SerialPort, portLabel: string, mod
     }
     if (first.kretz) {
       record.responder = { link: primary, deviceType: first.kretz.deviceType || model.deviceTypes[0], equipmentId: first.kretz.equipmentId || id };
+    }
+
+    // Report por USB (NX con su USB = chip FTDI, o adaptador USB a serie) a su velocidad de siempre, esperando más:
+    // la de Hacienda Tolosa (18/12) conectó una vez a las 12:12 y en los otros 15 intentos "no mandó ni un byte" con la
+    // espera de 500 ms; FRICAR igual (nada 17:58 y 18:21, conectada 18:26). Si contesta tarde, se la ve acá.
+    if (!record.responder && assertLines && model.id === "report-lt") {
+      progress(`Probando la balanza otra vez, esperando más la respuesta (${linkLabel(primary)})…`);
+      try {
+        const ex = await sendRead(port, record.exchanges, "test de conexión (espera larga)", primary, model.deviceTypes[0], id, "0001", "", SLOW_REPLY_MS);
+        noteExchange(ex);
+        if (ex.kretz) {
+          record.responder = { link: primary, deviceType: ex.kretz.deviceType || model.deviceTypes[0], equipmentId: ex.kretz.equipmentId || id };
+          timeout = Math.max(timeout, SLOW_REPLY_MS);
+        }
+      } catch {
+        // sigue con el resto de las pruebas
+      }
     }
 
     // Report vieja con DB9 (RPX) por adaptador USB a serie: habla a 9600 / 1 bit de stop y contesta despacio (más de
@@ -463,8 +544,15 @@ export async function runKretzDiscovery(port: SerialPort, portLabel: string, mod
             // Los intentos sin respuesta no se guardan uno por uno (serían casi 200 renglones en el reporte).
             const silent: DiagnosticExchange[] = [];
             try {
-              const ex = await sendRead(port, silent, "test de conexión (buscando el número de balanza)", link, "C", candidate, "0001", "", Math.min(timeout, 200));
-              if (ex.rx) {
+              let ex = await sendRead(port, silent, "test de conexión (buscando el número de balanza)", link, "C", candidate, "0001", "", Math.min(timeout, 200));
+              // Ruido en el cable justo en este número: puede ser la respuesta de la balanza que llegó rota. Se repite
+              // una vez, con más tiempo, antes de pasar al siguiente (antes el ruido cortaba toda la búsqueda).
+              if (!ex.kretz && ex.lineErrors?.length) {
+                record.exchanges.push(ex);
+                noteExchange(ex);
+                ex = await sendRead(port, silent, "test de conexión (repetido por ruido en el cable)", link, "C", candidate, "0001", "", Math.max(timeout, 500));
+              }
+              if (ex.rx || ex.lineErrors?.length) {
                 record.exchanges.push(ex);
                 noteExchange(ex);
               }
@@ -472,7 +560,8 @@ export async function runKretzDiscovery(port: SerialPort, portLabel: string, mod
                 record.responder = { link, deviceType: ex.kretz.deviceType || "C", equipmentId: ex.kretz.equipmentId || candidate };
                 break search;
               }
-            } catch {
+            } catch (err) {
+              record.exchanges.push({ step: `buscando el número de balanza (n.º ${candidate})`, link: linkLabel(link), tx: "", rx: "", rxText: `se cortó la búsqueda en esta velocidad: ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`, ms: 0, kretz: null, echo: false });
               await closeQuietly(port);
               continue search;
             }

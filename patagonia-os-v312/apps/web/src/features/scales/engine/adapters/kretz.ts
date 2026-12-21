@@ -3,6 +3,7 @@ import { AURA_BARCODE_CONFIG_22, auraMaySetBranchConfig, planAuraSync, summarize
 import { auraPrefix22 } from "../../scale-flags";
 import { getStoredModelId, saveModelId } from "../../../inventory/kretz/models";
 import { isNetPort } from "../../../inventory/kretz/net-port";
+import { supportExchanges } from "../../../inventory/kretz/discovery";
 import { KRETZ_PLU5_WEIGHT_CONFIG } from "../../../sale/scan-resolve";
 import type { ScaleConfig } from "../../../sale/scale-barcode";
 import { chooseReportLabel, describeLabelSamples, type ReportLabelSample } from "../../../inventory/kretz/report-label";
@@ -11,10 +12,12 @@ import {
   diagnoseScaleLink,
   expectedReportProduct,
   planScaleSync,
+  PluReadError,
   readAuraListOnScale,
   readReportLabelSample,
   readReportProduct,
   reportDifferences,
+  samePluName,
   setReportLabelCode,
   runAuraSyncOnScale,
   setScaleSerialPort,
@@ -194,10 +197,25 @@ export class KretzSession implements ScaleSession {
     const update: ScaleSyncableProduct[] = [];
     const occupied: ReportState["occupied"] = [];
     let same = 0;
+    // Números que no se pudieron leer (ruido en el cable) y no traían el mismo nombre: no se tocan en este envío.
+    const unreadable: ProductProblem[] = [];
     for (const [i, p] of plan.toSend.entries()) {
       onProgress("leer", "Leyendo los productos de tu balanza…", i + 1, plan.toSend.length);
-      const current = await this.io.readReport(p.code);
       const expected = expectedReportProduct(p);
+      let current: ReportProductFields | null;
+      try {
+        current = await this.io.readReport(p.code);
+      } catch (err) {
+        if (!(err instanceof PluReadError)) throw err;
+        // Antes un solo producto ilegible frenaba todo el envío (REAL FRICAR 16/12: la balanza quedó con los precios
+        // y los decimales viejos). Ahora sigue: si se alcanzó a leer el MISMO nombre se actualiza; si no, no se toca
+        // (auditoría C4: un número ilegible nunca se toma como libre) y queda anotado para el próximo envío.
+        const seenList = ((this.diagnostic.ilegibles as unknown[] | undefined) ??= []) as unknown[];
+        seenList.push({ plu: p.code, nombre_leido: err.nameSeen, mismo_nombre: samePluName(err.nameSeen, p.name) });
+        if (samePluName(err.nameSeen, p.name)) update.push(p);
+        else unreadable.push(problem(p, "no se pudo leer en la balanza (ruido en el cable): no se tocó; volvé a sincronizar"));
+        continue;
+      }
       // Para soporte: lo que tiene cada número en la balanza antes de tocar nada (real RPX de Darío 02/12, decimales).
       const seen = ((this.diagnostic.leidos as unknown[] | undefined) ??= []) as unknown[];
       if (seen.length < 40) seen.push({ plu: p.code, nombre: current?.name ?? null, precio: current?.price ?? null, decimales: current?.decimals ?? null, esperado_decimales: expected.decimals ?? null });
@@ -212,14 +230,14 @@ export class KretzSession implements ScaleSession {
     this.state = { kind: "report", create, update, occupied };
     const pending: PendingItem[] = occupied.map((o) => ({ code: Number(o.product.code), scaleName: o.current.name, byWeight: o.current.byWeight, reason: "ocupado_en_balanza", detail: `en la balanza el ${o.product.code} es "${o.current.name}"; en Patagonia es "${o.product.name}"`, suggestionId: null }));
     const writes = create.length + update.length;
-    const skipped = [...check.problems, ...plan.skipped.map((x) => problem(x.product, x.reason))];
+    const skipped = [...check.problems, ...plan.skipped.map((x) => problem(x.product, x.reason)), ...unreadable];
     // Nunca "ya está todo listo" sin el código de barras configurado en ESTA balanza.
     const barcodeReady = !this.io.configureReportBarcode || isBarcodeConfigured(this.barcodeKey());
     const notes = barcodeReady ? [] : ["Falta configurar el código de barras de las etiquetas: se hace al sincronizar."];
     // Por red (Report NX/NX2) se muestra siempre qué formato de etiqueta encontró: así soporte lo ve en la pantalla.
     const showLabel = labelNote !== null && this.diagnostic.red === true;
     if (showLabel) notes.push(labelNote!);
-    return { ...this.base(), scaleProducts: plan.toSend.length, ready: same, writes, pending, upToDate: writes === 0 && barcodeReady && !showLabel, skipped, warnings: check.warnings, notes };
+    return { ...this.base(), scaleProducts: plan.toSend.length, ready: same, writes, pending, upToDate: writes === 0 && barcodeReady && !showLabel && unreadable.length === 0, skipped, warnings: check.warnings, notes };
   }
 
   async sync(prepared: PreparedSync, onProgress: ProgressFn, opts: { allowReplace?: boolean } = {}): Promise<SyncOutcome> {
@@ -272,7 +290,15 @@ export class KretzSession implements ScaleSession {
     const toCheck = list.filter((p) => !failures.some((f) => f.code === p.code));
     for (const [i, p] of toCheck.entries()) {
       onProgress("verificar", "Comprobando lo que quedó en la balanza…", i + 1, toCheck.length);
-      const back = await this.io.readReport(p.code);
+      let back: ReportProductFields | null;
+      try {
+        back = await this.io.readReport(p.code);
+      } catch (err) {
+        // Grabado, pero la relectura llegó rota: se anota ese producto y se siguen verificando los demás.
+        if (!(err instanceof PluReadError)) throw err;
+        failures.push(problem(p, "se grabó, pero al releerlo llegó con ruido del cable: volvé a sincronizar para comprobarlo"));
+        continue;
+      }
       const diffs = back ? reportDifferences(back, expectedReportProduct(p)) : ["al releerlo, el número está vacío en la balanza"];
       if (diffs.length === 0) verified++;
       else failures.push(problem(p, diffs.join("; ")));
@@ -423,7 +449,8 @@ export function makeKretzAdapter(io: KretzIO, storedModel: () => string | null =
           if (model !== "kretz-otra") saveModelId(model === "kretz-aura" ? "aura" : "report-lt");
           return new KretzSession(model, ctx, "datos", io, info);
         }
-        tried.push({ buscado_como: modelId, verdict: d.verdict, detalle: d.message });
+        // Bytes crudos y tiempos de los intentos que trajeron algo (supportExchanges): sin esto el reporte solo decía el resumen.
+        tried.push({ buscado_como: modelId, verdict: d.verdict, detalle: d.message, ...(d.record ? supportExchanges(d.record) : {}) });
         ctx.diag?.steps.push(`kretz ${modelId}: ${d.verdict}`);
       }
       ctx.diag?.log.push({ kretz: tried });

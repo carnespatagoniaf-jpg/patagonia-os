@@ -112,15 +112,16 @@ describe("Probar todo (diagnóstico de la balanza por cable)", () => {
     assert.doesNotMatch(d.message, /null modem/); // puerto que no es un adaptador USB a serie
   });
 
-  it("Report con un adaptador USB a serie (DB9) que no contesta: avisa que la Report no se conecta así (manual Kretz; real Darío 24/10)", async () => {
+  it("Report con un adaptador USB a serie (DB9) que no contesta: no dice que la Report no va así (anda en FRICAR, Ledesma, petrelli) y da cable, null modem y red", async () => {
     const { diagnoseScaleLink, forgetScalePort } = await import("./scale-serial");
     forgetScalePort();
     paired = [new FakeScale("muda")]; // CH340 1a86:7523, como el de Darío
     const d = await diagnoseScaleLink(() => {}, { ...fast, modelId: "report-lt" });
     assert.equal(d.verdict, "nada");
     assert.match(d.message, /adaptador USB a serie \(DB9\)/);
+    assert.doesNotMatch(d.message, /no usan DB9/);
+    assert.match(d.message, /atornillado/);
     assert.match(d.message, /conectada por cable de red/);
-    assert.match(d.message, /RPX/);
     assert.match(d.message, /null modem/);
   });
 
