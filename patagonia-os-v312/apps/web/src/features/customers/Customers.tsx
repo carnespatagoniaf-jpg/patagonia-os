@@ -66,6 +66,7 @@ interface ChargeCartLine {
   unit: Product["unit"];
   quantity: number;
   unitPrice: number;
+  priceEdited?: boolean;
 }
 
 function formatMoney(value: number) {
@@ -290,6 +291,12 @@ export function Customers() {
     setChargeCart((current) => current.map((l) => (l.key === key ? { ...l, quantity: l.unit === "kg" ? parsed : Math.round(parsed) } : l)));
   }
 
+  function updateChargeItemPrice(key: string, raw: string) {
+    const price = parseAmount(raw);
+    setChargeCart((current) => current.map((line) => line.key === key
+      ? { ...line, unitPrice: price ?? NaN, priceEdited: true } : line));
+  }
+
   function removeChargeItem(key: string) {
     setChargeCart((current) => current.filter((l) => l.key !== key));
   }
@@ -372,7 +379,7 @@ export function Customers() {
     setChargeCart((current) =>
       current.map((l) => {
         const product = l.productId ? products.find((p) => p.id === l.productId) : undefined;
-        return product ? { ...l, unitPrice: productPrice(product, chargeListId) } : l;
+        return product && !l.priceEdited ? { ...l, unitPrice: productPrice(product, chargeListId) } : l;
       })
     );
   }, [chargeListId, products]);
@@ -643,6 +650,10 @@ export function Customers() {
     try {
       if (!selectedCustomer) return;
       if (chargeCart.length === 0) throw new Error("Agregá al menos un producto.");
+      if (chargeCart.some((line) => !Number.isFinite(line.unitPrice) || line.unitPrice < 0
+        || Math.abs(Math.round(line.unitPrice * 100) - line.unitPrice * 100) > 0.000001)) {
+        throw new Error("Revisá los precios: deben ser positivos o cero y admitir hasta dos decimales.");
+      }
       if (salesDetail && finalChargeTotal <= 0) throw new Error("Con ese descuento la venta queda en cero o menos.");
       const cartSnapshot = chargeCart;
       const adjustmentSnapshot = chargeAdjustment;
@@ -652,7 +663,7 @@ export function Customers() {
         chargeDate,
         items: cartSnapshot.map((l) =>
           l.productId
-            ? { productId: l.productId, quantity: l.quantity }
+            ? { productId: l.productId, unitPrice: butcherRemito ? l.unitPrice : undefined, quantity: l.quantity }
             : { description: l.name, unitPrice: l.unitPrice, quantity: l.quantity }
         ),
         reason: noteSnapshot || undefined,
@@ -1137,11 +1148,18 @@ export function Customers() {
                     <>
                       <div className="pos-cart">
                         {chargeCart.map((line) => (
-                          <div className="pos-cart-row" key={line.key} style={{ gridTemplateColumns: "1fr 90px 110px 34px" }}>
+                          <div className={`pos-cart-row${butcherRemito && line.productId ? " customer-charge-cart-row" : ""}`} key={line.key}
+                            style={{ gridTemplateColumns: butcherRemito && line.productId ? "1fr 100px 90px 110px 34px" : "1fr 90px 110px 34px" }}>
                             <div className="name">
                               {line.name}
-                              <small>{formatMoney(line.unitPrice)} /{UNIT_LABELS[line.unit]}</small>
+                              {!(butcherRemito && line.productId) && <small>{formatMoney(line.unitPrice)} /{UNIT_LABELS[line.unit]}</small>}
                             </div>
+                            {butcherRemito && line.productId && (
+                              <div className="customer-charge-price">
+                                <input type="text" inputMode="decimal" value={Number.isFinite(line.unitPrice) ? line.unitPrice : ""}
+                                  onChange={(e) => updateChargeItemPrice(line.key, e.target.value)} aria-label={`Precio de ${line.name}`} />
+                              </div>
+                            )}
                             <QuantityInput className="pos-qty-input" value={line.quantity} onChange={(q) => updateChargeItemQty(line.key, String(q))} />
                             <span className="pos-line-total">{formatMoney(line.quantity * line.unitPrice)}</span>
                             <button className="pos-remove-btn" onClick={() => removeChargeItem(line.key)} aria-label="Quitar" title="Quitar">×</button>
