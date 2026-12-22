@@ -244,7 +244,7 @@ export async function createCustomerChargeWithItems(input: CreateCustomerChargeW
     p_charge_date: input.chargeDate,
     p_items: input.items.map((item) =>
       item.productId
-        ? { product_id: item.productId, quantity: item.quantity }
+        ? { product_id: item.productId, quantity: item.quantity, ...(input.deliveryAddress !== undefined ? { unit_price: item.unitPrice } : {}) }
         : { description: item.description, unit_price: item.unitPrice, quantity: item.quantity }
     ),
     p_reason: input.reason ?? null,
