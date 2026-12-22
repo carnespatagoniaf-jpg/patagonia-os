@@ -38,6 +38,7 @@ export interface DiagnosticExchange {
   rx: string;
   rxText: string;
   ms: number;
+  primerByteMs?: number;
   kretz: KretzResponse | null;
   echo: boolean;
   /** Errores de línea mientras se esperaba la respuesta (ruido en el cable o velocidad distinta). */
@@ -130,7 +131,7 @@ export function isLineError(err: unknown): boolean {
  * Lee lo que llegue hasta `ms` (o hasta EOT si `untilEot`). Una sola lectura pendiente a la vez.
  * Si hay un error de línea (ruido), lo anota en `lineErrors` y sigue leyendo hasta el plazo.
  */
-export async function collect(port: SerialPort, ms: number, untilEot: boolean, lineErrors?: string[]): Promise<number[]> {
+export async function collect(port: SerialPort, ms: number, untilEot: boolean, lineErrors?: string[], onFirstByte?: () => void): Promise<number[]> {
   const got: number[] = [];
   const deadline = Date.now() + ms;
   let reader = port.readable!.getReader();
@@ -148,7 +149,10 @@ export async function collect(port: SerialPort, ms: number, untilEot: boolean, l
       try {
         pending ??= reader.read();
         r = await Promise.race([pending, new Promise<null>((res) => setTimeout(() => res(null), Math.max(1, deadline - Date.now())))]);
-        if (r !== null && !r.done && r.value) got.push(...r.value);
+        if (r !== null && !r.done && r.value?.length) {
+        if (!got.length) onFirstByte?.();
+        got.push(...r.value);
+      }
         if (r !== null && !r.done && untilEot && got.includes(0x04)) {
           // la respuesta Kretz termina en EOT; esperar un instante por si llega algo más
           const extra = await Promise.race([reader.read(), new Promise<null>((res) => setTimeout(() => res(null), 30))]);
@@ -225,7 +229,8 @@ export async function sendRead(
     writer.releaseLock();
   }
   const lineErrors: string[] = [];
-  const rx = await collect(port, timeoutMs, true, lineErrors);
+  let primerByteMs: number | undefined;
+  const rx = await collect(port, timeoutMs, true, lineErrors, () => { primerByteMs = Date.now() - t0; });
   const exchange: DiagnosticExchange = {
     step,
     link: linkLabel(link),
@@ -233,6 +238,7 @@ export async function sendRead(
     rx: toHex(rx),
     rxText: toPrintable(rx),
     ms: Date.now() - t0,
+    ...(primerByteMs !== undefined ? { primerByteMs } : {}),
     kretz: parseKretzResponse(rx),
     echo: rx.length >= frame.length && toHex(rx.slice(0, frame.length)) === toHex(frame),
     ...(lineErrors.length ? { lineErrors } : {})
@@ -259,6 +265,8 @@ export function supportExchanges(record: DiagnosticRecord, max = 25): { con_dato
       rx: e.rx.slice(0, 300),
       texto: e.rxText.slice(0, 120),
       ms: e.ms,
+      ...(e.primerByteMs !== undefined ? { primer_byte_ms: e.primerByteMs } : {}),
+      resultado: e.echo ? "eco" : e.kretz?.checksumOk ? "respuesta válida" : e.kretz ? "checksum inválido" : e.rx === "07" ? "respuesta incompleta" : e.lineErrors?.length ? "ruido" : "bytes no reconocidos",
       ...(e.kretz ? { kretz: `${e.kretz.deviceType}${e.kretz.equipmentId} código ${e.kretz.code}${e.kretz.checksumOk ? "" : " (checksum mal)"}` } : {}),
       ...(e.echo ? { eco: true } : {}),
       ...(e.lineErrors?.length ? { ruido: e.lineErrors } : {})
@@ -494,6 +502,7 @@ export async function runKretzDiscovery(port: SerialPort, portLabel: string, mod
 
       let openKey = "";
       const deadLinks = new Set<string>();
+      let retriedPartialReport = false;
       for (let i = 0; i < attempts.length && !stop(); i++) {
         const a = attempts[i];
         const key = `${a.link.baudRate}/${a.link.stopBits}`;
@@ -515,6 +524,17 @@ export async function runKretzDiscovery(port: SerialPort, portLabel: string, mod
           if (ex.kretz) {
             record.responder = { link: a.link, deviceType: ex.kretz.deviceType || a.letter, equipmentId: ex.kretz.equipmentId || a.id };
             break;
+          }
+           
+          if (!net && assertLines && model.id === "report-lt" && a.link.baudRate === 57600 && a.link.stopBits === 1 && ex.rx === "07" && !retriedPartialReport && !stop()) {
+            retriedPartialReport = true;
+            progress(`Repitiendo la conexión con espera larga (${linkLabel(a.link)})…`);
+            const retry = await sendRead(port, record.exchanges, "test de conexión (Report USB, respuesta incompleta)", a.link, a.letter, a.id, "0001", "", SLOW_REPLY_MS);
+            noteExchange(retry);
+            if (retry.kretz?.checksumOk && !retry.echo) {
+              record.responder = { link: a.link, deviceType: retry.kretz.deviceType || a.letter, equipmentId: retry.kretz.equipmentId || a.id };
+              break;
+            }
           }
         } catch {
           openKey = "";
