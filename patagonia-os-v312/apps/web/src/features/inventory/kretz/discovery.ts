@@ -525,7 +525,7 @@ export async function runKretzDiscovery(port: SerialPort, portLabel: string, mod
             record.responder = { link: a.link, deviceType: ex.kretz.deviceType || a.letter, equipmentId: ex.kretz.equipmentId || a.id };
             break;
           }
-          // Report USB de Joana: a 57600/1 llegó solo el inicio de la trama. Repetir una vez las mismas condiciones.
+           
           if (!net && assertLines && model.id === "report-lt" && a.link.baudRate === 57600 && a.link.stopBits === 1 && ex.rx === "07" && !retriedPartialReport && !stop()) {
             retriedPartialReport = true;
             progress(`Repitiendo la conexión con espera larga (${linkLabel(a.link)})…`);
