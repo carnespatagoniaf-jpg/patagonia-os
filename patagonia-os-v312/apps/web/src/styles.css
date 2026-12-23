@@ -1585,6 +1585,7 @@ td.ws-concept small { display: block; color: var(--muted); font-size: 12px; marg
 /* Stock (rediseño 2026-11-02): tarjetas que filtran, menú "Más opciones" y margen con color. */
 .ws-header-actions { align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .ws-cards-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ws-cards-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 button.ws-card-button { text-align: left; font: inherit; color: inherit; cursor: pointer; }
 button.ws-card-button:hover { border-color: #c3cad5; }
 .ws-card.bad { background: var(--danger-soft); border-color: #f4c7c2; }
@@ -1604,7 +1605,7 @@ button.ws-card-button:hover { border-color: #c3cad5; }
 .margin-badge.low { background: var(--warn-soft); color: var(--warn); }
 .margin-badge.none { background: var(--danger-soft); color: var(--danger); }
 .num-warn { color: var(--warn); font-weight: 600; }
-@media (max-width: 900px) { .ws-cards-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .ws-cards-4, .ws-cards-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Rentabilidad y Contable (2026-11-02, el dueño: "que le vaya explicando bien"). */
 .acc-tab-help { margin: 0 0 14px; font-size: 13px; max-width: 860px; }
 .acc-todo { margin-bottom: 16px; }
