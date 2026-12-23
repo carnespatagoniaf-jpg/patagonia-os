@@ -300,6 +300,23 @@ button.danger { background: white; color: #b42318; border: 1px solid #f3d0cc; }
 .pos-payment-row select:focus, .pos-payment-row input:focus { outline: none; border-color: #8b1e1e; box-shadow: 0 0 0 3px rgba(139,30,30,.12); }
 .pos-change { font-size: 16px; }
 
+/* Mostrador de carnicería: cifras legibles para quien carga y cobra. */
+.pos-butcher-readable .pos-cart-count { font-size: 16px; }
+.pos-butcher-readable .pos-cart-count strong { font-size: 18px; }
+.pos-butcher-readable .pos-cart-row .name small { font-size: 16px; line-height: 1.35; }
+.pos-butcher-readable .pos-qty-input,
+.pos-butcher-readable .pos-discount-input { font-size: 20px; font-weight: 700; }
+.pos-butcher-readable .pos-line-total { font-size: 21px; }
+.pos-butcher-readable .pos-payment-method-btn { font-size: 16px; }
+.pos-butcher-readable .pos-payment-method-btn kbd { font-size: 13px; }
+.pos-butcher-readable .pos-payment-row input { width: 150px; font-size: 20px; font-weight: 700; }
+.pos-butcher-readable .pos-payment-row .pos-cash-tendered { width: 190px; font-size: 26px; }
+.pos-butcher-readable .pos-cash-tendered::placeholder { font-size: 17px; font-weight: 500; }
+.pos-butcher-readable .pos-change { font-size: 20px; font-variant-numeric: tabular-nums; }
+.panel-title button.sale-config-close { margin-left: auto; min-height: 38px; padding: 7px 12px; color: #8b1e1e; border-color: #e5b6b6; background: #fff7f7; }
+.panel-title button.sale-config-close:hover { background: #fce9e9; border-color: #c77878; }
+.sale-config-close svg { flex: none; }
+
 /* Sticky: con muchos productos la forma de pago, el total y "Cobrar" quedan
    siempre a la vista abajo (SaleTicketPanel, .pos-checkout-dock). */
 .pos-checkout-dock {
@@ -422,6 +439,11 @@ button.danger { background: white; color: #b42318; border: 1px solid #f3d0cc; }
   .page-header.pos-page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
   .pos-checkout-dock .pos-payment-methods { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .pos-checkout-dock .pos-payment-method-btn { padding: 6px 4px; font-size: 12.5px; line-height: 1.2; }
+  .pos-butcher-readable .pos-checkout-dock .pos-payment-method-btn { font-size: 15px; }
+  .pos-butcher-readable .pos-qty-input,
+  .pos-butcher-readable .pos-discount-input { font-size: 18px; }
+  .pos-butcher-readable .pos-line-total,
+  .pos-butcher-readable .pos-change { font-size: 19px; }
   .pos-checkout-dock .pos-payment-method-btn kbd { display: none; }
   .pos-checkout-dock .pos-total-bar { flex-direction: row; flex-wrap: nowrap; align-items: center; text-align: left; padding: 8px 12px; gap: 10px; }
   .pos-checkout-dock .pos-charge-btn kbd { display: none; }

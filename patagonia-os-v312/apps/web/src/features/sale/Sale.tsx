@@ -76,6 +76,16 @@ import type { PriceList } from "../pricing/price-lists";
 import { buildCloseTicket as buildCloseTicketBytes, buildMovementTicket as buildMovementTicketBytes, buildReceiptTicket as buildReceiptTicketBytes } from "./sale-tickets";
 import { type ReceiptLine, type ReceiptState, type MovementReceiptState, STALE_SHIFT_HOURS, formatShiftStart, getAutoPrintEnabled, saveAutoPrintEnabled, loadStoredReceipt, saveStoredReceipt } from "./sale-model";
 
+const LARGE_NUMBERS_KEY = "patagonia-mostrador-large-numbers";
+
+function readLargeNumbers(): boolean {
+  try { return localStorage.getItem(LARGE_NUMBERS_KEY) === "1"; } catch { return false; }
+}
+
+function saveLargeNumbers(enabled: boolean): void {
+  try { localStorage.setItem(LARGE_NUMBERS_KEY, enabled ? "1" : "0"); } catch { /* La preferencia sigue activa hasta cerrar la pantalla. */ }
+}
+
 export function Sale() {
   const { branchId } = useActiveBranch();
   const { profile } = useAuth();
@@ -124,6 +134,7 @@ function SaleForBranch() {
   const [products, setProducts] = usePosSessionValue<Product[]>(`${resourceKey}:products`, isSupabaseConfigured ? [] : demoProducts);
   // Sistema Supermercado (migración 252): los códigos de barras de cada producto, guardados también para leerlos sin internet.
   const supermercado = isSupermercado(profile);
+  const butcherDisplay = companySystem(profile) === "comercial" && !profile?.features?.includes("sin_carniceria");
   const [barcodeList, setBarcodeList] = usePosSessionValue<ProductBarcode[]>(`${resourceKey}:barcodeList`, []);
   useEffect(() => {
     if (!supermercado) return;
@@ -338,6 +349,7 @@ function SaleForBranch() {
   const [thermalPaired, setThermalPaired] = useState(false);
   const [showConfigPanel, setShowConfigPanel] = useState(false);
   const [autoPrintEnabled, setAutoPrintEnabled] = useState<boolean>(() => getAutoPrintEnabled());
+  const [largeNumbers, setLargeNumbers] = useState(readLargeNumbers);
   const [pendingSales, setPendingSales] = useState<PendingSale[]>([]);
   const [syncingOffline, setSyncingOffline] = useState(false);
 
@@ -1657,8 +1669,8 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         )}
         <button
           className="secondary"
-          title="Configuración de impresora y balanza"
-          aria-label="Configuración de impresora y balanza"
+          title="Configuración de Mostrador"
+          aria-label="Configuración de Mostrador"
           onClick={() => setShowConfigPanel((v) => !v)}
           style={{ padding: "10px 12px" }}
         >
@@ -1688,12 +1700,19 @@ Cancelar = es el mismo papel: no cobrar.`)) {
 
       <SaleConfigPanel
         visible={showConfigPanel}
+        onClose={() => setShowConfigPanel(false)}
         branchId={branchId}
         canSeeShiftTotals={canSeeShiftTotals}
         autoPrintEnabled={autoPrintEnabled}
         onAutoPrintChange={(enabled) => {
           setAutoPrintEnabled(enabled);
           saveAutoPrintEnabled(enabled);
+        }}
+        showLargeNumbersOption={butcherDisplay}
+        largeNumbers={largeNumbers}
+        onLargeNumbersChange={(enabled) => {
+          setLargeNumbers(enabled);
+          saveLargeNumbers(enabled);
         }}
         thermalPaired={thermalPaired}
         thermalConnectBusy={thermalConnectBusy}
@@ -1839,6 +1858,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       ) : (
         <div className="pos-grid">
           <SaleTicketPanel
+            largeNumbers={butcherDisplay && largeNumbers}
             stockById={stockById}
             loyaltyDiscount={loyaltyDiscount}
             couponSlot={supermercado ? (
