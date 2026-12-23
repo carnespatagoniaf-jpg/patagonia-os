@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { UserProfile } from "./AuthProvider";
-import { can, canAccessPage, planAllows, profilePlan, type Plan } from "./permissions";
+import { can, canAccessPage, canSellOnAccountFromPos, planAllows, profilePlan, type Plan } from "./permissions";
 
 function owner(plan?: Plan | string): UserProfile {
   return { id: "u", company_id: "c", branch_id: "b", full_name: "Dueño", role: "owner", active: true, plan: plan as Plan };
@@ -111,12 +111,13 @@ describe("pantalla suelta escondida (no:page:<página>, 2026-11-20)", () => {
   });
 });
 
-describe("Venta a cuenta del cajero en Mostrador (companies.features 'clientes_cajero')", () => {
+describe("Clientes del cajero (companies.features 'clientes_cajero')", () => {
   const cashier: UserProfile = { ...owner("estandar"), role: "cashier" };
-  it("el cajero no abre Clientes ni con la función activa", () => {
+  it("el cajero abre Clientes solo con la función activa, sin poder registrar pagos", () => {
     assert.equal(canAccessPage(cashier, "customers"), false);
+    assert.equal(canAccessPage({ ...cashier, features: ["venta_cuenta_mostrador"] }, "customers"), false);
     const on: UserProfile = { ...cashier, features: ["clientes_cajero"] };
-    assert.equal(canAccessPage(on, "customers"), false);
+    assert.equal(canAccessPage(on, "customers"), true);
     assert.equal(can(on, "customers.payments"), false);
   });
   it("no se lo da a otros roles, ni en Básico, ni si se lo sacaron a la persona", () => {
@@ -124,5 +125,21 @@ describe("Venta a cuenta del cajero en Mostrador (companies.features 'clientes_c
     assert.equal(canAccessPage({ ...owner("estandar"), role: "production", features }, "customers"), false);
     assert.equal(canAccessPage({ ...cashier, plan: "basico", features }, "customers"), false);
     assert.equal(canAccessPage({ ...cashier, features, denied_permissions: ["customers.manage"] }, "customers"), false);
+  });
+});
+
+describe("Venta a cuenta en Mostrador (función independiente)", () => {
+  const cashier: UserProfile = { ...owner("estandar"), role: "cashier" };
+  it("una casilla no habilita la otra", () => {
+    assert.equal(canSellOnAccountFromPos({ ...cashier, features: ["clientes_cajero"] }), false);
+    assert.equal(canAccessPage({ ...cashier, features: ["venta_cuenta_mostrador"] }, "customers"), false);
+    assert.equal(canSellOnAccountFromPos({ ...cashier, features: ["venta_cuenta_mostrador"] }), true);
+    assert.equal(canSellOnAccountFromPos({ ...cashier, features: ["clientes_cajero", "venta_cuenta_mostrador"] }), true);
+  });
+  it("respeta rol, plan, permisos y sistema", () => {
+    assert.equal(canSellOnAccountFromPos({ ...cashier, plan: "basico", features: ["venta_cuenta_mostrador"] }), false);
+    assert.equal(canSellOnAccountFromPos({ ...cashier, features: ["venta_cuenta_mostrador"], denied_permissions: ["pos.sell"] }), false);
+    assert.equal(canSellOnAccountFromPos({ ...cashier, features: ["venta_cuenta_mostrador", "sin_carniceria"] }), false);
+    assert.equal(canSellOnAccountFromPos({ ...cashier, role: "manager", features: ["venta_cuenta_mostrador"] }), false);
   });
 });

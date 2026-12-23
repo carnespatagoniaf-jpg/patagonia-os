@@ -10,7 +10,7 @@ import { isSupabaseConfigured } from "../../lib/supabase";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { hasScaleFlag, SCALE_FLAG } from "../scales/scale-flags";
-import { can, companySystem, deliveryEnabled, isSupermercado, planAllows } from "../auth/permissions";
+import { can, canSellOnAccountFromPos, companySystem, deliveryEnabled, isSupermercado, planAllows } from "../auth/permissions";
 import { barcodeMap, type ProductBarcode } from "../products/barcode-scan";
 import { listBarcodes } from "../products/barcodes-service";
 import { readRegisterNo, saveRegisterNo } from "./register-no";
@@ -192,10 +192,7 @@ function SaleForBranch() {
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const accountSaleEnabled = Boolean(isSupabaseConfigured && profile?.features?.includes("clientes_cajero")
-    && !profile?.features?.includes("no:customers.manage") && can(profile, "pos.sell")
-    && companySystem(profile) === "comercial" && !profile?.features?.includes("sin_carniceria")
-    && planAllows(profile, "estandar") && ["cashier", "owner", "admin"].includes(profile?.role ?? ""));
+  const accountSaleEnabled = isSupabaseConfigured && canSellOnAccountFromPos(profile);
   const [accountMode, setAccountMode] = useState(false);
   const [accountCustomers, setAccountCustomers] = useState<PosAccountCustomer[]>([]);
   const [accountCustomerId, setAccountCustomerId] = useState("");

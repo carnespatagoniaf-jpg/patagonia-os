@@ -315,6 +315,11 @@ export function deliveryEnabled(profile: UserProfile | null): boolean {
   return Boolean(profile?.features?.includes("delivery") && profile.features.includes("pedidos"));
 }
 
+/** Con la función clientes_cajero, el cajero entra a Clientes para consultar y cargar ventas a cuenta. */
+function cashierCustomers(profile: UserProfile, permission: Permission): boolean {
+  return permission === "customers.manage" && profile.role === "cashier" && Boolean(profile.features?.includes("clientes_cajero"));
+}
+
 export function can(profile: UserProfile | null, permission: Permission) {
   if (!profile) return false;
   const minPlan = PERMISSION_MIN_PLAN[permission];
@@ -322,7 +327,7 @@ export function can(profile: UserProfile | null, permission: Permission) {
   const onlyPlan = PERMISSION_ONLY_PLAN[permission];
   if (onlyPlan && profilePlan(profile) !== onlyPlan) return false;
   const permissions = rolePermissions[profile.role];
-  const grantedByRole = permissions.includes("*") || permissions.includes(permission);
+  const grantedByRole = permissions.includes("*") || permissions.includes(permission) || cashierCustomers(profile, permission);
   if (!grantedByRole) return false;
   // Empresa que no usa una pantalla (ej. La primera, fiambres: sin Despiece ni Recetas): companies.features
   // "no:<permiso>" se lo saca a TODOS sus usuarios, también a los que se creen después.
@@ -341,6 +346,14 @@ export function can(profile: UserProfile | null, permission: Permission) {
   if (isSupermercado(profile) && SUPERMERCADO_HIDDEN.includes(permission)) return false;
   // denied_permissions solo puede sacar permisos que el rol ya daba, nunca agregar.
   return !profile.denied_permissions?.includes(permission);
+}
+
+/** Casilla independiente de Clientes: habilita la venta a cuenta dentro de Mostrador. */
+export function canSellOnAccountFromPos(profile: UserProfile | null): boolean {
+  return Boolean(profile?.features?.includes("venta_cuenta_mostrador")
+    && can(profile, "pos.sell") && companySystem(profile) === "comercial"
+    && !profile.features.includes("sin_carniceria") && planAllows(profile, "estandar")
+    && ["cashier", "owner", "admin"].includes(profile.role));
 }
 
 /** Permiso requerido para cada página del menú — fuente única de verdad para el tipo Page. */
