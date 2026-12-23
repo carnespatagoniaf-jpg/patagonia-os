@@ -54,7 +54,7 @@ export function ReceiptView({ receipt, branchName, thermalPrintBusy, onPrint, on
       ) : (
         <div className="ticket-header">
           <strong>{branchName}</strong>
-          <p>Comprobante interno · no válido como factura</p>
+          <p>{receipt.accountSale ? "Venta a cuenta · importe pendiente" : "Comprobante interno"} · no válido como factura</p>
           <p>{new Date(receipt.soldAt).toLocaleString("es-AR", { hourCycle: "h23" })}</p>
           {receipt.pending && <p className="no-print" style={{ color: "#8a4b00", fontWeight: 700 }}>⏳ Guardada sin conexión, pendiente de subir</p>}
         </div>
@@ -81,7 +81,7 @@ export function ReceiptView({ receipt, branchName, thermalPrintBusy, onPrint, on
         </p>
       )}
       <div className="ticket-total"><span>TOTAL</span><strong>{formatMoney(receipt.total)}</strong></div>
-      {receipt.paymentSummary && <p className="ticket-line-sm">Pago: {receipt.paymentSummary}</p>}
+      {receipt.paymentSummary && <p className="ticket-line-sm">{receipt.accountSale ? "Pendiente" : "Pago"}: {receipt.paymentSummary}</p>}
       {receipt.amountTendered !== null && (
         <p className="ticket-line-sm">
           Recibido {formatMoney(receipt.amountTendered)} · Vuelto {formatMoney(Math.max(receipt.change ?? 0, 0))}
@@ -133,8 +133,9 @@ export const MovementReceiptView = forwardRef<HTMLDivElement, {
   );
 });
 
-export function CloseSummaryView({ summary, accounts, adjustments, vales, supplierPayments, scaleControl, detail, reconcileInput, onReconcileChange, thermalPrintBusy, onThermalPrint, onPrint }: {
+export function CloseSummaryView({ summary, accountSales, accounts, adjustments, vales, supplierPayments, scaleControl, detail, reconcileInput, onReconcileChange, thermalPrintBusy, onThermalPrint, onPrint }: {
   summary: CloseShiftResult;
+  accountSales?: { count: number; total: number };
   /** Control de balanza guardado en el cierre (migración 104), si se cargó. */
   scaleControl?: ScaleControlState | null;
   accounts: TreasuryAccount[];
@@ -162,7 +163,8 @@ export function CloseSummaryView({ summary, accounts, adjustments, vales, suppli
         </div>
       </div>
       <p className="muted print-only-header">Cerrado {ticketDateTime(summary.closedAt)}</p>
-      <p><strong>Total del turno: {formatMoney(summary.total)}</strong></p>
+      <p><strong>Total cobrado en el turno: {formatMoney(summary.total)}</strong></p>
+      {accountSales && <p>Ventas a cuenta ({accountSales.count}): <strong>{formatMoney(accountSales.total)}</strong> · pendientes, fuera del arqueo.</p>}
       <div className="panel" style={{ padding: 14, marginBottom: 16 }}>
         <p className="muted" style={{ margin: 0, marginBottom: 6, fontWeight: 800, textTransform: "uppercase", fontSize: 12 }}>Arqueo de caja</p>
         {summary.breakdown && (

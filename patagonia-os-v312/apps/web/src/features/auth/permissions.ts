@@ -315,9 +315,7 @@ export function deliveryEnabled(profile: UserProfile | null): boolean {
   return Boolean(profile?.features?.includes("delivery") && profile.features.includes("pedidos"));
 }
 
-/** companies.features 'clientes_cajero' (migración 294, Súper carnes luma 14/12/2026): el cajero también entra a Clientes
- * para ver la cuenta corriente y cargar ventas a cuenta. Pagos (customers.payments) no: eso sigue siendo del dueño.
- * La base ya lo permitía (las RPC de clientes no piden rol; editar o borrar ventas y pagos sí pide dueño/admin). */
+/** Con la función clientes_cajero, el cajero entra a Clientes para consultar y cargar ventas a cuenta. */
 function cashierCustomers(profile: UserProfile, permission: Permission): boolean {
   return permission === "customers.manage" && profile.role === "cashier" && Boolean(profile.features?.includes("clientes_cajero"));
 }
@@ -348,6 +346,14 @@ export function can(profile: UserProfile | null, permission: Permission) {
   if (isSupermercado(profile) && SUPERMERCADO_HIDDEN.includes(permission)) return false;
   // denied_permissions solo puede sacar permisos que el rol ya daba, nunca agregar.
   return !profile.denied_permissions?.includes(permission);
+}
+
+/** Casilla independiente de Clientes: habilita la venta a cuenta dentro de Mostrador. */
+export function canSellOnAccountFromPos(profile: UserProfile | null): boolean {
+  return Boolean(profile?.features?.includes("venta_cuenta_mostrador")
+    && can(profile, "pos.sell") && companySystem(profile) === "comercial"
+    && !profile.features.includes("sin_carniceria") && planAllows(profile, "estandar")
+    && ["cashier", "owner", "admin"].includes(profile.role));
 }
 
 /** Permiso requerido para cada página del menú — fuente única de verdad para el tipo Page. */

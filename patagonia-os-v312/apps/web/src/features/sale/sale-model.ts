@@ -112,6 +112,7 @@ export interface ReceiptLine {
 }
 
 export interface ReceiptState {
+  accountSale?: boolean;
   items: ReceiptLine[];
   saleDiscount: number;
   saleSurcharge: number;

@@ -14,7 +14,7 @@ import { pricePer100g } from "../products/fiambreria";
 // medios de pago y barra de cobro. Es solo vista: el estado vive en
 // useSaleTicket y el cobro (checkout) en Sale.tsx.
 
-export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, couponSlot, loyaltyDiscount = 0, priceLists = [], stockById = null, pointAccountId = null, qrAccountId = null }: {
+export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, couponSlot, accountMode = false, accountCustomerName, accountSlot, loyaltyDiscount = 0, priceLists = [], stockById = null, pointAccountId = null, qrAccountId = null }: {
   ticket: SaleTicket;
   accounts: TreasuryAccount[];
   busy: boolean;
@@ -27,6 +27,9 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
   loyaltySlot?: ReactNode;
   /** Cupón (Supermercado, migración 265). */
   couponSlot?: ReactNode;
+  accountMode?: boolean;
+  accountCustomerName?: string;
+  accountSlot?: ReactNode;
   loyaltyDiscount?: number;
   /** Listas que se eligen en Mostrador (sin zonas): cada renglón dice la suya y se puede cambiar. */
   priceLists?: Array<{ id: string; name: string }>;
@@ -392,7 +395,8 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
         {/* Forma de pago + factura + total quedan fijos abajo (sticky): con muchos
             productos no hace falta bajar para elegir cómo paga ni para cobrar. */}
         <div className="pos-checkout-dock" ref={dockRef}>
-        <div className="pos-payment-card">
+        {accountSlot}
+        <div className="pos-payment-card" style={accountMode ? { display: "none" } : undefined}>
           {/* "Dividir el pago" va en el mismo renglón que el título: así la parte fija de abajo
               ocupa un renglón menos y le deja lugar al ticket. */}
           <div className="pos-payment-head">
@@ -517,19 +521,19 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
           )}
         </div>
 
-        {invoiceSlot}
+        {!accountMode && invoiceSlot}
         {confirmCharge && (
           <p className="pos-confirm-banner">
-            Vas a cobrar {formatMoney(total)} con{" "}
+            {accountMode ? `Vas a cargar ${formatMoney(total)} a la cuenta de ${accountCustomerName ?? "este cliente"}. No se cobra ahora.` : <>Vas a cobrar {formatMoney(total)} con{" "}
             {isSplit
               ? payments.map((p) => accounts.find((a) => a.id === p.accountId)?.name ?? "-").join(" + ")
-              : singleAccount?.name}
-            . Apretá Enter de nuevo (o tocá el botón) para confirmar -- Esc para elegir otro medio.
+              : singleAccount?.name}</>}
+            . Apretá Enter de nuevo (o tocá el botón) para confirmar.
           </p>
         )}
         <div className="pos-total-bar">
           <div>
-            <p className="pos-total-label">Total a cobrar</p>
+            <p className="pos-total-label">{accountMode ? "Total a cuenta" : "Total a cobrar"}</p>
             <strong className="pos-total-value">{formatMoney(total)}</strong>
             {!hasAdjustment && Math.abs(grossTotal - total) >= 0.005 && <p className="pos-total-label">Suma {formatMoneyCents(grossTotal)}, redondeado al peso</p>}
           </div>
@@ -540,7 +544,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
             onClick={onCheckout}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onCheckout(); } }}
           >
-            {busy ? "Cobrando…" : confirmCharge ? (<>Confirmar cobro <kbd>Enter</kbd></>) : (<>Cobrar <kbd>Enter</kbd></>)}
+            {busy ? "Guardando…" : accountMode ? confirmCharge ? (<>Confirmar venta a cuenta <kbd>Enter</kbd></>) : (<>Venta a cuenta <kbd>Enter</kbd></>) : confirmCharge ? (<>Confirmar cobro <kbd>Enter</kbd></>) : (<>Cobrar <kbd>Enter</kbd></>)}
           </button>
         </div>
         </div>
