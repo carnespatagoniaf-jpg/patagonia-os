@@ -44,7 +44,7 @@ export function buildReceiptTicket(receiptToPrint: ReceiptState, branchName?: st
     for (const l of rest.slice(1)) t.line(l);
     t.separator("-", settings.lineWidth);
   } else {
-    t.align("center").bold(true).line("COMPROBANTE INTERNO").bold(false);
+    t.align("center").bold(true).line(receiptToPrint.accountSale ? "VENTA A CUENTA" : "COMPROBANTE INTERNO").bold(false);
     // Sin factura, el papel lo tiene que decir (es lo que se lleva el cliente).
     t.line("NO VÁLIDO COMO FACTURA");
     if (branchName) t.line(branchName);
@@ -63,7 +63,7 @@ export function buildReceiptTicket(receiptToPrint: ReceiptState, branchName?: st
   t.bodySize(settings, false);
   t.bold(true).doubleSize(true).line(`TOTAL ${formatMoney(receiptToPrint.total)}`).doubleSize(false).bold(false);
   t.bodySize(settings, true);
-  if (receiptToPrint.paymentSummary) t.line(`Pago: ${receiptToPrint.paymentSummary}`);
+  if (receiptToPrint.paymentSummary) t.line(`${receiptToPrint.accountSale ? "Pendiente" : "Pago"}: ${receiptToPrint.paymentSummary}`);
   if (receiptToPrint.amountTendered !== null) {
     t.line(`Recibido: ${formatMoney(receiptToPrint.amountTendered)}  Vuelto: ${formatMoney(Math.max(receiptToPrint.change ?? 0, 0))}`);
   }
