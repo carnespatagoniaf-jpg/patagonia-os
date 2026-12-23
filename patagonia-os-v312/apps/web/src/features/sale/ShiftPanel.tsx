@@ -699,6 +699,7 @@ export interface ShiftPanelProps {
 
   activeSalesCount: number;
   shiftTotal: number;
+  accountSales?: { count: number; total: number };
   shiftSales: PosShiftSale[];
   showShiftTotals: boolean;
   onToggleShiftTotals: () => void;
@@ -819,13 +820,17 @@ export function ShiftPanel(p: ShiftPanelProps) {
       {canSeeShiftTotals && p.showShiftTotals && (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 16 }}>
           <div style={{ background: "#f8f9fb", borderRadius: 12, padding: "12px 14px" }}>
-            <p className="muted" style={{ margin: 0, fontSize: 12 }}>Ventas</p>
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>Ventas cobradas</p>
             <strong style={{ fontSize: 22 }}>{p.activeSalesCount}</strong>
           </div>
           <div style={{ background: "#f8f9fb", borderRadius: 12, padding: "12px 14px" }}>
-            <p className="muted" style={{ margin: 0, fontSize: 12 }}>Acumulado</p>
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>Total cobrado</p>
             <strong style={{ fontSize: 22 }}>{formatMoney(p.shiftTotal)}</strong>
           </div>
+          {p.accountSales && <div style={{ background: "#f8f9fb", borderRadius: 12, padding: "12px 14px", gridColumn: "1 / -1" }}>
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>Ventas a cuenta ({p.accountSales.count}) · pendientes, fuera del arqueo</p>
+            <strong style={{ fontSize: 22 }}>{formatMoney(p.accountSales.total)}</strong>
+          </div>}
         </div>
       )}
 

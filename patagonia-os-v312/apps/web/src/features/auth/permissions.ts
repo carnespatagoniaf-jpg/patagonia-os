@@ -315,13 +315,6 @@ export function deliveryEnabled(profile: UserProfile | null): boolean {
   return Boolean(profile?.features?.includes("delivery") && profile.features.includes("pedidos"));
 }
 
-/** companies.features 'clientes_cajero' (migración 294, Súper carnes luma 14/12/2026): el cajero también entra a Clientes
- * para ver la cuenta corriente y cargar ventas a cuenta. Pagos (customers.payments) no: eso sigue siendo del dueño.
- * La base ya lo permitía (las RPC de clientes no piden rol; editar o borrar ventas y pagos sí pide dueño/admin). */
-function cashierCustomers(profile: UserProfile, permission: Permission): boolean {
-  return permission === "customers.manage" && profile.role === "cashier" && Boolean(profile.features?.includes("clientes_cajero"));
-}
-
 export function can(profile: UserProfile | null, permission: Permission) {
   if (!profile) return false;
   const minPlan = PERMISSION_MIN_PLAN[permission];
@@ -329,7 +322,7 @@ export function can(profile: UserProfile | null, permission: Permission) {
   const onlyPlan = PERMISSION_ONLY_PLAN[permission];
   if (onlyPlan && profilePlan(profile) !== onlyPlan) return false;
   const permissions = rolePermissions[profile.role];
-  const grantedByRole = permissions.includes("*") || permissions.includes(permission) || cashierCustomers(profile, permission);
+  const grantedByRole = permissions.includes("*") || permissions.includes(permission);
   if (!grantedByRole) return false;
   // Empresa que no usa una pantalla (ej. La primera, fiambres: sin Despiece ni Recetas): companies.features
   // "no:<permiso>" se lo saca a TODOS sus usuarios, también a los que se creen después.

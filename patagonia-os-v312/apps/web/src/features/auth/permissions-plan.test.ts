@@ -111,12 +111,12 @@ describe("pantalla suelta escondida (no:page:<página>, 2026-11-20)", () => {
   });
 });
 
-describe("Clientes para los cajeros (companies.features 'clientes_cajero', migración 294)", () => {
+describe("Venta a cuenta del cajero en Mostrador (companies.features 'clientes_cajero')", () => {
   const cashier: UserProfile = { ...owner("estandar"), role: "cashier" };
-  it("sin la pantalla a pedido el cajero no ve Clientes; con ella sí, pero no los pagos", () => {
+  it("el cajero no abre Clientes ni con la función activa", () => {
     assert.equal(canAccessPage(cashier, "customers"), false);
     const on: UserProfile = { ...cashier, features: ["clientes_cajero"] };
-    assert.equal(canAccessPage(on, "customers"), true);
+    assert.equal(canAccessPage(on, "customers"), false);
     assert.equal(can(on, "customers.payments"), false);
   });
   it("no se lo da a otros roles, ni en Básico, ni si se lo sacaron a la persona", () => {

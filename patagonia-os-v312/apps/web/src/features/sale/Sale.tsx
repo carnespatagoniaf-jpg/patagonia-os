@@ -32,6 +32,7 @@ import { useEmployees } from "../employees/useEmployees";
 import { valeReceiptDetail, type MerchandiseValeDone } from "./merchandise-vale";
 import { deletePosShiftOutflow, getEmployeeDiscount, listPosShiftVales, type PosShiftVale } from "../employees/employees-service";
 import { createPosSale, type CreatePosSaleInput } from "./sale-service";
+import { createPosAccountSale, listPosAccountCustomers, listPosAccountSales, type PosAccountCustomer } from "./pos-account-sale-service";
 import { repeatedPaperTime } from "../scales/sale/scale-sale-service";
 import { authorizeInvoices, getFiscalSettings, getInvoice, invoicePrintFrom, requestInvoice, type FiscalSettings } from "../invoicing/invoicing-service";
 import { emptyInvoiceDraft, invoiceDraftError, toOfflineInvoiceDraft, type InvoiceDraft } from "../invoicing/invoicing-view";
@@ -191,6 +192,34 @@ function SaleForBranch() {
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const accountSaleEnabled = Boolean(isSupabaseConfigured && profile?.features?.includes("clientes_cajero")
+    && !profile?.features?.includes("no:customers.manage") && can(profile, "pos.sell")
+    && companySystem(profile) === "comercial" && !profile?.features?.includes("sin_carniceria")
+    && planAllows(profile, "estandar") && ["cashier", "owner", "admin"].includes(profile?.role ?? ""));
+  const [accountMode, setAccountMode] = useState(false);
+  const [accountCustomers, setAccountCustomers] = useState<PosAccountCustomer[]>([]);
+  const [accountCustomerId, setAccountCustomerId] = useState("");
+  const [accountSearch, setAccountSearch] = useState("");
+  const [accountCustomersLoading, setAccountCustomersLoading] = useState(false);
+  const [accountCustomersError, setAccountCustomersError] = useState(false);
+  const accountSaleBusyRef = useRef(false);
+  const accountSaleStorageKey = `pos-account-sale:${profile?.company_id ?? ""}:${profile?.id ?? ""}:${branchId ?? ""}`;
+  const accountSaleKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
+  useEffect(() => {
+    if (!accountMode || !accountSaleEnabled || !branchId) return;
+    let active = true;
+    setAccountCustomersLoading(true);
+    setAccountCustomersError(false);
+    void listPosAccountCustomers(branchId).then((rows) => { if (active) setAccountCustomers(rows); })
+      .catch((err) => { if (active) { setAccountCustomersError(true); setMessage(err instanceof Error ? err.message : "No se pudieron cargar los clientes."); } })
+      .finally(() => { if (active) setAccountCustomersLoading(false); });
+    return () => { active = false; };
+  }, [accountMode, accountSaleEnabled, branchId]);
+  const accountCustomer = accountCustomers.find((c) => c.id === accountCustomerId) ?? null;
+  const accountMatches = accountCustomers.filter((c) => {
+    const q = accountSearch.trim().toLocaleLowerCase("es-AR");
+    return c.branchId === branchId && (!q || [c.name, String(c.number ?? ""), c.phone ?? ""].some((value) => value.toLocaleLowerCase("es-AR").includes(q)));
+  });
 
   const scope = { companyId: profile?.company_id ?? "", branchId: branchId ?? "", registerNo: shiftRegister ?? 1 };
   const scopeKey = posScopeKey(scope);
@@ -199,6 +228,8 @@ function SaleForBranch() {
   const setShift = (value: PosShift | null) => posSession.confirm(scope, value);
   const [shiftLoading, setShiftLoading] = useState(isSupabaseConfigured && knownShift === undefined);
   const [shiftSales, setShiftSales] = useState<PosShiftSale[]>([]);
+  const [accountShiftSales, setAccountShiftSales] = useState({ count: 0, total: 0 });
+  const [closedAccountSales, setClosedAccountSales] = useState({ count: 0, total: 0 });
   const [showShiftMovements, setShowShiftMovements] = useState(false);
   // PIN para revelar "Ver movimientos" / "Ver movimientos de caja" -- ver
   // company-settings-service.ts. null = todavía no se cargó o no hay
@@ -468,12 +499,14 @@ function SaleForBranch() {
       const open = posSession.shift(scope);
       // El turno se muestra aunque después falle traer sus ventas (nunca "Abrir turno" con uno abierto).
       if (open) {
-        const [sales, adjustments, vales] = await Promise.all([listPosShiftSales(open.id), listPosShiftAdjustments(open.id), listPosShiftVales(open.id)]);
+        const [sales, adjustments, vales, accountSales] = await Promise.all([listPosShiftSales(open.id), listPosShiftAdjustments(open.id), listPosShiftVales(open.id), accountSaleEnabled ? listPosAccountSales(open.id) : Promise.resolve({ count: 0, total: 0 })]);
         setShiftSales(sales);
+        setAccountShiftSales(accountSales);
         setCajaAdjustments(adjustments);
         setPosShiftVales(vales);
       } else {
         setShiftSales([]);
+        setAccountShiftSales({ count: 0, total: 0 });
         setCajaAdjustments([]);
         setPosShiftVales([]);
       }
@@ -780,6 +813,7 @@ function SaleForBranch() {
     if (!isSupabaseConfigured) {
       setShift({ id: "demo-shift", openedAt: new Date().toISOString(), openingCash, cashierName: openCashierName.trim() || null });
       setShiftSales([]);
+      setAccountShiftSales({ count: 0, total: 0 });
       setOpeningCashInput("");
       return;
     }
@@ -835,6 +869,10 @@ function SaleForBranch() {
 
   async function checkout() {
     if (cart.length === 0 || !shift) return;
+    if (accountMode) {
+      await checkoutAccountSale();
+      return;
+    }
     const orderBeingCharged = chargingOrder;
     // Etiquetas de una Systel sin su TOTAL: todavía no se sabe qué precio cobró la balanza.
     if (cart.some((l) => l.scalePending)) {
@@ -1247,6 +1285,74 @@ Cancelar = es el mismo papel: no cobrar.`)) {
     }
   }
 
+  async function checkoutAccountSale() {
+    if (accountSaleBusyRef.current || !shift || !branchId) return;
+    if (!accountSaleEnabled) { setMessage("Venta a cuenta no habilitada para esta empresa."); return; }
+    if (!accountCustomer) { setMessage("Elegí un cliente existente para esta venta a cuenta."); return; }
+    if (chargingOrder || invoiceDraft.wanted || cart.some((line) => line.source || line.scalePending || line.scaleAmount !== undefined || line.scaleTicket || line.scalePaper || line.packageCode || line.detailOf)) {
+      setMessage("Este ticket especial no admite venta a cuenta. Armá un ticket común sin pedido, factura ni balanza.");
+      return;
+    }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setMessage("La venta a cuenta necesita conexión. El ticket y el cliente siguen seleccionados para reintentar.");
+      return;
+    }
+    if (!confirmCharge) { setMessage(""); setConfirmCharge(true); return; }
+    setConfirmCharge(false);
+    const items = cart.map((line) => ({
+      productId: line.kind === "product" ? line.productId : undefined,
+      description: line.kind === "manual" ? line.name : undefined,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      discountAmount: parseAmount(itemDiscounts[line.key] || "0") || 0
+    }));
+    const fingerprint = JSON.stringify([accountCustomer.id, branchId, shift.id, items, saleDiscountValue, saleSurchargeValue, total]);
+    if (!accountSaleKeyRef.current && typeof sessionStorage !== "undefined") {
+      try { accountSaleKeyRef.current = JSON.parse(sessionStorage.getItem(accountSaleStorageKey) ?? "null"); } catch { accountSaleKeyRef.current = null; }
+    }
+    if (accountSaleKeyRef.current?.fingerprint !== fingerprint) accountSaleKeyRef.current = { fingerprint, key: crypto.randomUUID() };
+    try { sessionStorage.setItem(accountSaleStorageKey, JSON.stringify(accountSaleKeyRef.current)); } catch { /* La clave sigue viva en esta pestaña. */ }
+    accountSaleBusyRef.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      const saved = await createPosAccountSale({
+        customerId: accountCustomer.id, branchId, posShiftId: shift.id, items,
+        adjustment: saleSurchargeValue - saleDiscountValue, total,
+        idempotencyKey: accountSaleKeyRef.current.key
+      });
+      const receipt: ReceiptState = {
+        accountSale: true,
+        items: cart.map((line) => ({ name: line.name, unit: line.unit, quantity: line.quantity, unitPrice: line.unitPrice, discountAmount: parseAmount(itemDiscounts[line.key] || "0") || 0 })),
+        saleDiscount: saleDiscountValue, saleSurcharge: saleSurchargeValue, total,
+        soldAt: new Date().toISOString(), paymentSummary: accountCustomer.name,
+        amountTendered: null, change: null
+      };
+      const customerName = accountCustomer.name;
+      accountSaleKeyRef.current = null;
+      try { sessionStorage.removeItem(accountSaleStorageKey); } catch { /* La venta ya quedó registrada. */ }
+      setReceipt(receipt);
+      setMovementReceipt(null);
+      clearTicket();
+      if (saved.repeated) void reloadProducts();
+      else setProducts((current) => applySoldToStock(current, items));
+      setAccountMode(false);
+      setAccountCustomerId("");
+      setAccountSearch("");
+      setMessage(`Venta a cuenta registrada para ${customerName}: ${formatMoney(total)} pendientes. No se cobró dinero.`);
+      void autoPrintReceipt(receipt).catch(() => setMessage(`Venta a cuenta registrada para ${customerName}: ${formatMoney(total)} pendientes. No se pudo imprimir el ticket.`));
+      void refreshAfterSale(shift.id);
+      void listPosAccountSales(shift.id).then(setAccountShiftSales).catch(() => undefined);
+    } catch (err) {
+      setMessage(isRetryableError(err)
+        ? "No se pudo confirmar si la venta llegó al servidor. Conservamos ticket y cliente: reintentá con conexión; no se duplicará el cargo."
+        : err instanceof Error ? err.message : "No se pudo registrar la venta a cuenta.");
+    } finally {
+      accountSaleBusyRef.current = false;
+      setBusy(false);
+    }
+  }
+
   /** Devuelve el error para mostrar en el formulario de anular, o null si anuló. */
   async function handleVoidSale(saleId: string, reason: string, authPin: string | null): Promise<string | null> {
     setMessage("");
@@ -1308,6 +1414,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         return;
       }
       const detailSnapshot = activeShiftSales;
+      const accountSalesSnapshot = accountSaleEnabled ? await listPosAccountSales(shift.id) : { count: 0, total: 0 };
       const adjustmentsSnapshot = cajaAdjustments;
       const valesSnapshot = posShiftVales;
       const closingShiftId = shift.id;
@@ -1318,6 +1425,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       const result = await closePosShift(shift.id, countedCash);
       setShift(null);
       setCloseSummary(result);
+      setClosedAccountSales(accountSalesSnapshot);
       // Los dos son informativos y van en paralelo: si fallan no tapan el cierre, que ya está hecho.
       const [control, supplierPayments] = await Promise.all([
         getScaleControl(closingShiftId).catch(() => null), // base sin la migración 104
@@ -1741,6 +1849,49 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             ) : undefined}
             loyaltySlot={loyaltyOn ? <LoyaltyCajaPanel settings={loyaltySettings} selection={loyalty} ticketTotal={ticket.totalBeforeLoyalty} onChange={setLoyalty} /> : undefined}
             ticket={ticket}
+            accountMode={accountMode}
+            accountCustomerName={accountCustomer?.name}
+            accountSlot={accountSaleEnabled ? (
+              <div className="panel" style={{ padding: 12, marginBottom: 12 }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700 }}>
+                  <input type="checkbox" checked={accountMode} disabled={busy} onChange={(event) => { setAccountMode(event.target.checked); setConfirmCharge(false); }} />
+                  Venta a cuenta
+                </label>
+                {accountMode && (
+                  <div style={{ marginTop: 10 }}>
+                    <p className="muted" style={{ margin: "0 0 8px" }}>Se suma a la deuda del cliente. No se cobra ahora.</p>
+                    {accountCustomer ? (
+                      <p><strong>Cliente: {accountCustomer.name}{accountCustomer.number ? ` · N.º ${accountCustomer.number}` : ""}</strong>{" "}
+                        <button type="button" className="secondary" disabled={busy} onClick={() => { setAccountCustomerId(""); setConfirmCharge(false); }}>Cambiar o quitar</button>
+                      </p>
+                    ) : (
+                      <>
+                        <input aria-label="Buscar cliente para venta a cuenta" placeholder="Buscar por nombre, número o teléfono" value={accountSearch}
+                          onChange={(event) => setAccountSearch(event.target.value)} disabled={busy} />
+                        {accountCustomersLoading && <p className="muted">Cargando clientes…</p>}
+                        {!accountCustomersLoading && !accountCustomersError && (
+                          <>
+                            <p className="muted" style={{ margin: "8px 0 4px", fontSize: 12 }}>
+                              {accountSearch.trim() ? `${accountMatches.length} clientes encontrados` : `Clientes de esta sucursal (${accountMatches.length})`}
+                            </p>
+                            {accountMatches.length === 0 && <p className="muted">{accountSearch.trim() ? "No se encontraron clientes." : "No hay clientes activos en esta sucursal."}</p>}
+                            <div style={{ maxHeight: "min(30vh, 240px)", overflowY: "auto" }}>
+                              {accountMatches.map((customer) => (
+                                <button type="button" className="secondary" key={customer.id} disabled={busy}
+                                  style={{ display: "block", width: "100%", marginTop: 5, textAlign: "left" }}
+                                  onClick={() => { setAccountCustomerId(customer.id); setAccountSearch(""); setConfirmCharge(false); }}>
+                                  {customer.name}{customer.number ? ` · N.º ${customer.number}` : ""}{customer.phone ? ` · ${customer.phone}` : ""}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : undefined}
             accounts={accounts}
             busy={busy}
             onCheckout={checkout}
@@ -1788,6 +1939,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             adjust={adjust}
             activeSalesCount={activeShiftSales.length}
             shiftTotal={shiftTotal}
+            accountSales={accountSaleEnabled ? accountShiftSales : undefined}
             shiftSales={shiftSales}
             showShiftTotals={showShiftTotals}
             onToggleShiftTotals={() => setShowShiftTotals((v) => !v)}
@@ -1921,6 +2073,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       {closeSummary && (!strictBlindClose || closeRevealed) && (
         <CloseSummaryView
           summary={closeSummary}
+          accountSales={accountSaleEnabled ? closedAccountSales : undefined}
           accounts={accounts}
           adjustments={closeAdjustments}
           vales={closeVales}
