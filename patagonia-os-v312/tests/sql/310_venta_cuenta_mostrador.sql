@@ -2,7 +2,7 @@
 begin;
 
 insert into companies (id,name,client_number,plan,features) values
- ('00000000-0000-0000-0000-0000000310c1','Carnicería 310',99310,'full',array['clientes_cajero']),
+ ('00000000-0000-0000-0000-0000000310c1','Carnicería 310',99310,'full',array['clientes_cajero','venta_cuenta_mostrador']),
  ('00000000-0000-0000-0000-0000000310c2','Otra 310',99311,'full',array['clientes_cajero']);
 insert into branches (id,company_id,name) values
  ('00000000-0000-0000-0000-0000000310b1','00000000-0000-0000-0000-0000000310c1','Centro'),

@@ -7,7 +7,7 @@ export interface PosAccountCustomer { id: string; branchId: string; number: numb
 export async function listPosAccountCustomers(branchId: string): Promise<PosAccountCustomer[]> {
   if (!supabase) return [];
   const { data, error } = await fetchAllPages<{ id: string; branch_id: string; number: number | null; name: string; phone: string | null }>((from, to) =>
-    supabase!.from("customers").select("id,branch_id,number,name,phone").eq("branch_id", branchId).eq("active", true).order("name").order("id").range(from, to)
+    supabase!.rpc("list_pos_account_customers", { p_branch_id: branchId }).range(from, to)
   );
   if (error) throw toError(error);
   return (data ?? []).map((row) => ({ id: row.id, branchId: row.branch_id, number: row.number, name: row.name, phone: row.phone }));
