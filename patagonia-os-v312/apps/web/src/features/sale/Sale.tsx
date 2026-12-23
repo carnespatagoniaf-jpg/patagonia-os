@@ -201,6 +201,7 @@ function SaleForBranch() {
   const [accountCustomerId, setAccountCustomerId] = useState("");
   const [accountSearch, setAccountSearch] = useState("");
   const [accountCustomersLoading, setAccountCustomersLoading] = useState(false);
+  const [accountCustomersError, setAccountCustomersError] = useState(false);
   const accountSaleBusyRef = useRef(false);
   const accountSaleStorageKey = `pos-account-sale:${profile?.company_id ?? ""}:${profile?.id ?? ""}:${branchId ?? ""}`;
   const accountSaleKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
@@ -208,16 +209,17 @@ function SaleForBranch() {
     if (!accountMode || !accountSaleEnabled || !branchId) return;
     let active = true;
     setAccountCustomersLoading(true);
+    setAccountCustomersError(false);
     void listPosAccountCustomers(branchId).then((rows) => { if (active) setAccountCustomers(rows); })
-      .catch((err) => { if (active) setMessage(err instanceof Error ? err.message : "No se pudieron cargar los clientes."); })
+      .catch((err) => { if (active) { setAccountCustomersError(true); setMessage(err instanceof Error ? err.message : "No se pudieron cargar los clientes."); } })
       .finally(() => { if (active) setAccountCustomersLoading(false); });
     return () => { active = false; };
   }, [accountMode, accountSaleEnabled, branchId]);
   const accountCustomer = accountCustomers.find((c) => c.id === accountCustomerId) ?? null;
   const accountMatches = accountCustomers.filter((c) => {
     const q = accountSearch.trim().toLocaleLowerCase("es-AR");
-    return c.branchId === branchId && q && [c.name, String(c.number ?? ""), c.phone ?? ""].some((value) => value.toLocaleLowerCase("es-AR").includes(q));
-  }).slice(0, 8);
+    return c.branchId === branchId && (!q || [c.name, String(c.number ?? ""), c.phone ?? ""].some((value) => value.toLocaleLowerCase("es-AR").includes(q)));
+  });
 
   const scope = { companyId: profile?.company_id ?? "", branchId: branchId ?? "", registerNo: shiftRegister ?? 1 };
   const scopeKey = posScopeKey(scope);
@@ -1867,13 +1869,23 @@ Cancelar = es el mismo papel: no cobrar.`)) {
                         <input aria-label="Buscar cliente para venta a cuenta" placeholder="Buscar por nombre, número o teléfono" value={accountSearch}
                           onChange={(event) => setAccountSearch(event.target.value)} disabled={busy} />
                         {accountCustomersLoading && <p className="muted">Cargando clientes…</p>}
-                        {accountSearch.trim() && !accountCustomersLoading && accountMatches.length === 0 && <p className="muted">No se encontraron clientes.</p>}
-                        {accountMatches.map((customer) => (
-                          <button type="button" className="secondary" key={customer.id} style={{ display: "block", marginTop: 5 }}
-                            onClick={() => { setAccountCustomerId(customer.id); setAccountSearch(""); setConfirmCharge(false); }}>
-                            {customer.name}{customer.number ? ` · N.º ${customer.number}` : ""}{customer.phone ? ` · ${customer.phone}` : ""}
-                          </button>
-                        ))}
+                        {!accountCustomersLoading && !accountCustomersError && (
+                          <>
+                            <p className="muted" style={{ margin: "8px 0 4px", fontSize: 12 }}>
+                              {accountSearch.trim() ? `${accountMatches.length} clientes encontrados` : `Clientes de esta sucursal (${accountMatches.length})`}
+                            </p>
+                            {accountMatches.length === 0 && <p className="muted">{accountSearch.trim() ? "No se encontraron clientes." : "No hay clientes activos en esta sucursal."}</p>}
+                            <div style={{ maxHeight: "min(30vh, 240px)", overflowY: "auto" }}>
+                              {accountMatches.map((customer) => (
+                                <button type="button" className="secondary" key={customer.id} disabled={busy}
+                                  style={{ display: "block", width: "100%", marginTop: 5, textAlign: "left" }}
+                                  onClick={() => { setAccountCustomerId(customer.id); setAccountSearch(""); setConfirmCharge(false); }}>
+                                  {customer.name}{customer.number ? ` · N.º ${customer.number}` : ""}{customer.phone ? ` · ${customer.phone}` : ""}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
                       </>
                     )}
                   </div>
