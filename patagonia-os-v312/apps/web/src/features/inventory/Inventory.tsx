@@ -33,6 +33,7 @@ import { MyScale } from "../scales/MyScale";
 import { ScaleSupportTools } from "../scales/ScaleSupportTools";
 import { ScaleButton } from "../scales/ScaleButton";
 import { StockEntry } from "./StockEntry";
+import { calculateStockTotalKg } from "./stock-total-kg";
 
 /** Balanzas Systel: módulo nuevo, oculto hasta que el dueño autorice publicarlo. */
 const SHOW_SYSTEL_PANEL = false;
@@ -378,12 +379,16 @@ export function Inventory() {
   );
 
   // Tarjetas de arriba: sin las presentaciones (su stock es el del principal) y solo activos.
+  const showStockTotalKg = companySystem(profile) === "comercial" && !notButcher;
   const stockSummary = (() => {
     const own = products.filter((p) => isActive(p) && !p.stockSourceId);
+    const kg = calculateStockTotalKg(products);
     return {
       active: products.filter(isActive).length,
       cost: own.reduce((sum, p) => sum + Math.max(p.stock, 0) * (p.cost || 0), 0),
       retail: own.reduce((sum, p) => sum + Math.max(p.stock, 0) * (p.priceRetail || 0), 0),
+      totalKg: kg.totalKg,
+      kgProducts: kg.kgProducts,
       low: products.filter(isLow).length,
       noCost: products.filter(hasNoCost).length,
       lowMargin: products.filter(hasLowMargin).length
@@ -1076,12 +1081,19 @@ export function Inventory() {
         />
       )}
 
-      <div className="ws-cards ws-cards-4">
+      <div className={showStockTotalKg ? "ws-cards ws-cards-5" : "ws-cards ws-cards-4"}>
         <div className="ws-card">
           <span>Productos activos</span>
           <strong>{loading ? "…" : stockSummary.active}</strong>
           <small>{categories.length} {categories.length === 1 ? "categoría" : "categorías"}</small>
         </div>
+        {showStockTotalKg && (
+          <div className="ws-card">
+            <span>Total de stock</span>
+            <strong>{loading ? "…" : `${formatQty(stockSummary.totalKg)} kg`}</strong>
+            <small>{stockSummary.kgProducts} {stockSummary.kgProducts === 1 ? "producto en kg" : "productos en kg"}</small>
+          </div>
+        )}
         <div className="ws-card">
           <span>Mercadería a costo</span>
           <strong>{formatMoney(stockSummary.cost)}</strong>
