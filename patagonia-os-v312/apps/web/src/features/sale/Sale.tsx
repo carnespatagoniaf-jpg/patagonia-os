@@ -1640,7 +1640,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
 
   return (
     <>
-      <header className="page-header pos-page-header">
+      <header className={`page-header pos-page-header${butcherDisplay && largeNumbers ? " pos-large-header" : ""}`}>
         <div>
           <p className="eyebrow">VENTA</p>
           <h1>Mostrador</h1>
