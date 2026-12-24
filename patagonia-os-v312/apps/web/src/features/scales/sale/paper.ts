@@ -1,5 +1,5 @@
 import type { Product } from "@patagonia/domain";
-import { isWeighed, type DecodedScan, type ScaleLink, type ScaleSaleProfile } from "./profile";
+import { isWeighed, unitsFromField, type DecodedScan, type ScaleLink, type ScaleSaleProfile } from "./profile";
 
 /**
  * Un papel (ticket impreso) de la balanza en Mostrador: los artículos que se escanean y el TOTAL que lo cierra.
@@ -51,6 +51,10 @@ const qtyText = (q: number, unit: "kg" | "unit") => (unit === "kg" ? `${q.toLoca
 export function addScannedItem(paper: Paper, scan: DecodedScan, links: ScaleLink[], products: Product[]): AddResult {
   if (scan.kind !== "item") return { ok: false, reason: "no es el código de un producto de la balanza" };
   const label = scan.item ? `"${scan.item.name.trim()}" (N.º ${scan.code} de la balanza)` : `el producto N.º ${scan.code} de la balanza`;
+  if (!scan.item && !scan.generic) {
+    const r = addByProductCode(paper, scan, links, products);
+    if (r) return r;
+  }
   if (scan.quantity === null || !(scan.quantity > 0)) return { ok: false, reason: `${label}: ${scan.quantityNote ?? "no trae la cantidad"}. No se agregó.` };
   const link = links.find((l) => l.code === scan.code);
   const weighed = scan.item ? isWeighed(scan.item.saleType) : false;
@@ -72,6 +76,37 @@ export function addScannedItem(paper: Paper, scan: DecodedScan, links: ScaleLink
   const prices = scan.item.prices.filter((p) => p > 0);
   if (prices.length === 0) return { ok: false, reason: `${label} no tiene precio en la balanza. No se agregó.` };
   const item: PaperItem = { barcode: scan.barcode, scaleCode: scan.code, kind: "product", productId: product.id, name: product.name, unit, quantity: scan.quantity, prices, amount: scan.amount ?? null };
+  return { ok: true, paper: { items: [...paper.items, item] }, item };
+}
+
+/** Código de producto de Patagonia sin ceros adelante ("0044" = 44). */
+const sameCode = (productCode: string | null | undefined, scaleCode: number) => !!productCode && /^\d+$/.test(productCode.trim()) && Number(productCode.trim()) === scaleCode;
+
+/**
+ * Producto que la balanza imprimió y que no estaba cuando Patagonia la leyó (REAL carnemania 18/12/2026: el 44 "pata
+ * y muslo" se cargó en la Systel después y la caja frenaba la venta). En todas las balanzas de los clientes el número
+ * de la balanza es el código del producto en Patagonia (carnemania 124 de 124, Quesar 241 de 241...): se toma el
+ * producto activo con ese código. Kilos: los del código; si el código trae el importe, importe ÷ precio de Patagonia.
+ * null = no hay un único producto con ese código (sigue el mensaje de siempre).
+ */
+function addByProductCode(paper: Paper, scan: Extract<DecodedScan, { kind: "item" }>, links: ScaleLink[], products: Product[]): AddResult | null {
+  const link = links.find((l) => l.code === scan.code);
+  if (link && link.kind !== "product") return null;
+  const matches = link?.productId
+    ? products.filter((p) => p.id === link.productId && (p.active ?? true))
+    : products.filter((p) => (p.active ?? true) && sameCode(p.code, scan.code));
+  if (matches.length !== 1) return null;
+  const product = matches[0];
+  const unit: "kg" | "unit" = product.unit === "kg" ? "kg" : "unit";
+  // El campo C del código: gramos en los pesables; en los unitarios, como lo lee unitsFromField.
+  const raw = scan.rawQuantity ?? null;
+  let quantity = raw !== null && raw > 0 ? (unit === "kg" ? raw / 1000 : unitsFromField(raw)) : null;
+  if ((quantity === null || !(quantity > 0)) && scan.amount && scan.amount > 0 && product.priceRetail > 0) {
+    quantity = unit === "kg" ? Math.round((scan.amount / product.priceRetail) * 1000) / 1000 : Math.round(scan.amount / product.priceRetail);
+  }
+  if (quantity === null || !(quantity > 0)) return null;
+  if (unit === "unit" && !Number.isInteger(quantity)) return null;
+  const item: PaperItem = { barcode: scan.barcode, scaleCode: scan.code, kind: "product", productId: product.id, name: product.name, unit, quantity, prices: product.priceRetail > 0 ? [product.priceRetail] : [], amount: scan.amount ?? null };
   return { ok: true, paper: { items: [...paper.items, item] }, item };
 }
 
