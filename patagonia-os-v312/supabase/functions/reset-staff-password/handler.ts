@@ -1,0 +1,111 @@
+export interface Profile {
+  id: string;
+  company_id: string;
+  role: string;
+  active: boolean;
+  full_name: string;
+}
+
+export interface Dependencies {
+  getCaller(authorization: string): Promise<string | null>;
+  getProfile(id: string): Promise<Profile | null>;
+  getAccountHolder(companyId: string): Promise<string | null>;
+  updatePassword(id: string, password: string): Promise<boolean>;
+  audit(actorId: string, target: Profile): Promise<boolean>;
+}
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type"
+};
+
+function respond(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" }
+  });
+}
+
+function newPassword(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return `${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}!aA1`;
+}
+
+export async function handleResetStaffPassword(req: Request, deps: Dependencies): Promise<Response> {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return respond({ error: "Método no permitido." }, 405);
+
+  const authorization = req.headers.get("Authorization");
+  if (!authorization?.startsWith("Bearer ")) return respond({ error: "Iniciá sesión para continuar." }, 401);
+
+  let actorId: string | null;
+  try {
+    actorId = await deps.getCaller(authorization);
+  } catch {
+    return respond({ error: "No se pudo verificar la sesión. Intentá de nuevo." }, 503);
+  }
+  if (!actorId) return respond({ error: "Sesión inválida. Volvé a ingresar." }, 401);
+
+  let actor: Profile | null;
+  try {
+    actor = await deps.getProfile(actorId);
+  } catch {
+    return respond({ error: "No se pudo verificar tu perfil. Intentá de nuevo." }, 503);
+  }
+  if (!actor?.active || !actor.company_id || !["owner", "admin"].includes(actor.role)) {
+    return respond({ error: "No tenés permiso para cambiar contraseñas." }, 403);
+  }
+
+  let userId: unknown;
+  try {
+    ({ userId } = await req.json());
+  } catch {
+    return respond({ error: "Solicitud inválida." }, 400);
+  }
+  if (typeof userId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+    return respond({ error: "Usuario inválido." }, 400);
+  }
+
+  let target: Profile | null;
+  try {
+    target = await deps.getProfile(userId);
+  } catch {
+    return respond({ error: "No se pudo verificar al usuario. Intentá de nuevo." }, 503);
+  }
+  if (!target || target.company_id !== actor.company_id) return respond({ error: "Usuario no encontrado." }, 404);
+  if (!target.active) return respond({ error: "El usuario está inactivo." }, 409);
+  if (actor.role === "admin" && target.role === "owner") {
+    return respond({ error: "Un administrador no puede cambiar la contraseña del dueño." }, 403);
+  }
+  try {
+    const holderId = await deps.getAccountHolder(actor.company_id);
+    if (holderId === target.id && target.id !== actorId) {
+      return respond({ error: "Solo el titular de la cuenta puede cambiar su contraseña desde Usuarios." }, 403);
+    }
+  } catch {
+    return respond({ error: "No se pudo verificar al titular de la cuenta. Intentá de nuevo." }, 503);
+  }
+
+  const tempPassword = newPassword();
+  try {
+    if (!await deps.updatePassword(target.id, tempPassword)) {
+      return respond({ error: "No se pudo cambiar la contraseña en Auth. Intentá de nuevo." }, 502);
+    }
+  } catch {
+    return respond({ error: "No se pudo confirmar el cambio en Auth. Verificá el acceso antes de reintentar." }, 502);
+  }
+
+  // Auth y Postgres no comparten transacción. Se entrega la clave incluso si
+  // falla la auditoría, con un aviso explícito para no dejar al usuario sin acceso.
+  let auditLogged = false;
+  try {
+    auditLogged = await deps.audit(actorId, target);
+  } catch {
+    // El cambio en Auth ya se completó; no se revierte ni se oculta.
+  }
+  return respond({
+    tempPassword,
+    auditLogged,
+    ...(!auditLogged ? { warning: "La contraseña cambió, pero falló el registro de auditoría. Entregá esta clave y avisá a soporte; no repitas el cambio." } : {})
+  });
+}

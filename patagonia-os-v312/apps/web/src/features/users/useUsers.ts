@@ -4,10 +4,12 @@ import {
   createStaffUser,
   deleteStaffUser,
   listCompanyUsers,
+  resetStaffPassword,
   updateStaffUser,
   type CompanyUser,
   type CreateStaffUserInput,
   type CreateStaffUserResult,
+  type ResetStaffPasswordResult,
   type UpdateStaffUserInput
 } from "./users-service";
 
@@ -91,5 +93,10 @@ export function useUsers() {
     [reload]
   );
 
-  return { users, loading, error, reload, create, update, remove };
+  const resetPassword = useCallback(async (userId: string): Promise<ResetStaffPasswordResult> => {
+    if (!isSupabaseConfigured) throw new Error("El cambio de contraseña requiere Supabase configurado.");
+    return resetStaffPassword(userId);
+  }, []);
+
+  return { users, loading, error, reload, create, update, remove, resetPassword };
 }

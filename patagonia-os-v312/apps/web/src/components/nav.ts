@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BarChart3, Banknote, Beef, BookOpenCheck, Boxes, ClipboardList, FileText, HandCoins, Handshake, History, Truck, KeyRound, Landmark, MapPin, MessageCircle, NotebookPen, Upload, Package, PackagePlus, Receipt, Snowflake, Tag, Users, Wallet } from "lucide-react";
+import { ArrowLeftRight, BarChart3, Banknote, Beef, BookOpenCheck, Boxes, ClipboardList, FileText, HandCoins, Handshake, Truck, KeyRound, Landmark, MapPin, MessageCircle, NotebookPen, Upload, Package, PackagePlus, Receipt, Snowflake, Tag, Users, Wallet } from "lucide-react";
 import type { Page } from "../features/auth/permissions";
 
 export type NavItem = {
@@ -79,8 +79,7 @@ export const navGroups: Array<{ heading: string | null; items: NavItem[] }> = [
     heading: "Reportes",
     items: [
       { page: "reports", label: "Reportes", icon: FileText, tabs: [{ page: "overview", label: "¿Cómo voy?" }, { page: "reports", label: "Reportes" }, { page: "profitability", label: "Rentabilidad" }] },
-      { page: "import", label: "Importar y exportar", icon: Upload, tabs: [{ page: "import", label: "Importar" }, { page: "export", label: "Exportar" }] },
-      { page: "audit", label: "Auditoría", icon: History }
+      { page: "import", label: "Importar y exportar", icon: Upload, tabs: [{ page: "import", label: "Importar" }, { page: "export", label: "Exportar" }] }
     ]
   }
 ];
@@ -214,8 +213,7 @@ export const envasadoNavGroups: Array<{ heading: string | null; items: NavItem[]
     heading: "Reportes",
     items: [
       { page: "reports", label: "Reportes", icon: FileText, tabs: [{ page: "reports", label: "Reportes" }, { page: "profitability", label: "Rentabilidad" }] },
-      { page: "import", label: "Importar y exportar", icon: Upload, tabs: [{ page: "import", label: "Importar" }, { page: "export", label: "Exportar" }] },
-      { page: "audit", label: "Auditoría", icon: History }
+      { page: "import", label: "Importar y exportar", icon: Upload, tabs: [{ page: "import", label: "Importar" }, { page: "export", label: "Exportar" }] }
     ]
   }
 ];
@@ -266,8 +264,7 @@ export const fiambreriaNavGroups: Array<{ heading: string | null; items: NavItem
     heading: "Reportes",
     items: [
       { page: "reports", label: "Reportes", icon: FileText, tabs: [{ page: "reports", label: "Reportes" }, { page: "profitability", label: "Rentabilidad" }] },
-      { page: "import", label: "Importar y exportar", icon: Upload, tabs: [{ page: "import", label: "Importar" }, { page: "export", label: "Exportar" }] },
-      { page: "audit", label: "Auditoría", icon: History }
+      { page: "import", label: "Importar y exportar", icon: Upload, tabs: [{ page: "import", label: "Importar" }, { page: "export", label: "Exportar" }] }
     ]
   }
 ];
@@ -319,8 +316,7 @@ export const supermercadoNavGroups: Array<{ heading: string | null; items: NavIt
     heading: "Reportes",
     items: [
       { page: "reports", label: "Reportes", icon: FileText, tabs: [{ page: "reports", label: "Reportes" }, { page: "profitability", label: "Rentabilidad" }] },
-      { page: "import", label: "Importar y exportar", icon: Upload, tabs: [{ page: "import", label: "Importar" }, { page: "export", label: "Exportar" }] },
-      { page: "audit", label: "Auditoría", icon: History }
+      { page: "import", label: "Importar y exportar", icon: Upload, tabs: [{ page: "import", label: "Importar" }, { page: "export", label: "Exportar" }] }
     ]
   }
 ];

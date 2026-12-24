@@ -16,6 +16,13 @@ const labels = (p: UserProfile) => menu(p).flatMap((g) => g.items.map((i) => i!.
 const item = (p: UserProfile, label: string) => menu(p).flatMap((g) => g.items).find((i) => i!.label === label);
 
 describe("Menú más simple (aprobado por el dueño 30/10)", () => {
+  it("oculta Auditoría en todos los menús y bloquea abrir la pantalla", () => {
+    const groups = [navGroups, repartoNavGroups, frigoNavGroups, envasadoNavGroups, fiambreriaNavGroups, supermercadoNavGroups];
+    for (const group of groups) {
+      assert.ok(group.every((section) => section.items.every((entry) => entry.page !== "audit" && !entry.tabs?.some((tab) => tab.page === "audit"))));
+    }
+    assert.equal(canAccessPage(profile("owner"), "audit"), false);
+  });
   it("cliente normal (administrador, Full): 17 botones con los grupos de siempre (antes 21; WhatsApp viene con Full desde 241)", () => {
     const admin = profile("admin");
     assert.deepEqual(labels(admin), ["Inicio", "Mostrador", "WhatsApp", "Clientes", "Productos", "Stock", "Compras", "Despiece", "Tesorería", "Bancos", "Contable", "Deudas", "Sucursales", "Empleados", "Usuarios", "Reportes", "Importar y exportar"]);

@@ -89,6 +89,41 @@ export async function createStaffUser(input: CreateStaffUserInput): Promise<Crea
   return data as CreateStaffUserResult;
 }
 
+export interface ResetStaffPasswordResult {
+  tempPassword: string;
+  auditLogged: boolean;
+  warning?: string;
+}
+
+export async function resetStaffPassword(userId: string): Promise<ResetStaffPasswordResult> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+
+  const { data, error } = await supabase.functions.invoke("reset-staff-password", { body: { userId } });
+  if (error) {
+    const context = (error as { context?: Response }).context;
+    if (context instanceof Response && context.status === 404) {
+      throw new Error("La función para cambiar contraseñas todavía no está disponible en Supabase. Avisá a soporte para que la despliegue.");
+    }
+    if (error.name === "FunctionsFetchError") {
+      throw new Error("No se pudo contactar la función de contraseñas. Verificá la conexión y que la función esté desplegada en este proyecto.");
+    }
+    let message = error.message;
+    if (context) {
+      try {
+        const body = await context.json();
+        if (typeof body?.error === "string") message = body.error;
+      } catch {
+        // Se conserva el error de la llamada.
+      }
+    }
+    throw new Error(message);
+  }
+  if (typeof data?.tempPassword !== "string" || typeof data?.auditLogged !== "boolean") {
+    throw new Error("No se pudo confirmar el cambio de contraseña. Verificá el acceso antes de reintentar.");
+  }
+  return data as ResetStaffPasswordResult;
+}
+
 export interface UpdateStaffUserInput {
   id: string;
   fullName: string;
