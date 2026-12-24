@@ -136,8 +136,8 @@ export function SaleConfigPanel({
       </div>
 
       {showLargeNumbersOption && (
-        <SettingSection title="Tamaño de los números" status={largeNumbers ? "Grandes" : "Normal"} tone="neutral">
-          <p className="setting-help">Cambia los números del ticket y del cobro en esta computadora. No cambia el ticket impreso.</p>
+        <SettingSection title="Tamaño de Mostrador" status={largeNumbers ? "Grande" : "Normal"} tone="neutral">
+          <p className="setting-help">Amplía textos, botones y números en esta computadora. No cambia el ticket impreso.</p>
           <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
             <label style={{ display: "flex", alignItems: "center", gap: 7 }}>
               <input type="radio" name="mostrador-number-size" checked={!largeNumbers} onChange={() => onLargeNumbersChange(false)} />
@@ -145,7 +145,7 @@ export function SaleConfigPanel({
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 7 }}>
               <input type="radio" name="mostrador-number-size" checked={largeNumbers} onChange={() => onLargeNumbersChange(true)} />
-              Números grandes
+              Grande
             </label>
           </div>
         </SettingSection>

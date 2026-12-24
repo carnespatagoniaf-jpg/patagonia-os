@@ -1809,3 +1809,47 @@ button.ws-card-button:hover { border-color: #c3cad5; }
 /* Despiece, Etapa 4: conteo de la heladera. */
 .carcass-count-input { width: 84px; text-align: right; }
 td.num .carcass-count-input + small { display: block; font-size: 11.5px; }
+
+/* Tamaño Grande de Mostrador: el encabezado activa estos estilos solo en carnicerías. */
+@media screen {
+  .main-content:has(> .pos-large-header) { font-size: 17px; }
+  .main-content:has(> .pos-large-header) .eyebrow { font-size: 14px; }
+  .main-content:has(> .pos-large-header) .panel-title h2 { font-size: 21px; }
+  .main-content:has(> .pos-large-header) :is(button:not([class]), button.secondary) { font-size: 16px; }
+  .main-content:has(> .pos-large-header) :is(input:not([class]), select:not([class]), textarea:not([class])) { font-size: 16px; }
+  .main-content:has(> .pos-large-header) .data-table :is(th, td) { font-size: 16px; }
+  .main-content:has(> .pos-large-header) .pos-page-header h1 { font-size: 32px; }
+  .main-content:has(> .pos-large-header) .pos-page-header .muted,
+  .main-content:has(> .pos-large-header) .message { font-size: 16px; }
+  .main-content:has(> .pos-large-header) .pos-search { font-size: 21px; }
+  .main-content:has(> .pos-large-header) .pos-dropdown-item { font-size: 18px; }
+  .main-content:has(> .pos-large-header) .pos-toolbar-btn { font-size: 16px; }
+  .main-content:has(> .pos-large-header) .pos-cart-empty,
+  .main-content:has(> .pos-large-header) .pos-cart-row .name { font-size: 19px; }
+  .main-content:has(> .pos-large-header) .pos-cart-row .name small { font-size: 17px; }
+  .main-content:has(> .pos-large-header) .pos-section-label,
+  .main-content:has(> .pos-large-header) .pos-category-row { font-size: 14px; }
+  .main-content:has(> .pos-large-header) .pos-link-btn,
+  .main-content:has(> .pos-large-header) .pos-adjust-row label { font-size: 16px; }
+  .main-content:has(> .pos-large-header) .pos-manual-card :is(input, select, button),
+  .main-content:has(> .pos-large-header) .pos-adjust-row :is(input, select) { font-size: 17px; }
+  .main-content:has(> .pos-large-header) .pos-payment-method-btn { font-size: 18px; }
+  .main-content:has(> .pos-large-header) .pos-payment-row select { font-size: 18px; }
+  .main-content:has(> .pos-large-header) .pos-total-label,
+  .main-content:has(> .pos-large-header) .pos-total-sub { font-size: 16px; }
+  .main-content:has(> .pos-large-header) .pos-total-value { font-size: 34px; }
+  .main-content:has(> .pos-large-header) .pos-charge-btn { font-size: 20px; }
+  .main-content:has(> .pos-large-header) .shift-card { font-size: 17px; }
+  .main-content:has(> .pos-large-header) .shift-card .panel-title h2 { font-size: 20px; }
+  .main-content:has(> .pos-large-header) .shift-actions .pos-toolbar-btn,
+  .main-content:has(> .pos-large-header) .shift-card .data-table :is(th, td) { font-size: 15px; }
+  .main-content:has(> .pos-large-header) .shift-card :is(input, select) { font-size: 17px; }
+  .main-content:has(> .pos-large-header) .setting-section { font-size: 16px; }
+  .main-content:has(> .pos-large-header) .setting-section :is(.setting-action, .setting-help, .setting-status) { font-size: 14px; }
+}
+@media screen and (max-width: 760px) {
+  .main-content:has(> .pos-large-header) .pos-page-header h1 { font-size: 28px; }
+  .main-content:has(> .pos-large-header) .pos-payment-method-btn { font-size: 15px; }
+  .main-content:has(> .pos-large-header) .pos-total-value { font-size: 27px; }
+  .main-content:has(> .pos-large-header) .pos-charge-btn { font-size: 18px; }
+}
