@@ -7,14 +7,14 @@ import { lineGross, UNIT_LABELS } from "./sale-model";
 import { productPrice } from "../pricing/price-lists";
 import type { SaleTicket } from "./useSaleTicket";
 import { useAuth } from "../auth/AuthProvider";
-import { isFiambreria } from "../auth/permissions";
+import { companySystem, isFiambreria, isNotButcher } from "../auth/permissions";
 import { pricePer100g } from "../products/fiambreria";
 
 // Columna izquierda de Mostrador: buscador, ticket armándose, descuentos,
 // medios de pago y barra de cobro. Es solo vista: el estado vive en
 // useSaleTicket y el cobro (checkout) en Sale.tsx.
 
-export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, couponSlot, accountMode = false, accountCustomerName, accountSlot, loyaltyDiscount = 0, priceLists = [], stockById = null, pointAccountId = null, qrAccountId = null }: {
+export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, couponSlot, accountMode = false, accountCustomerName, accountSlot, loyaltyDiscount = 0, priceLists = [], stockById = null, pointAccountId = null, qrAccountId = null, largeNumbers = false }: {
   ticket: SaleTicket;
   accounts: TreasuryAccount[];
   busy: boolean;
@@ -39,13 +39,16 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
   pointAccountId?: string | null;
   /** La cuenta del QR de Mercado Pago de esta caja (286): al cobrar con ella, el QR con el importe aparece en pantalla. */
   qrAccountId?: string | null;
+  largeNumbers?: boolean;
 }) {
   // Lo que se está tipeando en la cantidad de cada renglón. Sin esto, al borrar
   // la cantidad para escribir los kilos el campo volvía a mostrar "0" y se
   // terminaba escribiendo detrás de ese cero (pedido del dueño, 2026-10-04).
   const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
   // Sistema Fiambrería (250): el renglón por kilo también dice cuánto son 100 g ("200 de jamón").
-  const per100 = isFiambreria(useAuth().profile);
+  const { profile } = useAuth();
+  const per100 = isFiambreria(profile);
+  const butcherReadable = companySystem(profile) === "comercial" && !isNotButcher(profile);
   const {
     search,
     setSearch,
@@ -130,7 +133,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
   const cartUnits = cart.length;
 
   return (
-  <section className="panel">
+  <section className={`panel${butcherReadable && largeNumbers ? " pos-butcher-readable" : ""}`}>
     {priceSlot}
     <div className="pos-search-wrap">
       <input
@@ -494,6 +497,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
                 ref={cashTenderedRef}
                 type="text"
                 inputMode="decimal"
+                className="pos-cash-tendered"
                 placeholder="Recibiste ($)"
                 value={cashTendered}
                 onChange={(e) => setCashTendered(e.target.value)}

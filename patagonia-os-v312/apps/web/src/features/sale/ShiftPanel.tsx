@@ -805,7 +805,7 @@ export function ShiftPanel(p: ShiftPanelProps) {
     <aside className={`panel shift-card${expanded ? " expanded" : ""}`}>
       <div className="panel-title">
         <h2>Turno</h2>
-        <span className="muted" style={{ fontSize: 12 }}>desde {formatShiftStart(shift.openedAt)}</span>
+        <span className="muted" style={{ fontSize: 12 }}>Abierta desde {formatShiftStart(shift.openedAt)}</span>
       </div>
       {shift.cashierName && (
         <p style={{ margin: "-6px 0 12px", fontSize: 13 }}>Atiende: <strong>{shift.cashierName}</strong></p>

@@ -8,6 +8,7 @@ import { PrinterAgentSettings } from "./PrinterAgentSettings";
 import { SettingSection } from "../../components/SettingSection";
 import type { Product } from "@patagonia/domain";
 import { BoxLabelSettings } from "./BoxLabelSettings";
+import { X } from "lucide-react";
 
 // Panel de configuración de Mostrador (engranaje): impresora, balanza (peso
 // directo y calibración de etiquetas) y PIN. El asistente de calibración y el
@@ -16,10 +17,14 @@ import { BoxLabelSettings } from "./BoxLabelSettings";
 
 export interface SaleConfigPanelProps {
   visible: boolean;
+  onClose: () => void;
   branchId: string | null;
   canSeeShiftTotals: boolean;
   autoPrintEnabled: boolean;
   onAutoPrintChange: (enabled: boolean) => void;
+  showLargeNumbersOption: boolean;
+  largeNumbers: boolean;
+  onLargeNumbersChange: (enabled: boolean) => void;
   thermalPaired: boolean;
   thermalConnectBusy: boolean;
   onConnectThermal: () => void;
@@ -38,7 +43,7 @@ export interface SaleConfigPanelProps {
 }
 
 export function SaleConfigPanel({
-  visible, branchId, canSeeShiftTotals, autoPrintEnabled, onAutoPrintChange, thermalPaired, thermalConnectBusy, onConnectThermal,
+  visible, onClose, branchId, canSeeShiftTotals, autoPrintEnabled, onAutoPrintChange, showLargeNumbersOption, largeNumbers, onLargeNumbersChange, thermalPaired, thermalConnectBusy, onConnectThermal,
   scaleConfigCalibrated, onScaleConfigChange, mostradorPin, onPinChange, onMessage, products, boxLabelsEnabled, canEditBoxFormats
 }: SaleConfigPanelProps) {
   const [scaleWizardCode, setScaleWizardCode] = useState("");
@@ -124,7 +129,27 @@ export function SaleConfigPanel({
     <section className="panel" style={{ marginBottom: 18 }}>
       <div className="panel-title">
         <h2>Configuración</h2>
+        <button type="button" className="secondary sale-config-close" onClick={onClose} aria-label="Cerrar configuración" title="Cerrar configuración">
+          <X size={20} strokeWidth={2.75} aria-hidden="true" />
+          Cerrar
+        </button>
       </div>
+
+      {showLargeNumbersOption && (
+        <SettingSection title="Tamaño de Mostrador" status={largeNumbers ? "Grande" : "Normal"} tone="neutral">
+          <p className="setting-help">Amplía textos, botones y números en esta computadora. No cambia el ticket impreso.</p>
+          <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 7 }}>
+              <input type="radio" name="mostrador-number-size" checked={!largeNumbers} onChange={() => onLargeNumbersChange(false)} />
+              Normal
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 7 }}>
+              <input type="radio" name="mostrador-number-size" checked={largeNumbers} onChange={() => onLargeNumbersChange(true)} />
+              Grande
+            </label>
+          </div>
+        </SettingSection>
+      )}
 
       <SettingSection title="Impresora de tickets" status={printStatus} tone={printTone}>
         <PrinterAgentSettings onStatusChange={setAgentStatus} />
