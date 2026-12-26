@@ -529,12 +529,13 @@ const ORIGIN_COLORS = {
 /** Barras agrupadas de los últimos 7 días: columnas separadas lado a lado para Mostrador,
  * Turnos, A cuenta corriente (sin cobrar) y Cobros de cuenta corriente (aparte). */
 function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySalesSummary[]; period: SalesBreakdown; showCustomerAccount: boolean }) {
+  const lastIdx = Math.max(days.length - 1, 0);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [selectedIdx, setSelectedIdx] = useState<number>(lastIdx);
 
   const width = 560;
-  const height = 212;
-  const padding = { top: 34, right: 20, bottom: 28, left: 20 };
+  const height = 204;
+  const padding = { top: 18, right: 16, bottom: 28, left: 16 };
   const chartW = width - padding.left - padding.right;
   const chartH = height - padding.top - padding.bottom;
   const hasTurnos = days.some((d) => d.turnos !== 0);
@@ -553,13 +554,12 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
   const maxCols = 1 + (hasTurnos ? 1 : 0) + (hasOnAccount ? 1 : 0) + (hasDebtPayments ? 1 : 0);
   const barW = maxCols >= 4 ? 12 : 14;
   const barGap = 3;
-  const slot = days.length > 1 ? chartW / (days.length - 1) : 0;
+  const slot = days.length > 0 ? chartW / days.length : chartW;
   const baselineY = height - padding.bottom;
   const midY = padding.top + chartH / 2;
-  const maxIdx = days.reduce((best, d, i) => (d.soldTotal > days[best].soldTotal ? i : best), 0);
 
   const bars = days.map((d, i) => {
-    const cx = days.length > 1 ? padding.left + i * slot : width / 2;
+    const cx = padding.left + slot * (i + 0.5);
     const cols: { key: string; value: number; fill: string }[] = [];
     if (d.mostrador > 0) cols.push({ key: "mostrador", value: d.mostrador, fill: ORIGIN_COLORS.mostrador });
     if (d.turnos > 0) cols.push({ key: "turnos", value: d.turnos, fill: ORIGIN_COLORS.turnos });
@@ -578,13 +578,13 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
         fill: col.fill
       };
     });
-    const topY = rects.length > 0 ? Math.min(...rects.map((r) => r.y)) : baselineY;
-    return { ...d, cx, rects, topY };
+    return { ...d, cx, rects };
   });
 
-  const activeIdx = hoverIdx ?? selectedIdx;
-  const activeDay = activeIdx !== null ? days[activeIdx] : null;
-  const hitWidth = days.length > 1 ? Math.max(slot * 0.85, 44) : 60;
+  const safeSelectedIdx = Math.min(selectedIdx, lastIdx);
+  const activeIdx = hoverIdx ?? safeSelectedIdx;
+  const activeDay = days[activeIdx] ?? null;
+  const hitWidth = Math.max(slot * 0.9, 44);
 
   return (
     <div className="dash-sales-wrap">
@@ -648,9 +648,9 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
                 {isActive && (
                   <rect
                     x={bar.cx - hitWidth / 2}
-                    y={padding.top - 10}
+                    y={padding.top - 8}
                     width={hitWidth}
-                    height={chartH + 10}
+                    height={chartH + 8}
                     rx={8}
                     fill="rgba(139, 30, 30, 0.06)"
                   />
@@ -664,22 +664,17 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
                     height={r.h}
                     rx={3}
                     fill={r.fill}
-                    opacity={activeIdx !== null && !isActive ? 0.55 : 1}
+                    opacity={isActive ? 1 : 0.6}
                   />
                 ))}
-                {i === maxIdx && bar.soldTotal > 0 && (
-                  <text x={bar.cx} y={Math.max(bar.topY - 8, 14)} textAnchor="middle" fontSize={11} fontWeight={800} fill="#47505c">
-                    {formatMoney(bar.soldTotal)}
-                  </text>
-                )}
                 <text x={bar.cx} y={baselineY + 18} textAnchor="middle" fontSize={10.5} fontWeight={isActive ? 700 : 500} fill={isActive ? "#18202b" : "#8b95a5"}>
                   {dayLabel(bar.date)}
                 </text>
                 <rect
                   x={bar.cx - hitWidth / 2}
-                  y={padding.top - 10}
+                  y={padding.top - 8}
                   width={hitWidth}
-                  height={chartH + 36}
+                  height={chartH + 34}
                   fill="transparent"
                   className="dash-chart-hit"
                   tabIndex={0}
@@ -689,11 +684,11 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
                   onMouseLeave={() => setHoverIdx(null)}
                   onFocus={() => setHoverIdx(i)}
                   onBlur={() => setHoverIdx(null)}
-                  onClick={() => setSelectedIdx((cur) => (cur === i ? null : i))}
+                  onClick={() => setSelectedIdx(i)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
-                      setSelectedIdx((cur) => (cur === i ? null : i));
+                      setSelectedIdx(i);
                     }
                   }}
                 />
@@ -710,11 +705,19 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
         {hasDebtPayments && <LegendDot dot="debt" label="Cobros de cuenta corriente (aparte)" />}
       </div>
 
-      {activeDay ? (
+      {activeDay && (
         <div className="dash-day-detail">
           <div className="dash-day-detail-head">
             <strong>{fullDateLabel(activeDay.date)}</strong>
-            {selectedIdx === activeIdx && <span className="badge">Día fijado · tocá de nuevo para soltar</span>}
+            {activeIdx === lastIdx ? (
+              <span className="badge">Hoy</span>
+            ) : (
+              hoverIdx === null && (
+                <button type="button" className="link-button" onClick={() => setSelectedIdx(lastIdx)}>
+                  Volver a hoy
+                </button>
+              )
+            )}
           </div>
           <div className="dash-day-columns">
             <div className="dash-day-col">
@@ -761,10 +764,6 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
             <div className="dash-note-warn">Mostrador y Turnos se suman por separado (sin cruce automático).</div>
           )}
         </div>
-      ) : (
-        <p className="dash-day-hint">
-          Pasá el mouse o tocá un día del gráfico para ver su detalle por origen y medio de pago.
-        </p>
       )}
     </div>
   );
