@@ -242,18 +242,21 @@ export function Dashboard({ onNavigate }: { onNavigate?: (page: Page) => void } 
 
       {isSupabaseConfigured && (profile?.role === "owner" || profile?.role === "admin") && <OwnerToday />}
 
-      <section className="kpi-grid">
+      <section className="kpi-grid dash-kpi-grid">
         <Kpi
           title="Vendido hoy"
           value={formatMoney(todaySales.soldTotal)}
           detail={<SoldBreakdownDetail breakdown={todaySales} showCustomerAccount={canCustomers} emptyText="Sin ventas registradas hoy" />}
           icon={<CircleDollarSign />}
+          className="dash-kpi-card dash-kpi-wide"
         />
         <Kpi
           title="Cobrado hoy"
           value={formatMoney(todaySales.collectedTotal)}
           detail={<CollectedBreakdownDetail breakdown={todaySales} showCustomerAccount={canCustomers} emptyText="Sin cobros registrados hoy" />}
           icon={<Wallet />}
+          iconTone="ok"
+          className="dash-kpi-card dash-kpi-wide"
         />
         <Kpi
           title="Ganancia del mes"
@@ -266,11 +269,12 @@ export function Dashboard({ onNavigate }: { onNavigate?: (page: Page) => void } 
                 : "Todavía no hay ventas este mes"
           }
           icon={<TrendingUp />}
+          className="dash-kpi-card"
         />
         {can(profile, "treasury.manage") && (
           <>
-            <Kpi title="Caja actual" value={formatMoney(cashOnHand)} detail={`${balances.length} cuentas`} icon={<ReceiptText />} />
-            <Kpi title="Stock valorizado" value={formatMoney(stockValue)} detail={`${alerts.length} alertas`} icon={<Boxes />} />
+            <Kpi title="Caja actual" value={formatMoney(cashOnHand)} detail={`${balances.length} cuentas`} icon={<ReceiptText />} className="dash-kpi-card" />
+            <Kpi title="Stock valorizado" value={formatMoney(stockValue)} detail={`${alerts.length} alertas`} icon={<Boxes />} className="dash-kpi-card" />
           </>
         )}
       </section>
@@ -397,10 +401,24 @@ export function Dashboard({ onNavigate }: { onNavigate?: (page: Page) => void } 
   );
 }
 
-function Kpi({ title, value, detail, icon }: { title: string; value: string; detail: React.ReactNode; icon: React.ReactNode }) {
+function Kpi({
+  title,
+  value,
+  detail,
+  icon,
+  iconTone,
+  className
+}: {
+  title: string;
+  value: string;
+  detail: React.ReactNode;
+  icon: React.ReactNode;
+  iconTone?: "ok";
+  className?: string;
+}) {
   return (
-    <article className="kpi-card">
-      <div className="kpi-icon">{icon}</div>
+    <article className={`kpi-card${className ? ` ${className}` : ""}`}>
+      <div className={`kpi-icon${iconTone ? ` ${iconTone}` : ""}`}>{icon}</div>
       <span>{title}</span>
       <strong>{value}</strong>
       <small>{detail}</small>
@@ -408,33 +426,59 @@ function Kpi({ title, value, detail, icon }: { title: string; value: string; det
   );
 }
 
-function formatMethodList(items: PaymentBreakdownItem[]): string {
-  return items.map((m) => `${m.label} ${formatMoney(m.amount)}`).join(" · ");
+function MethodChips({ items }: { items: PaymentBreakdownItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="dash-method-chips">
+      {items.map((m) => (
+        <span className="dash-chip" key={m.label}>
+          {m.label} <b>{formatMoney(m.amount)}</b>
+        </span>
+      ))}
+    </div>
+  );
 }
 
-function formatOriginsList(b: SalesBreakdown, showCustomerAccount: boolean): string {
-  const parts: string[] = [];
-  if (b.mostrador !== 0) parts.push(`Mostrador ${formatMoney(b.mostrador)}`);
-  if (b.turnos !== 0) parts.push(`Turnos ${formatMoney(b.turnos)}`);
-  if (showCustomerAccount && b.onAccount !== 0) parts.push(`A cuenta corriente ${formatMoney(b.onAccount)}`);
-  return parts.join(" · ");
+function OriginRows({ breakdown, showCustomerAccount }: { breakdown: SalesBreakdown; showCustomerAccount: boolean }) {
+  const rows: { key: string; label: string; amount: number; dot: "mostrador" | "turnos" | "account" }[] = [];
+  if (breakdown.mostrador !== 0) rows.push({ key: "mostrador", label: "Mostrador", amount: breakdown.mostrador, dot: "mostrador" });
+  if (breakdown.turnos !== 0) rows.push({ key: "turnos", label: "Turnos", amount: breakdown.turnos, dot: "turnos" });
+  if (showCustomerAccount && breakdown.onAccount !== 0) {
+    rows.push({ key: "account", label: "A cuenta corriente", amount: breakdown.onAccount, dot: "account" });
+  }
+  if (rows.length === 0) return null;
+  return (
+    <div className="dash-kv-list">
+      {rows.map((r) => (
+        <div className="dash-kv-row" key={r.key}>
+          <span className="dash-kv-label">
+            <span className={`dash-dot ${r.dot}`} />
+            {r.label}
+          </span>
+          <span className="dash-kv-val">{formatMoney(r.amount)}</span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function SoldBreakdownDetail({ breakdown, showCustomerAccount, emptyText }: { breakdown: SalesBreakdown; showCustomerAccount: boolean; emptyText: string }) {
-  const origins = formatOriginsList(breakdown, showCustomerAccount);
-  if (!origins) return <>{emptyText}</>;
-  const methods = formatMethodList(breakdown.soldByMethod);
+  const hasAny = breakdown.mostrador !== 0 || breakdown.turnos !== 0 || (showCustomerAccount && breakdown.onAccount !== 0);
+  if (!hasAny) return <>{emptyText}</>;
   return (
-    <span style={{ display: "grid", gap: 3 }}>
-      <span>{origins}</span>
-      {methods && <span>{methods}</span>}
+    <div className="dash-kpi-detail">
+      <OriginRows breakdown={breakdown} showCustomerAccount={showCustomerAccount} />
+      <MethodChips items={breakdown.soldByMethod} />
       {showCustomerAccount && breakdown.onAccount !== 0 && (
-        <span>Sin cobrar (a cuenta corriente): {formatMoney(breakdown.onAccount)}</span>
+        <div className="dash-unpaid-pill">
+          <span>Sin cobrar (a cuenta corriente)</span>
+          <b>{formatMoney(breakdown.onAccount)}</b>
+        </div>
       )}
       {breakdown.hasBothMostradorAndTurnos && (
-        <span>Mostrador y Turnos se muestran por separado (sin cruce automático).</span>
+        <div className="dash-note-warn">Mostrador y Turnos se muestran por separado (sin cruce automático).</div>
       )}
-    </span>
+    </div>
   );
 }
 
@@ -442,15 +486,27 @@ function CollectedBreakdownDetail({ breakdown, showCustomerAccount, emptyText }:
   if (breakdown.collectedTotal === 0 && breakdown.soldPaidTotal === 0 && breakdown.debtPayments === 0) {
     return <>{emptyText}</>;
   }
-  const sources: string[] = [];
-  if (breakdown.soldPaidTotal !== 0) sources.push(`Ventas cobradas ${formatMoney(breakdown.soldPaidTotal)}`);
-  if (showCustomerAccount && breakdown.debtPayments !== 0) sources.push(`Cobros de cuenta corriente ${formatMoney(breakdown.debtPayments)}`);
-  const methods = formatMethodList(breakdown.collectedByMethod);
   return (
-    <span style={{ display: "grid", gap: 3 }}>
-      {sources.length > 0 && <span>{sources.join(" · ")}</span>}
-      {methods && <span>{methods}</span>}
-    </span>
+    <div className="dash-kpi-detail">
+      <div className="dash-kv-list">
+        {breakdown.soldPaidTotal !== 0 && (
+          <div className="dash-kv-row">
+            <span className="dash-kv-label">Ventas cobradas</span>
+            <span className="dash-kv-val">{formatMoney(breakdown.soldPaidTotal)}</span>
+          </div>
+        )}
+        {showCustomerAccount && breakdown.debtPayments !== 0 && (
+          <div className="dash-kv-row">
+            <span className="dash-kv-label">
+              <span className="dash-dot debt" />
+              Cobros de cta. cte.
+            </span>
+            <span className="dash-kv-val">{formatMoney(breakdown.debtPayments)}</span>
+          </div>
+        )}
+      </div>
+      <MethodChips items={breakdown.collectedByMethod} />
+    </div>
   );
 }
 
@@ -467,18 +523,18 @@ const ORIGIN_COLORS = {
   mostrador: "#8b1e1e",
   turnos: "#d97706",
   onAccount: "#2563eb",
-  debtPayments: "#15803d"
+  debtPayments: "#176329"
 } as const;
 
-/** Barras apiladas de los últimos 7 días por origen (Mostrador, Turnos y A cuenta corriente)
- * con barra separada para cobros de deudas anteriores, para no contar dos veces las ventas a cuenta. */
+/** Barras agrupadas de los últimos 7 días: columnas separadas lado a lado para Mostrador,
+ * Turnos, A cuenta corriente (sin cobrar) y Cobros de cuenta corriente (aparte). */
 function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySalesSummary[]; period: SalesBreakdown; showCustomerAccount: boolean }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
 
   const width = 560;
-  const height = 210;
-  const padding = { top: 34, right: 20, bottom: 26, left: 20 };
+  const height = 212;
+  const padding = { top: 34, right: 20, bottom: 28, left: 20 };
   const chartW = width - padding.left - padding.right;
   const chartH = height - padding.top - padding.bottom;
   const hasTurnos = days.some((d) => d.turnos !== 0);
@@ -486,43 +542,44 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
   const hasDebtPayments = showCustomerAccount && days.some((d) => d.debtPayments > 0);
 
   const max = Math.max(
-    ...days.map((d) => {
-      const stackTop = Math.max(d.mostrador, 0) + Math.max(d.turnos, 0) + (showCustomerAccount ? Math.max(d.onAccount, 0) : 0);
-      return Math.max(stackTop, showCustomerAccount ? Math.max(d.debtPayments, 0) : 0);
-    }),
+    ...days.flatMap((d) => [
+      Math.max(d.mostrador, 0),
+      Math.max(d.turnos, 0),
+      showCustomerAccount ? Math.max(d.onAccount, 0) : 0,
+      showCustomerAccount ? Math.max(d.debtPayments, 0) : 0
+    ]),
     1
   );
-  const soldBarW = hasDebtPayments ? 18 : 24;
-  const debtBarW = 10;
+  const maxCols = 1 + (hasTurnos ? 1 : 0) + (hasOnAccount ? 1 : 0) + (hasDebtPayments ? 1 : 0);
+  const barW = maxCols >= 4 ? 12 : 14;
   const barGap = 3;
   const slot = days.length > 1 ? chartW / (days.length - 1) : 0;
   const baselineY = height - padding.bottom;
+  const midY = padding.top + chartH / 2;
   const maxIdx = days.reduce((best, d, i) => (d.soldTotal > days[best].soldTotal ? i : best), 0);
 
   const bars = days.map((d, i) => {
     const cx = days.length > 1 ? padding.left + i * slot : width / 2;
-    const mostradorH = Math.max(d.mostrador, 0) > 0 ? Math.max((d.mostrador / max) * chartH, 2) : 0;
-    const turnosH = Math.max(d.turnos, 0) > 0 ? Math.max((d.turnos / max) * chartH, 2) : 0;
-    const onAccountH = showCustomerAccount && Math.max(d.onAccount, 0) > 0 ? Math.max((d.onAccount / max) * chartH, 2) : 0;
-    const totalStackH = mostradorH + turnosH + onAccountH;
-    const debtH = hasDebtPayments && d.debtPayments > 0 ? Math.max((d.debtPayments / max) * chartH, 2) : 0;
-    const soldX = hasDebtPayments ? cx - (soldBarW + barGap + debtBarW) / 2 : cx - soldBarW / 2;
-    const debtX = soldX + soldBarW + barGap;
-    return {
-      ...d,
-      cx,
-      soldX,
-      debtX,
-      mostradorY: baselineY - mostradorH,
-      mostradorH,
-      turnosY: baselineY - mostradorH - turnosH,
-      turnosH,
-      onAccountY: baselineY - totalStackH,
-      onAccountH,
-      topY: baselineY - totalStackH,
-      debtY: baselineY - debtH,
-      debtH
-    };
+    const cols: { key: string; value: number; fill: string }[] = [];
+    if (d.mostrador > 0) cols.push({ key: "mostrador", value: d.mostrador, fill: ORIGIN_COLORS.mostrador });
+    if (d.turnos > 0) cols.push({ key: "turnos", value: d.turnos, fill: ORIGIN_COLORS.turnos });
+    if (showCustomerAccount && d.onAccount > 0) cols.push({ key: "onAccount", value: d.onAccount, fill: ORIGIN_COLORS.onAccount });
+    if (showCustomerAccount && d.debtPayments > 0) cols.push({ key: "debt", value: d.debtPayments, fill: ORIGIN_COLORS.debtPayments });
+
+    const groupW = cols.length > 0 ? cols.length * barW + (cols.length - 1) * barGap : 0;
+    const startX = cx - groupW / 2;
+    const rects = cols.map((col, idx) => {
+      const h = Math.max((col.value / max) * chartH, 3);
+      return {
+        key: col.key,
+        x: startX + idx * (barW + barGap),
+        y: baselineY - h,
+        h,
+        fill: col.fill
+      };
+    });
+    const topY = rects.length > 0 ? Math.min(...rects.map((r) => r.y)) : baselineY;
+    return { ...d, cx, rects, topY };
   });
 
   const activeIdx = hoverIdx ?? selectedIdx;
@@ -530,137 +587,182 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
   const hitWidth = days.length > 1 ? Math.max(slot * 0.85, 44) : 60;
 
   return (
-    <div style={{ display: "grid", gap: 12 }}>
-      <div style={{ display: "grid", gap: 6, padding: "10px 12px", borderRadius: 10, background: "#f8f9fb", fontSize: 12, color: "#47505c" }}>
-        <div>
-          <strong>Vendido (7 días): {formatMoney(period.soldTotal)}</strong>
-          {formatOriginsList(period, showCustomerAccount) && <span> · {formatOriginsList(period, showCustomerAccount)}</span>}
-        </div>
-        {period.soldByMethod.length > 0 && (
-          <div>
-            <span className="muted">Medios de pago (ventas): </span>
-            <span>{formatMethodList(period.soldByMethod)}</span>
-            {showCustomerAccount && period.onAccount !== 0 && (
-              <span> · Sin cobrar (a cuenta corriente): {formatMoney(period.onAccount)}</span>
-            )}
+    <div className="dash-sales-wrap">
+      <div className="dash-period-grid">
+        <div className="dash-period-box">
+          <div className="dash-period-head">
+            <span className="dash-period-title">Vendido · 7 días</span>
+            <span className="dash-period-total">{formatMoney(period.soldTotal)}</span>
           </div>
-        )}
-        {period.soldByMethod.length === 0 && showCustomerAccount && period.onAccount !== 0 && (
-          <div>Sin cobrar (a cuenta corriente): {formatMoney(period.onAccount)}</div>
-        )}
-        <div>
-          <strong>Cobrado (7 días): {formatMoney(period.collectedTotal)}</strong>
-          {period.soldPaidTotal !== 0 && <span> · Ventas cobradas {formatMoney(period.soldPaidTotal)}</span>}
-          {showCustomerAccount && period.debtPayments !== 0 && <span> · Cobros de cuenta corriente {formatMoney(period.debtPayments)}</span>}
-          {showCustomerAccount && period.debtPayments !== 0 && period.collectedByMethod.length > 0 && (
-            <div className="muted" style={{ marginTop: 2 }}>Medios de pago (cobrado): {formatMethodList(period.collectedByMethod)}</div>
+          <OriginRows breakdown={period} showCustomerAccount={showCustomerAccount} />
+          <MethodChips items={period.soldByMethod} />
+          {showCustomerAccount && period.onAccount !== 0 && (
+            <div className="dash-unpaid-pill">
+              <span>Sin cobrar (a cuenta corriente)</span>
+              <b>{formatMoney(period.onAccount)}</b>
+            </div>
           )}
         </div>
-        {period.hasBothMostradorAndTurnos && (
-          <div className="muted">Mostrador y Turnos se muestran por separado porque los datos actuales no permiten cruzar operaciones repetidas.</div>
-        )}
+
+        <div className="dash-period-box">
+          <div className="dash-period-head">
+            <span className="dash-period-title">Cobrado · 7 días</span>
+            <span className="dash-period-total ok">{formatMoney(period.collectedTotal)}</span>
+          </div>
+          <div className="dash-kv-list">
+            {period.soldPaidTotal !== 0 && (
+              <div className="dash-kv-row">
+                <span className="dash-kv-label">Ventas cobradas</span>
+                <span className="dash-kv-val">{formatMoney(period.soldPaidTotal)}</span>
+              </div>
+            )}
+            {showCustomerAccount && period.debtPayments !== 0 && (
+              <div className="dash-kv-row">
+                <span className="dash-kv-label">
+                  <span className="dash-dot debt" />
+                  Cobros de cta. cte.
+                </span>
+                <span className="dash-kv-val">{formatMoney(period.debtPayments)}</span>
+              </div>
+            )}
+          </div>
+          <MethodChips items={period.collectedByMethod} />
+        </div>
       </div>
 
-      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label="Ventas y cobros de los últimos 7 días">
-        <line x1={padding.left} y1={baselineY} x2={width - padding.right} y2={baselineY} stroke="#e5e7eb" strokeWidth={1} />
-        {bars.map((bar, i) => {
-          const isActive = activeIdx === i;
-          return (
-            <g key={bar.date}>
-              {isActive && (
+      {period.hasBothMostradorAndTurnos && (
+        <div className="dash-note-warn">
+          Mostrador y Turnos se muestran por separado porque los datos actuales no permiten cruzar operaciones repetidas.
+        </div>
+      )}
+
+      <div className="dash-chart-box">
+        <svg viewBox={`0 0 ${width} ${height}`} className="dash-chart-svg" role="img" aria-label="Ventas y cobros de los últimos 7 días">
+          <line x1={padding.left} y1={padding.top} x2={width - padding.right} y2={padding.top} stroke="#edf0f4" strokeWidth={1} strokeDasharray="3 3" />
+          <line x1={padding.left} y1={midY} x2={width - padding.right} y2={midY} stroke="#edf0f4" strokeWidth={1} strokeDasharray="3 3" />
+          <line x1={padding.left} y1={baselineY} x2={width - padding.right} y2={baselineY} stroke="#d6dce5" strokeWidth={1} />
+          {bars.map((bar, i) => {
+            const isActive = activeIdx === i;
+            return (
+              <g key={bar.date}>
+                {isActive && (
+                  <rect
+                    x={bar.cx - hitWidth / 2}
+                    y={padding.top - 10}
+                    width={hitWidth}
+                    height={chartH + 10}
+                    rx={8}
+                    fill="rgba(139, 30, 30, 0.06)"
+                  />
+                )}
+                {bar.rects.map((r) => (
+                  <rect
+                    key={r.key}
+                    x={r.x}
+                    y={r.y}
+                    width={barW}
+                    height={r.h}
+                    rx={3}
+                    fill={r.fill}
+                    opacity={activeIdx !== null && !isActive ? 0.55 : 1}
+                  />
+                ))}
+                {i === maxIdx && bar.soldTotal > 0 && (
+                  <text x={bar.cx} y={Math.max(bar.topY - 8, 14)} textAnchor="middle" fontSize={11} fontWeight={800} fill="#47505c">
+                    {formatMoney(bar.soldTotal)}
+                  </text>
+                )}
+                <text x={bar.cx} y={baselineY + 18} textAnchor="middle" fontSize={10.5} fontWeight={isActive ? 700 : 500} fill={isActive ? "#18202b" : "#8b95a5"}>
+                  {dayLabel(bar.date)}
+                </text>
                 <rect
                   x={bar.cx - hitWidth / 2}
                   y={padding.top - 10}
                   width={hitWidth}
-                  height={chartH + 10}
-                  rx={6}
-                  fill="rgba(139, 30, 30, 0.06)"
+                  height={chartH + 36}
+                  fill="transparent"
+                  className="dash-chart-hit"
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`${fullDateLabel(bar.date)}: vendido ${formatMoney(bar.soldTotal)}, cobrado ${formatMoney(bar.collectedTotal)}`}
+                  onMouseEnter={() => setHoverIdx(i)}
+                  onMouseLeave={() => setHoverIdx(null)}
+                  onFocus={() => setHoverIdx(i)}
+                  onBlur={() => setHoverIdx(null)}
+                  onClick={() => setSelectedIdx((cur) => (cur === i ? null : i))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedIdx((cur) => (cur === i ? null : i));
+                    }
+                  }}
                 />
-              )}
-              {bar.mostradorH > 0 && (
-                <rect x={bar.soldX} y={bar.mostradorY} width={soldBarW} height={bar.mostradorH} rx={2} fill={ORIGIN_COLORS.mostrador} />
-              )}
-              {bar.turnosH > 0 && (
-                <rect x={bar.soldX} y={bar.turnosY} width={soldBarW} height={bar.turnosH} rx={2} fill={ORIGIN_COLORS.turnos} />
-              )}
-              {bar.onAccountH > 0 && (
-                <rect x={bar.soldX} y={bar.onAccountY} width={soldBarW} height={bar.onAccountH} rx={2} fill={ORIGIN_COLORS.onAccount} />
-              )}
-              {bar.debtH > 0 && (
-                <rect x={bar.debtX} y={bar.debtY} width={debtBarW} height={bar.debtH} rx={2} fill={ORIGIN_COLORS.debtPayments} />
-              )}
-              {i === maxIdx && bar.soldTotal > 0 && (
-                <text x={bar.cx} y={Math.max(bar.topY - 8, 14)} textAnchor="middle" fontSize={11} fontWeight={800} fill="#47505c">
-                  {formatMoney(bar.soldTotal)}
-                </text>
-              )}
-              <text x={bar.cx} y={baselineY + 17} textAnchor="middle" fontSize={10} fontWeight={isActive ? 700 : 400} fill={isActive ? "#18202b" : "#8b95a5"}>
-                {dayLabel(bar.date)}
-              </text>
-              <rect
-                x={bar.cx - hitWidth / 2}
-                y={padding.top - 10}
-                width={hitWidth}
-                height={chartH + 34}
-                fill="transparent"
-                style={{ cursor: "pointer" }}
-                tabIndex={0}
-                role="button"
-                aria-label={`${fullDateLabel(bar.date)}: vendido ${formatMoney(bar.soldTotal)}, cobrado ${formatMoney(bar.collectedTotal)}`}
-                onMouseEnter={() => setHoverIdx(i)}
-                onMouseLeave={() => setHoverIdx(null)}
-                onFocus={() => setHoverIdx(i)}
-                onBlur={() => setHoverIdx(null)}
-                onClick={() => setSelectedIdx((cur) => (cur === i ? null : i))}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setSelectedIdx((cur) => (cur === i ? null : i));
-                  }
-                }}
-              />
-            </g>
-          );
-        })}
-      </svg>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", fontSize: 12, color: "#47505c" }}>
-        <LegendDot color={ORIGIN_COLORS.mostrador} label="Mostrador" />
-        {hasTurnos && <LegendDot color={ORIGIN_COLORS.turnos} label="Turnos" />}
-        {hasOnAccount && <LegendDot color={ORIGIN_COLORS.onAccount} label="A cuenta corriente (sin cobrar)" />}
-        {hasDebtPayments && <LegendDot color={ORIGIN_COLORS.debtPayments} label="Cobros de cuenta corriente (aparte)" />}
+      <div className="dash-legend">
+        <LegendDot dot="mostrador" label="Mostrador" />
+        {hasTurnos && <LegendDot dot="turnos" label="Turnos" />}
+        {hasOnAccount && <LegendDot dot="account" label="A cuenta corriente (sin cobrar)" />}
+        {hasDebtPayments && <LegendDot dot="debt" label="Cobros de cuenta corriente (aparte)" />}
       </div>
 
       {activeDay ? (
-        <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #e5e7eb", background: "#fff", fontSize: 12, display: "grid", gap: 4 }}>
-          <strong style={{ fontSize: 13 }}>{fullDateLabel(activeDay.date)}</strong>
-          <div>
-            <strong>Vendido: {formatMoney(activeDay.soldTotal)}</strong>
-            {formatOriginsList(activeDay, showCustomerAccount) && <span> · {formatOriginsList(activeDay, showCustomerAccount)}</span>}
+        <div className="dash-day-detail">
+          <div className="dash-day-detail-head">
+            <strong>{fullDateLabel(activeDay.date)}</strong>
+            {selectedIdx === activeIdx && <span className="badge">Día fijado · tocá de nuevo para soltar</span>}
           </div>
-          {activeDay.soldByMethod.length > 0 && (
-            <div className="muted">
-              Medios de pago (ventas): {formatMethodList(activeDay.soldByMethod)}
-              {showCustomerAccount && activeDay.onAccount !== 0 ? ` · Sin cobrar (a cuenta corriente): ${formatMoney(activeDay.onAccount)}` : ""}
+          <div className="dash-day-columns">
+            <div className="dash-day-col">
+              <div className="dash-day-col-head">
+                <span>Vendido</span>
+                <strong>{formatMoney(activeDay.soldTotal)}</strong>
+              </div>
+              <OriginRows breakdown={activeDay} showCustomerAccount={showCustomerAccount} />
+              <MethodChips items={activeDay.soldByMethod} />
+              {showCustomerAccount && activeDay.onAccount !== 0 && (
+                <div className="dash-unpaid-pill">
+                  <span>Sin cobrar (a cuenta corriente)</span>
+                  <b>{formatMoney(activeDay.onAccount)}</b>
+                </div>
+              )}
             </div>
-          )}
-          {activeDay.soldByMethod.length === 0 && showCustomerAccount && activeDay.onAccount !== 0 && (
-            <div className="muted">Sin cobrar (a cuenta corriente): {formatMoney(activeDay.onAccount)}</div>
-          )}
-          <div>
-            <strong>Cobrado: {formatMoney(activeDay.collectedTotal)}</strong>
-            {activeDay.soldPaidTotal !== 0 && <span> · Ventas cobradas {formatMoney(activeDay.soldPaidTotal)}</span>}
-            {showCustomerAccount && activeDay.debtPayments !== 0 && <span> · Cobros de cuenta corriente {formatMoney(activeDay.debtPayments)}</span>}
+
+            <div className="dash-day-col">
+              <div className="dash-day-col-head">
+                <span>Cobrado</span>
+                <strong className="ok">{formatMoney(activeDay.collectedTotal)}</strong>
+              </div>
+              <div className="dash-kv-list">
+                {activeDay.soldPaidTotal !== 0 && (
+                  <div className="dash-kv-row">
+                    <span className="dash-kv-label">Ventas cobradas</span>
+                    <span className="dash-kv-val">{formatMoney(activeDay.soldPaidTotal)}</span>
+                  </div>
+                )}
+                {showCustomerAccount && activeDay.debtPayments !== 0 && (
+                  <div className="dash-kv-row">
+                    <span className="dash-kv-label">
+                      <span className="dash-dot debt" />
+                      Cobros de cta. cte.
+                    </span>
+                    <span className="dash-kv-val">{formatMoney(activeDay.debtPayments)}</span>
+                  </div>
+                )}
+              </div>
+              <MethodChips items={activeDay.collectedByMethod} />
+            </div>
           </div>
-          {activeDay.collectedByMethod.length > 0 && (
-            <div className="muted">Medios de pago (cobrado): {formatMethodList(activeDay.collectedByMethod)}</div>
-          )}
           {activeDay.hasBothMostradorAndTurnos && (
-            <div className="muted">Mostrador y Turnos se suman por separado (sin cruce automático).</div>
+            <div className="dash-note-warn">Mostrador y Turnos se suman por separado (sin cruce automático).</div>
           )}
         </div>
       ) : (
-        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+        <p className="dash-day-hint">
           Pasá el mouse o tocá un día del gráfico para ver su detalle por origen y medio de pago.
         </p>
       )}
@@ -668,10 +770,10 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
   );
 }
 
-function LegendDot({ color, label }: { color: string; label: string }) {
+function LegendDot({ dot, label }: { dot: "mostrador" | "turnos" | "account" | "debt"; label: string }) {
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-      <span style={{ width: 10, height: 10, borderRadius: 2, background: color, display: "inline-block", flexShrink: 0 }} />
+    <span className="dash-legend-item">
+      <span className={`dash-dot ${dot}`} />
       <span>{label}</span>
     </span>
   );
