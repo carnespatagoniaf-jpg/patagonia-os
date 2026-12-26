@@ -26,7 +26,7 @@ function respond(body: unknown, status = 200): Response {
   });
 }
 
-function newPassword(): string {
+function generatedPassword(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   return `${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}!aA1`;
 }
@@ -57,13 +57,21 @@ export async function handleResetStaffPassword(req: Request, deps: Dependencies)
   }
 
   let userId: unknown;
+  let password: unknown;
   try {
-    ({ userId } = await req.json());
+    ({ userId, password } = await req.json());
   } catch {
     return respond({ error: "Solicitud inválida." }, 400);
   }
   if (typeof userId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
     return respond({ error: "Usuario inválido." }, 400);
+  }
+  // Compatibilidad mientras la web anterior siga publicada: esa versión no
+  // envía password y espera recibir una clave generada. Solo para ese caso.
+  const legacyRequest = password === undefined;
+  if (!legacyRequest && (typeof password !== "string" || password.length < 12 || password.length > 128 ||
+    !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password) || !/[^A-Za-z0-9]/.test(password))) {
+    return respond({ error: "La contraseña debe tener entre 12 y 128 caracteres, con mayúscula, minúscula, número y símbolo." }, 400);
   }
 
   let target: Profile | null;
@@ -86,17 +94,17 @@ export async function handleResetStaffPassword(req: Request, deps: Dependencies)
     return respond({ error: "No se pudo verificar al titular de la cuenta. Intentá de nuevo." }, 503);
   }
 
-  const tempPassword = newPassword();
+  const effectivePassword = legacyRequest ? generatedPassword() : password as string;
   try {
-    if (!await deps.updatePassword(target.id, tempPassword)) {
+    if (!await deps.updatePassword(target.id, effectivePassword)) {
       return respond({ error: "No se pudo cambiar la contraseña en Auth. Intentá de nuevo." }, 502);
     }
   } catch {
     return respond({ error: "No se pudo confirmar el cambio en Auth. Verificá el acceso antes de reintentar." }, 502);
   }
 
-  // Auth y Postgres no comparten transacción. Se entrega la clave incluso si
-  // falla la auditoría, con un aviso explícito para no dejar al usuario sin acceso.
+  // Auth y Postgres no comparten transacción. El cliente nuevo ya conoce la
+  // clave elegida; solo la web anterior necesita recibir la clave generada.
   let auditLogged = false;
   try {
     auditLogged = await deps.audit(actorId, target);
@@ -104,7 +112,7 @@ export async function handleResetStaffPassword(req: Request, deps: Dependencies)
     // El cambio en Auth ya se completó; no se revierte ni se oculta.
   }
   return respond({
-    tempPassword,
+    ...(legacyRequest ? { tempPassword: effectivePassword } : { ok: true }),
     auditLogged,
     ...(!auditLogged ? { warning: "La contraseña cambió, pero falló el registro de auditoría. Entregá esta clave y avisá a soporte; no repitas el cambio." } : {})
   });

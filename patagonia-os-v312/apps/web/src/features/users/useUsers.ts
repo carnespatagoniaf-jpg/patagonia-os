@@ -93,9 +93,9 @@ export function useUsers() {
     [reload]
   );
 
-  const resetPassword = useCallback(async (userId: string): Promise<ResetStaffPasswordResult> => {
+  const resetPassword = useCallback(async (userId: string, password: string): Promise<ResetStaffPasswordResult> => {
     if (!isSupabaseConfigured) throw new Error("El cambio de contraseña requiere Supabase configurado.");
-    return resetStaffPassword(userId);
+    return resetStaffPassword(userId, password);
   }, []);
 
   return { users, loading, error, reload, create, update, remove, resetPassword };

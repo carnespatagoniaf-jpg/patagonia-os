@@ -50,6 +50,8 @@ export function Users() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [passwordTarget, setPasswordTarget] = useState<CompanyUser | null>(null);
   const [passwordResult, setPasswordResult] = useState<ResetStaffPasswordResult | null>(null);
+  const [chosenPassword, setChosenPassword] = useState("");
+  const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
   const passwordBusyRef = useRef(false);
@@ -172,6 +174,8 @@ export function Users() {
     if (passwordBusyRef.current) return;
     setPasswordTarget(null);
     setPasswordResult(null);
+    setChosenPassword("");
+    setPasswordConfirmation("");
     setPasswordError("");
   }
 
@@ -179,16 +183,30 @@ export function Users() {
     if (passwordBusyRef.current) return;
     setPasswordTarget(user);
     setPasswordResult(null);
+    setChosenPassword("");
+    setPasswordConfirmation("");
     setPasswordError("");
   }
 
   async function handleResetPassword() {
     if (!passwordTarget || passwordBusyRef.current || passwordResult) return;
+    if (chosenPassword.length < 12 || chosenPassword.length > 128 ||
+      !/[a-z]/.test(chosenPassword) || !/[A-Z]/.test(chosenPassword) || !/[0-9]/.test(chosenPassword) || !/[^A-Za-z0-9]/.test(chosenPassword)) {
+      setPasswordError("Usá entre 12 y 128 caracteres, con mayúscula, minúscula, número y símbolo.");
+      return;
+    }
+    if (chosenPassword !== passwordConfirmation) {
+      setPasswordError("Las contraseñas no coinciden.");
+      return;
+    }
     passwordBusyRef.current = true;
     setPasswordBusy(true);
     setPasswordError("");
     try {
-      setPasswordResult(await resetPassword(passwordTarget.id));
+      const result = await resetPassword(passwordTarget.id, chosenPassword);
+      if (result.actualPassword) setChosenPassword(result.actualPassword);
+      setPasswordResult(result);
+      setPasswordConfirmation("");
     } catch (err) {
       setPasswordError(err instanceof Error ? err.message : "No se pudo cambiar la contraseña.");
     } finally {
@@ -321,14 +339,21 @@ export function Users() {
                       </p>
                       {passwordResult ? (
                         <>
-                          <p>La contraseña se cambió. Entregásela a {user.fullName}; se muestra solo hasta que cierres este aviso.</p>
-                          <code style={{ display: "inline-block", padding: 8, overflowWrap: "anywhere" }}>{passwordResult.tempPassword}</code>
+                          <p>{passwordResult.usedChosenPassword
+                            ? `La contraseña elegida se asignó a ${user.fullName}. Entregásela; se muestra solo hasta que cierres este aviso.`
+                            : "La función de Supabase todavía usa la versión anterior: generó otra contraseña. La que elegiste NO se aplicó. Entregá la que aparece abajo y actualizá la función."}</p>
+                          <code style={{ display: "inline-block", padding: 8, overflowWrap: "anywhere" }}>{chosenPassword}</code>
                           {passwordResult.warning && <p className="message warning" role="alert">{passwordResult.warning}</p>}
                           <div><button className="secondary" onClick={closePasswordPanel}>Cerrar y ocultar contraseña</button></div>
                         </>
                       ) : (
                         <>
-                          <p>Se generará una contraseña nueva para esta persona. La contraseña anterior dejará de servir.</p>
+                          <p>Elegí una contraseña nueva para esta persona. La anterior dejará de servir.</p>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                            <input type="password" autoComplete="off" aria-label="Contraseña nueva" placeholder="Contraseña nueva" value={chosenPassword} onChange={(e) => setChosenPassword(e.target.value)} disabled={passwordBusy} />
+                            <input type="password" autoComplete="off" aria-label="Confirmar contraseña nueva" placeholder="Confirmar contraseña" value={passwordConfirmation} onChange={(e) => setPasswordConfirmation(e.target.value)} disabled={passwordBusy} />
+                          </div>
+                          <p className="muted" style={{ margin: "0 0 8px" }}>12 a 128 caracteres, con mayúscula, minúscula, número y símbolo.</p>
                           {passwordError && <p className="message warning" role="alert">{passwordError}</p>}
                           <button disabled={passwordBusy} onClick={handleResetPassword}>{passwordBusy ? "Cambiando contraseña…" : "Confirmar cambio"}</button>{" "}
                           <button className="secondary" disabled={passwordBusy} onClick={closePasswordPanel}>Cancelar</button>

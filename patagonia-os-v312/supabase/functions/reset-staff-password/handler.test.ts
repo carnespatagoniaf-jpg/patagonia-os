@@ -6,6 +6,7 @@ const actorId = "00000000-0000-4000-8000-000000000001";
 const targetId = "00000000-0000-4000-8000-000000000002";
 const companyId = "00000000-0000-4000-8000-000000000003";
 const otherCompanyId = "00000000-0000-4000-8000-000000000004";
+const chosenPassword = "ClaveDePrueba2026!";
 
 function fixture(actorRole = "owner", targetRole = "cashier") {
   const actor: Profile = { id: actorId, company_id: companyId, role: actorRole, active: true, full_name: "Actor" };
@@ -29,8 +30,8 @@ function fixture(actorRole = "owner", targetRole = "cashier") {
       return true;
     }
   };
-  const call = () => handleResetStaffPassword(new Request("http://localhost/reset", {
-    method: "POST", headers: { Authorization: "Bearer test" }, body: JSON.stringify({ userId: targetId })
+  const call = (password: unknown = chosenPassword) => handleResetStaffPassword(new Request("http://localhost/reset", {
+    method: "POST", headers: { Authorization: "Bearer test" }, body: JSON.stringify({ userId: targetId, password })
   }), deps);
   return { actor, target, deps, call, get updates() { return updates; }, get audits() { return audits; }, get storedPassword() { return storedPassword; }, get auditData() { return auditData; } };
 }
@@ -41,17 +42,45 @@ test("owner y admin cambian la clave de su empleado y se audita actor, objetivo 
     const response = await f.call();
     const body = await response.json();
     assert.equal(response.status, 200);
+    assert.equal(body.ok, true);
     assert.equal(body.auditLogged, true);
-    assert.match(body.tempPassword, /^[0-9a-f]{48}!aA1$/);
-    assert.equal(f.storedPassword, body.tempPassword);
+    assert.equal(body.tempPassword, undefined);
+    assert.ok(!JSON.stringify(body).includes(chosenPassword));
+    assert.equal(f.storedPassword, chosenPassword);
     assert.notEqual(f.storedPassword, "anterior");
     assert.equal(f.updates, 1);
     assert.equal(f.audits, 1);
     assert.deepEqual(f.auditData, { actorId, target: f.target });
     assert.equal(f.auditData?.target.company_id, companyId);
-    assert.ok(!JSON.stringify(f.auditData).includes(body.tempPassword));
+    assert.ok(!JSON.stringify(f.auditData).includes(chosenPassword));
     assert.equal(response.headers.get("Cache-Control"), "no-store");
   }
+});
+
+test("rechaza contraseñas cortas, débiles o nulas antes de tocar Auth", async () => {
+  const short = fixture();
+  assert.equal((await short.call("corta")).status, 400);
+  assert.equal(short.updates, 0);
+
+  const weak = fixture();
+  assert.equal((await weak.call("solominusculaslargas")).status, 400);
+  assert.equal(weak.updates, 0);
+
+  const missing = fixture();
+  assert.equal((await missing.call(null)).status, 400);
+  assert.equal(missing.updates, 0);
+});
+
+test("la web anterior puede seguir usando la clave generada durante el despliegue", async () => {
+  const f = fixture();
+  const response = await handleResetStaffPassword(new Request("http://localhost/reset", {
+    method: "POST", headers: { Authorization: "Bearer test" }, body: JSON.stringify({ userId: targetId })
+  }), f.deps);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.match(body.tempPassword, /^[0-9a-f]{48}!aA1$/);
+  assert.equal(body.tempPassword, f.storedPassword);
+  assert.equal(f.updates, 1);
 });
 
 test("empleado, perfil inactivo y sesión inválida no pueden actualizar", async () => {
@@ -110,6 +139,7 @@ test("fallo de Auth no audita ni entrega una clave; fallo de auditoría declara 
   const partial = await partialResponse.json();
   assert.equal(partialResponse.status, 200);
   assert.equal(partial.auditLogged, false);
-  assert.equal(partial.tempPassword, auditFailure.storedPassword);
+  assert.equal(partial.tempPassword, undefined);
+  assert.equal(auditFailure.storedPassword, chosenPassword);
   assert.match(partial.warning, /auditoría/);
 });

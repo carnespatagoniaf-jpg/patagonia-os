@@ -90,15 +90,16 @@ export async function createStaffUser(input: CreateStaffUserInput): Promise<Crea
 }
 
 export interface ResetStaffPasswordResult {
-  tempPassword: string;
+  usedChosenPassword: boolean;
   auditLogged: boolean;
   warning?: string;
+  actualPassword?: string;
 }
 
-export async function resetStaffPassword(userId: string): Promise<ResetStaffPasswordResult> {
+export async function resetStaffPassword(userId: string, password: string): Promise<ResetStaffPasswordResult> {
   if (!supabase) throw new Error("Supabase no está configurado.");
 
-  const { data, error } = await supabase.functions.invoke("reset-staff-password", { body: { userId } });
+  const { data, error } = await supabase.functions.invoke("reset-staff-password", { body: { userId, password } });
   if (error) {
     const context = (error as { context?: Response }).context;
     if (context instanceof Response && context.status === 404) {
@@ -118,10 +119,15 @@ export async function resetStaffPassword(userId: string): Promise<ResetStaffPass
     }
     throw new Error(message);
   }
-  if (typeof data?.tempPassword !== "string" || typeof data?.auditLogged !== "boolean") {
-    throw new Error("No se pudo confirmar el cambio de contraseña. Verificá el acceso antes de reintentar.");
+  if (typeof data?.auditLogged === "boolean" && data?.ok === true) {
+    return { usedChosenPassword: true, auditLogged: data.auditLogged, warning: data.warning };
   }
-  return data as ResetStaffPasswordResult;
+  // Durante el despliegue puede seguir activa la versión anterior, que genera
+  // una clave distinta. No se descarta: Auth ya la cambió y hay que entregarla.
+  if (typeof data?.auditLogged === "boolean" && typeof data?.tempPassword === "string" && data.tempPassword) {
+    return { usedChosenPassword: false, auditLogged: data.auditLogged, warning: data.warning, actualPassword: data.tempPassword };
+  }
+  throw new Error("No se pudo confirmar el cambio de contraseña. Verificá el acceso antes de reintentar.");
 }
 
 export interface UpdateStaffUserInput {
