@@ -1906,6 +1906,21 @@ td.num .carcass-count-input + small { display: block; font-size: 11.5px; }
 .dash-period-sub { font-size: 11.5px; color: var(--muted); }
 
 .dash-chart-box { padding: 4px 0 0; }
+.dash-chart-tabs {
+  display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px;
+  border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line-soft);
+  justify-self: start;
+}
+.dash-chart-tab {
+  background: transparent; border: 0; border-radius: var(--r-sm);
+  padding: 5px 11px; min-height: 30px; font-size: 12px; font-weight: 600;
+  color: var(--muted); cursor: pointer; transition: background .12s, color .12s, box-shadow .12s;
+}
+.dash-chart-tab:hover { color: var(--ink); }
+.dash-chart-tab.active {
+  background: var(--surface); color: var(--ink); font-weight: 700;
+  box-shadow: 0 1px 2px rgba(24, 32, 43, .08);
+}
 .dash-chart-svg { width: 100%; height: auto; display: block; overflow: visible; }
 .dash-chart-hit { cursor: pointer; outline: none; }
 .dash-chart-hit:focus-visible { stroke: var(--brand); stroke-width: 1.5; stroke-dasharray: 3 2; rx: 6px; }

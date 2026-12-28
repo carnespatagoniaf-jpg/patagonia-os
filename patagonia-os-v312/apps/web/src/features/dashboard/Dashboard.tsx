@@ -526,33 +526,48 @@ const ORIGIN_COLORS = {
   debtPayments: "#176329"
 } as const;
 
-/** Barras agrupadas de los últimos 7 días: columnas separadas lado a lado para Mostrador,
- * Turnos, A cuenta corriente (sin cobrar) y Cobros de cuenta corriente (aparte). */
+type ChartMode = "origins" | "sold" | "collected";
+
+function formatBarMoney(value: number): string {
+  if (Math.abs(value) >= 1_000_000) {
+    return `$ ${(value / 1_000_000).toLocaleString("es-AR", { maximumFractionDigits: 1 })} M`;
+  }
+  return formatMoney(Math.round(value));
+}
+
+/** Gráfico de los últimos 7 días con 3 vistas: Por origen (columnas lado a lado),
+ * Total vendido (1 columna con monto arriba) y Total cobrado (1 columna verde con monto arriba). */
 function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySalesSummary[]; period: SalesBreakdown; showCustomerAccount: boolean }) {
   const lastIdx = Math.max(days.length - 1, 0);
+  const [chartMode, setChartMode] = useState<ChartMode>("origins");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [selectedIdx, setSelectedIdx] = useState<number>(lastIdx);
 
   const width = 560;
-  const height = 204;
-  const padding = { top: 18, right: 16, bottom: 28, left: 16 };
+  const height = 210;
+  const padding = { top: chartMode === "origins" ? 18 : 28, right: 16, bottom: 28, left: 16 };
   const chartW = width - padding.left - padding.right;
   const chartH = height - padding.top - padding.bottom;
   const hasTurnos = days.some((d) => d.turnos !== 0);
   const hasOnAccount = showCustomerAccount && days.some((d) => d.onAccount !== 0);
   const hasDebtPayments = showCustomerAccount && days.some((d) => d.debtPayments > 0);
 
-  const max = Math.max(
-    ...days.flatMap((d) => [
-      Math.max(d.mostrador, 0),
-      Math.max(d.turnos, 0),
-      showCustomerAccount ? Math.max(d.onAccount, 0) : 0,
-      showCustomerAccount ? Math.max(d.debtPayments, 0) : 0
-    ]),
-    1
-  );
+  const max =
+    chartMode === "sold"
+      ? Math.max(...days.map((d) => Math.max(d.soldTotal, 0)), 1)
+      : chartMode === "collected"
+        ? Math.max(...days.map((d) => Math.max(d.collectedTotal, 0)), 1)
+        : Math.max(
+            ...days.flatMap((d) => [
+              Math.max(d.mostrador, 0),
+              Math.max(d.turnos, 0),
+              showCustomerAccount ? Math.max(d.onAccount, 0) : 0,
+              showCustomerAccount ? Math.max(d.debtPayments, 0) : 0
+            ]),
+            1
+          );
   const maxCols = 1 + (hasTurnos ? 1 : 0) + (hasOnAccount ? 1 : 0) + (hasDebtPayments ? 1 : 0);
-  const barW = maxCols >= 4 ? 12 : 14;
+  const barW = chartMode === "origins" ? (maxCols >= 4 ? 12 : 14) : 24;
   const barGap = 3;
   const slot = days.length > 0 ? chartW / days.length : chartW;
   const baselineY = height - padding.bottom;
@@ -561,10 +576,16 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
   const bars = days.map((d, i) => {
     const cx = padding.left + slot * (i + 0.5);
     const cols: { key: string; value: number; fill: string }[] = [];
-    if (d.mostrador > 0) cols.push({ key: "mostrador", value: d.mostrador, fill: ORIGIN_COLORS.mostrador });
-    if (d.turnos > 0) cols.push({ key: "turnos", value: d.turnos, fill: ORIGIN_COLORS.turnos });
-    if (showCustomerAccount && d.onAccount > 0) cols.push({ key: "onAccount", value: d.onAccount, fill: ORIGIN_COLORS.onAccount });
-    if (showCustomerAccount && d.debtPayments > 0) cols.push({ key: "debt", value: d.debtPayments, fill: ORIGIN_COLORS.debtPayments });
+    if (chartMode === "sold") {
+      if (d.soldTotal > 0) cols.push({ key: "sold", value: d.soldTotal, fill: ORIGIN_COLORS.mostrador });
+    } else if (chartMode === "collected") {
+      if (d.collectedTotal > 0) cols.push({ key: "collected", value: d.collectedTotal, fill: ORIGIN_COLORS.debtPayments });
+    } else {
+      if (d.mostrador > 0) cols.push({ key: "mostrador", value: d.mostrador, fill: ORIGIN_COLORS.mostrador });
+      if (d.turnos > 0) cols.push({ key: "turnos", value: d.turnos, fill: ORIGIN_COLORS.turnos });
+      if (showCustomerAccount && d.onAccount > 0) cols.push({ key: "onAccount", value: d.onAccount, fill: ORIGIN_COLORS.onAccount });
+      if (showCustomerAccount && d.debtPayments > 0) cols.push({ key: "debt", value: d.debtPayments, fill: ORIGIN_COLORS.debtPayments });
+    }
 
     const groupW = cols.length > 0 ? cols.length * barW + (cols.length - 1) * barGap : 0;
     const startX = cx - groupW / 2;
@@ -578,7 +599,9 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
         fill: col.fill
       };
     });
-    return { ...d, cx, rects };
+    const singleValue = chartMode === "sold" ? d.soldTotal : chartMode === "collected" ? d.collectedTotal : null;
+    const topY = rects.length > 0 ? Math.min(...rects.map((r) => r.y)) : baselineY;
+    return { ...d, cx, rects, singleValue, topY };
   });
 
   const safeSelectedIdx = Math.min(selectedIdx, lastIdx);
@@ -636,6 +659,36 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
         </div>
       )}
 
+      <div className="dash-chart-tabs" role="tablist" aria-label="Vista del gráfico de ventas">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={chartMode === "origins"}
+          className={`dash-chart-tab${chartMode === "origins" ? " active" : ""}`}
+          onClick={() => setChartMode("origins")}
+        >
+          Por origen
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={chartMode === "sold"}
+          className={`dash-chart-tab${chartMode === "sold" ? " active" : ""}`}
+          onClick={() => setChartMode("sold")}
+        >
+          Total vendido
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={chartMode === "collected"}
+          className={`dash-chart-tab${chartMode === "collected" ? " active" : ""}`}
+          onClick={() => setChartMode("collected")}
+        >
+          Total cobrado
+        </button>
+      </div>
+
       <div className="dash-chart-box">
         <svg viewBox={`0 0 ${width} ${height}`} className="dash-chart-svg" role="img" aria-label="Ventas y cobros de los últimos 7 días">
           <line x1={padding.left} y1={padding.top} x2={width - padding.right} y2={padding.top} stroke="#edf0f4" strokeWidth={1} strokeDasharray="3 3" />
@@ -648,11 +701,11 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
                 {isActive && (
                   <rect
                     x={bar.cx - hitWidth / 2}
-                    y={padding.top - 8}
+                    y={padding.top - 10}
                     width={hitWidth}
-                    height={chartH + 8}
+                    height={chartH + 10}
                     rx={8}
-                    fill="rgba(139, 30, 30, 0.06)"
+                    fill={chartMode === "collected" ? "rgba(23, 99, 41, 0.07)" : "rgba(139, 30, 30, 0.06)"}
                   />
                 )}
                 {bar.rects.map((r) => (
@@ -667,14 +720,26 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
                     opacity={isActive ? 1 : 0.6}
                   />
                 ))}
+                {bar.singleValue !== null && bar.singleValue > 0 && (
+                  <text
+                    x={bar.cx}
+                    y={Math.max(bar.topY - 7, 12)}
+                    textAnchor="middle"
+                    fontSize={10}
+                    fontWeight={isActive ? 800 : 600}
+                    fill={isActive ? "#18202b" : "#697386"}
+                  >
+                    {formatBarMoney(bar.singleValue)}
+                  </text>
+                )}
                 <text x={bar.cx} y={baselineY + 18} textAnchor="middle" fontSize={10.5} fontWeight={isActive ? 700 : 500} fill={isActive ? "#18202b" : "#8b95a5"}>
                   {dayLabel(bar.date)}
                 </text>
                 <rect
                   x={bar.cx - hitWidth / 2}
-                  y={padding.top - 8}
+                  y={padding.top - 10}
                   width={hitWidth}
-                  height={chartH + 34}
+                  height={chartH + 36}
                   fill="transparent"
                   className="dash-chart-hit"
                   tabIndex={0}
@@ -698,12 +763,14 @@ function SalesTrendChart({ days, period, showCustomerAccount }: { days: DaySales
         </svg>
       </div>
 
-      <div className="dash-legend">
-        <LegendDot dot="mostrador" label="Mostrador" />
-        {hasTurnos && <LegendDot dot="turnos" label="Turnos" />}
-        {hasOnAccount && <LegendDot dot="account" label="A cuenta corriente (sin cobrar)" />}
-        {hasDebtPayments && <LegendDot dot="debt" label="Cobros de cuenta corriente (aparte)" />}
-      </div>
+      {chartMode === "origins" && (
+        <div className="dash-legend">
+          <LegendDot dot="mostrador" label="Mostrador" />
+          {hasTurnos && <LegendDot dot="turnos" label="Turnos" />}
+          {hasOnAccount && <LegendDot dot="account" label="A cuenta corriente (sin cobrar)" />}
+          {hasDebtPayments && <LegendDot dot="debt" label="Cobros de cuenta corriente (aparte)" />}
+        </div>
+      )}
 
       {activeDay && (
         <div className="dash-day-detail">
