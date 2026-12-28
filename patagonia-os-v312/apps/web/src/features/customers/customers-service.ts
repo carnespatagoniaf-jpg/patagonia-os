@@ -367,6 +367,36 @@ export async function listCustomerPayments(customerId: string): Promise<Customer
   return ((data ?? []) as unknown as CustomerPaymentRow[]).map(mapPayment);
 }
 
+export interface CustomerPaymentRangeEntry {
+  date: string;
+  accountId: string;
+  amount: number;
+}
+
+/** Cobros de clientes por fecha y sucursal (Inicio: "Cobrado hoy" y gráfico de
+ * 7 días, separado de "Vendido" para no contar dos veces las ventas a cuenta). */
+export async function listCustomerPaymentsInRange(branchId: string, fromDate: string, toDate: string): Promise<CustomerPaymentRangeEntry[]> {
+  if (!supabase) return [];
+
+  const { data, error } = await fetchAllPages<{ payment_date: string; account_id: string; amount: number }>((from, to) =>
+    supabase!
+      .from("customer_payments")
+      .select("payment_date,account_id,amount")
+      .eq("branch_id", branchId)
+      .gte("payment_date", fromDate)
+      .lte("payment_date", toDate)
+      .order("id")
+      .range(from, to)
+  );
+
+  if (error) throw toError(error);
+  return (data ?? []).map((row) => ({
+    date: row.payment_date,
+    accountId: row.account_id,
+    amount: Number(row.amount)
+  }));
+}
+
 export interface RegisterCustomerPaymentInput {
   customerId: string;
   branchId: string;
