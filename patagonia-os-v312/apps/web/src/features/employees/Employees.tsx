@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import type { PayrollAdjustmentType, PayrollLiquidation, SalaryPeriod } from "@patagonia/domain";
 import { useEmployees } from "./useEmployees";
 import { useTreasury } from "../shifts/useTreasury";
-import { addDaysIso, formatMoney, todayIso } from "../shifts/format";
+import { addDaysIso, formatMoneyCents, todayIso } from "../shifts/format";
 import { parseAmount } from "../../lib/money";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { listPayrollLiquidationDetail, type PayrollLiquidationLineItem } from "./employees-service";
 import { listPosCashiers } from "../sale/pos-shift-service";
 import { setEmployeePosPin } from "../sale/cash-control-service";
-import { daysBetweenInclusive, earlierPending, periodBaseSalary, shortDate } from "./payroll-period";
+import { daysBetweenInclusive, earlierPending, paymentDifferenceCents, payrollNetAmount, periodBaseSalary, shortDate } from "./payroll-period";
 import { parseQuantity } from "../sale/quantity";
 import { EmployeeBranches } from "./EmployeeBranches";
 import { useAuth } from "../auth/AuthProvider";
@@ -208,11 +208,11 @@ export function Employees() {
     return periodBaseSalary(selectedEmployee, daysBetweenInclusive(periodStart, periodEnd), hoursWorked);
   }, [selectedEmployee, periodStart, periodEnd, hoursWorked]);
 
-  const previewNet = previewBaseSalary + periodAdjustmentsTotal - periodVouchersTotal;
+  const previewNet = payrollNetAmount(previewBaseSalary, periodAdjustmentsTotal, periodVouchersTotal);
 
   const isSplit = paymentRows.length > 1;
-  const paymentsTotal = paymentRows.reduce((sum, p) => sum + (parseAmount(p.amount || "0") || 0), 0);
-  const paymentsRemaining = previewNet - paymentsTotal;
+  const paymentsRemainingCents = paymentDifferenceCents(previewNet, paymentRows.map((p) => parseAmount(p.amount || "0") || 0));
+  const paymentsRemaining = paymentsRemainingCents / 100;
 
   useEffect(() => {
     setPaymentRows([{ accountId: "", amount: previewNet > 0 ? String(previewNet) : "" }]);
@@ -335,8 +335,8 @@ export function Employees() {
         if (previewNet <= 0) {
           throw new Error("El neto no es positivo, no hay nada que pagar desde Tesorería.");
         }
-        if (Math.abs(paymentsRemaining) > 0.01) {
-          throw new Error(`Los pagos no suman el neto: faltan ${formatMoney(paymentsRemaining)}.`);
+        if (paymentsRemainingCents !== 0) {
+          throw new Error(`Los pagos no suman el neto: ${paymentsRemainingCents > 0 ? "faltan" : "sobran"} ${formatMoneyCents(Math.abs(paymentsRemaining))}.`);
         }
       }
 
@@ -350,7 +350,7 @@ export function Employees() {
         hours: isHourly ? hoursWorked : undefined
       });
       setPaymentRows([{ accountId: "", amount: "" }]);
-      setMessage(`Liquidación registrada: neto ${formatMoney(result.netAmount)}.`);
+      setMessage(`Liquidación registrada: neto ${formatMoneyCents(result.netAmount)}.`);
       await handleViewReceipt({
         ...result,
         payments: payments.map((p, i) => ({ id: `local-${i}`, accountId: p.accountId, accountName: accounts.find((a) => a.id === p.accountId)?.name, amount: p.amount }))
@@ -481,7 +481,7 @@ export function Employees() {
                 onClick={() => setSelectedId(employee.id)}
               >
                 <b>{employee.fullName}</b>
-                <small>{formatMoney(employee.baseSalary)} {SALARY_PERIOD_LABELS[employee.salaryPeriod]}</small>
+                <small>{formatMoneyCents(employee.baseSalary)} {SALARY_PERIOD_LABELS[employee.salaryPeriod]}</small>
               </button>
             ))}
           </div>
@@ -496,8 +496,8 @@ export function Employees() {
                 <div>
                   <h2>{selectedEmployee.fullName}</h2>
                   <p className="muted">
-                    Sueldo {formatMoney(selectedEmployee.baseSalary)} {SALARY_PERIOD_LABELS[selectedEmployee.salaryPeriod]}
-                    {selectedEmployee.recurringBonusAmount > 0 && ` · Premio fijo ${formatMoney(selectedEmployee.recurringBonusAmount)}${isHourly ? " la hora" : ""} (${selectedEmployee.recurringBonusReason})`}
+                    Sueldo {formatMoneyCents(selectedEmployee.baseSalary)} {SALARY_PERIOD_LABELS[selectedEmployee.salaryPeriod]}
+                    {selectedEmployee.recurringBonusAmount > 0 && ` · Premio fijo ${formatMoneyCents(selectedEmployee.recurringBonusAmount)}${isHourly ? " la hora" : ""} (${selectedEmployee.recurringBonusReason})`}
                     {!selectedEmployee.active && " · Inactivo"}
                     {isSupabaseConfigured && <span className="no-print"> · PIN de caja: {pinHolders.has(selectedEmployee.id) ? "sí" : "no"}</span>}
                   </p>
@@ -571,10 +571,10 @@ export function Employees() {
                     <button className="secondary no-print" onClick={() => setReceipt(null)}>Liquidar otro período</button>
                   </div>
                   <div className="emp-summary">
-                    <div><span>{receipt.liquidation.hoursWorked != null ? `Sueldo (${hoursText(receipt.liquidation.hoursWorked)})` : "Sueldo del período"}</span><strong>{formatMoney(receipt.liquidation.baseSalary)}</strong></div>
-                    <div><span>Premios − descuentos</span><strong>{formatMoney(receipt.liquidation.adjustmentsTotal)}</strong></div>
-                    <div><span>Vales</span><strong>{formatMoney(receipt.liquidation.vouchersTotal)}</strong></div>
-                    <div className="total"><span>Neto pagado</span><strong>{formatMoney(receipt.liquidation.netAmount)}</strong></div>
+                    <div><span>{receipt.liquidation.hoursWorked != null ? `Sueldo (${hoursText(receipt.liquidation.hoursWorked)})` : "Sueldo del período"}</span><strong>{formatMoneyCents(receipt.liquidation.baseSalary)}</strong></div>
+                    <div><span>Premios − descuentos</span><strong>{formatMoneyCents(receipt.liquidation.adjustmentsTotal)}</strong></div>
+                    <div><span>Vales</span><strong>{formatMoneyCents(receipt.liquidation.vouchersTotal)}</strong></div>
+                    <div className="total"><span>Neto pagado</span><strong>{formatMoneyCents(receipt.liquidation.netAmount)}</strong></div>
                   </div>
                   {receipt.items.length > 0 && (
                     <div className="emp-box" style={{ marginTop: 14 }}>
@@ -586,7 +586,7 @@ export function Employees() {
                               <td className="emp-date">{shortDate(item.date)}</td>
                               <td>{item.kind === "voucher" ? `Vale · ${item.label}` : `${ADJUSTMENT_TYPE_LABELS[item.kind]} · ${item.label}`}</td>
                               <td className={`num ${item.kind === "bonus" ? "num-positive" : "num-negative"}`}>
-                                {item.kind === "bonus" ? "+" : "−"} {formatMoney(item.amount)}
+                                {item.kind === "bonus" ? "+" : "−"} {formatMoneyCents(item.amount)}
                               </td>
                             </tr>
                           ))}
@@ -598,7 +598,7 @@ export function Employees() {
                     <b>Forma de pago: </b>
                     {receipt.liquidation.payments.length === 0
                       ? "Sin cuenta (ya se pagó por afuera del sistema)"
-                      : receipt.liquidation.payments.map((p) => `${p.accountName ?? "Cuenta"}: ${formatMoney(p.amount)}`).join(" + ")}
+                      : receipt.liquidation.payments.map((p) => `${p.accountName ?? "Cuenta"}: ${formatMoneyCents(p.amount)}`).join(" + ")}
                   </p>
                 </>
               ) : (
@@ -626,25 +626,25 @@ export function Employees() {
                         onChange={(e) => setHoursInput(e.target.value)}
                         style={{ width: 110 }}
                       />
-                      <span className="muted">a {formatMoney(selectedEmployee.baseSalary + selectedEmployee.recurringBonusAmount)} la hora</span>
+                      <span className="muted">a {formatMoneyCents(selectedEmployee.baseSalary + selectedEmployee.recurringBonusAmount)} la hora</span>
                     </div>
                   )}
 
                   <div className="emp-summary">
-                    <div><span>{isHourly ? `Sueldo (${hasHours ? hoursText(hoursWorked) : "faltan las horas"})` : `Sueldo (${periodDays} ${periodDays === 1 ? "día" : "días"})`}</span><strong>{formatMoney(previewBaseSalary)}</strong></div>
+                    <div><span>{isHourly ? `Sueldo (${hasHours ? hoursText(hoursWorked) : "faltan las horas"})` : `Sueldo (${periodDays} ${periodDays === 1 ? "día" : "días"})`}</span><strong>{formatMoneyCents(previewBaseSalary)}</strong></div>
                     <div>
                       <span>Premios − descuentos</span>
                       <strong className={periodAdjustmentsTotal > 0 ? "num-positive" : periodAdjustmentsTotal < 0 ? "num-negative" : ""}>
-                        {periodAdjustmentsTotal > 0 ? "+ " : periodAdjustmentsTotal < 0 ? "− " : ""}{formatMoney(Math.abs(periodAdjustmentsTotal))}
+                        {periodAdjustmentsTotal > 0 ? "+ " : periodAdjustmentsTotal < 0 ? "− " : ""}{formatMoneyCents(Math.abs(periodAdjustmentsTotal))}
                       </strong>
                     </div>
                     <div>
                       <span>Vales ({periodPendingVouchers.length})</span>
-                      <strong className={periodVouchersTotal > 0 ? "num-negative" : ""}>{periodVouchersTotal > 0 ? "− " : ""}{formatMoney(periodVouchersTotal)}</strong>
+                      <strong className={periodVouchersTotal > 0 ? "num-negative" : ""}>{periodVouchersTotal > 0 ? "− " : ""}{formatMoneyCents(periodVouchersTotal)}</strong>
                     </div>
                     <div className={previewNet < 0 ? "total negative" : "total"}>
                       <span>Neto a pagar</span>
-                      <strong>{previewNet < 0 ? "− " : ""}{formatMoney(Math.abs(previewNet))}</strong>
+                      <strong>{previewNet < 0 ? "− " : ""}{formatMoneyCents(Math.abs(previewNet))}</strong>
                       {previewNet < 0 && <small>Le debe al negocio</small>}
                     </div>
                   </div>
@@ -653,7 +653,7 @@ export function Employees() {
                     <div className="emp-note no-print">
                       <span>
                         Tiene{" "}
-                        {earlierVouchers.length > 0 && <b>{earlierVouchers.length} {earlierVouchers.length === 1 ? "vale pendiente" : "vales pendientes"} ({formatMoney(-earlierVouchers.reduce((s, i) => s + i.amount, 0))})</b>}
+                        {earlierVouchers.length > 0 && <b>{earlierVouchers.length} {earlierVouchers.length === 1 ? "vale pendiente" : "vales pendientes"} ({formatMoneyCents(-earlierVouchers.reduce((s, i) => s + i.amount, 0))})</b>}
                         {earlierVouchers.length > 0 && earlierAdjustments.length > 0 && " y "}
                         {earlierAdjustments.length > 0 && <b>{earlierAdjustments.length} {earlierAdjustments.length === 1 ? "premio/descuento" : "premios/descuentos"}</b>}
                         {" "}de antes del {shortDate(periodStart)} que no entran en esta liquidación.
@@ -664,14 +664,14 @@ export function Employees() {
                   {stuckVouchers.length > 0 && (
                     <div className="emp-note no-print">
                       <span>
-                        {stuckVouchers.length === 1 ? "Hay 1 vale pendiente" : `Hay ${stuckVouchers.length} vales pendientes`} ({formatMoney(-stuckVouchers.reduce((s, i) => s + i.amount, 0))}) con fecha de días que ya se liquidaron. Para descontarlos, borrá la liquidación de esos días (abajo) y volvé a liquidar.
+                        {stuckVouchers.length === 1 ? "Hay 1 vale pendiente" : `Hay ${stuckVouchers.length} vales pendientes`} ({formatMoneyCents(-stuckVouchers.reduce((s, i) => s + i.amount, 0))}) con fecha de días que ya se liquidaron. Para descontarlos, borrá la liquidación de esos días (abajo) y volvé a liquidar.
                       </span>
                     </div>
                   )}
 
                   <div className="emp-cols">
                     <div className="emp-box">
-                      <h3>Vales del período <span>{periodPendingVouchers.length} · {formatMoney(periodVouchersTotal)}</span></h3>
+                      <h3>Vales del período <span>{periodPendingVouchers.length} · {formatMoneyCents(periodVouchersTotal)}</span></h3>
                       {periodPendingVouchers.length === 0 ? (
                         <p className="muted emp-empty">No hay vales en estas fechas.</p>
                       ) : (
@@ -683,7 +683,7 @@ export function Employees() {
                                   <td className="emp-date">{shortDate(v.shiftDate)}</td>
                                   <td>{v.detail}</td>
                                   <td><span className={v.type === "vale_mercaderia" ? "badge info" : "badge"}>{v.type === "vale_mercaderia" ? "Mercadería" : "Adelanto"}</span></td>
-                                  <td className="num">{formatMoney(v.amount)}</td>
+                                  <td className="num">{formatMoneyCents(v.amount)}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -693,7 +693,7 @@ export function Employees() {
                     </div>
 
                     <div className="emp-box">
-                      <h3>Premios y descuentos <span>{periodAdjustmentsTotal >= 0 ? "+" : "−"} {formatMoney(Math.abs(periodAdjustmentsTotal))}</span></h3>
+                      <h3>Premios y descuentos <span>{periodAdjustmentsTotal >= 0 ? "+" : "−"} {formatMoneyCents(Math.abs(periodAdjustmentsTotal))}</span></h3>
                       {periodAdjustments.length === 0 && !showAdjForm && <p className="muted emp-empty">No hay premios ni descuentos en estas fechas.</p>}
                       {periodAdjustments.length > 0 && (
                         <div className="emp-scroll">
@@ -703,7 +703,7 @@ export function Employees() {
                                 <tr key={a.id}>
                                   <td className="emp-date">{shortDate(a.adjustmentDate)}</td>
                                   <td>{ADJUSTMENT_TYPE_LABELS[a.type]} · {a.reason}</td>
-                                  <td className={`num ${a.type === "deduction" ? "num-negative" : "num-positive"}`}>{a.type === "deduction" ? "−" : "+"} {formatMoney(a.amount)}</td>
+                                  <td className={`num ${a.type === "deduction" ? "num-negative" : "num-positive"}`}>{a.type === "deduction" ? "−" : "+"} {formatMoneyCents(a.amount)}</td>
                                   <td className="no-print" style={{ width: 1 }}><button className="danger" onClick={() => handleRemoveAdjustment(a.id)}>Quitar</button></td>
                                 </tr>
                               ))}
@@ -751,7 +751,7 @@ export function Employees() {
                         <div className="emp-pay-row">
                           <span className="emp-pay-spacer" />
                           <button className="secondary" onClick={addPaymentRow}>+ Dividir en otra cuenta</button>
-                          {isSplit && Math.abs(paymentsRemaining) > 0.01 && <span className="num-negative">Faltan {formatMoney(paymentsRemaining)} para cubrir el neto.</span>}
+                          {isSplit && paymentsRemainingCents !== 0 && <span className="num-negative">{paymentsRemainingCents > 0 ? "Faltan" : "Sobran"} {formatMoneyCents(Math.abs(paymentsRemaining))} para cubrir el neto.</span>}
                         </div>
                       )}
                     </div>
@@ -792,10 +792,10 @@ export function Employees() {
                       {visibleLiquidations.map((l) => (
                         <tr key={l.id}>
                           <td>{shortDate(l.periodStart)} al {shortDate(l.periodEnd)}/{l.periodEnd.slice(2, 4)}</td>
-                          <td className="num hide-sm">{formatMoney(l.baseSalary)}{l.hoursWorked != null && <span className="cell-sub">{hoursText(l.hoursWorked)}</span>}</td>
-                          <td className="num hide-sm">{formatMoney(l.adjustmentsTotal)}</td>
-                          <td className="num hide-sm">{formatMoney(l.vouchersTotal)}</td>
-                          <td className={l.netAmount < 0 ? "num num-negative" : "num"}>{formatMoney(l.netAmount)}</td>
+                          <td className="num hide-sm">{formatMoneyCents(l.baseSalary)}{l.hoursWorked != null && <span className="cell-sub">{hoursText(l.hoursWorked)}</span>}</td>
+                          <td className="num hide-sm">{formatMoneyCents(l.adjustmentsTotal)}</td>
+                          <td className="num hide-sm">{formatMoneyCents(l.vouchersTotal)}</td>
+                          <td className={l.netAmount < 0 ? "num num-negative" : "num"}>{formatMoneyCents(l.netAmount)}</td>
                           <td className="hide-md">{l.payments.length > 0 ? l.payments.map((p) => p.accountName ?? "Cuenta").join(" + ") : "—"}</td>
                           <td>
                             <div className="row-actions">
@@ -828,7 +828,7 @@ export function Employees() {
                       <tr key={row.id}>
                         <td className="emp-date">{shortDate(row.date)}/{row.date.slice(2, 4)}</td>
                         <td>{row.label}</td>
-                        <td className={row.amount < 0 ? "num num-negative" : "num num-positive"}>{row.amount < 0 ? "−" : "+"} {formatMoney(Math.abs(row.amount))}</td>
+                        <td className={row.amount < 0 ? "num num-negative" : "num num-positive"}>{row.amount < 0 ? "−" : "+"} {formatMoneyCents(Math.abs(row.amount))}</td>
                       </tr>
                     ))}
                   </tbody>
