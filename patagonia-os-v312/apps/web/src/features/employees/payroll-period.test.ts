@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { daysBetweenInclusive, earlierPending, periodBaseSalary, shortDate, type PendingItem } from "./payroll-period";
+import { daysBetweenInclusive, earlierPending, paymentDifferenceCents, payrollNetAmount, periodBaseSalary, shortDate, type PendingItem } from "./payroll-period";
 
 const vale = (date: string, amount: number): PendingItem => ({ date, kind: "voucher", amount: -amount });
 
@@ -40,6 +40,22 @@ test("sueldo del período: por día, por mes y por hora", () => {
   assert.equal(periodBaseSalary({ baseSalary: 5000, recurringBonusAmount: 500, salaryPeriod: "hourly" }, 7, 37.5), 206250);
   assert.equal(periodBaseSalary({ baseSalary: 5000, recurringBonusAmount: 0, salaryPeriod: "hourly" }, 30, 0), 0);
   assert.equal(periodBaseSalary({ baseSalary: 5000, recurringBonusAmount: 0, salaryPeriod: "hourly" }, 7, Number.NaN), 0);
+});
+
+test("liquidación semanal de sueldo mensual conserva los centavos del servidor", () => {
+  const net = periodBaseSalary({ baseSalary: 400000, recurringBonusAmount: 0, salaryPeriod: "monthly" }, 7, 0);
+  assert.equal(net, 93333.33);
+  assert.equal(paymentDifferenceCents(net, [93333.33]), 0);
+  assert.equal(paymentDifferenceCents(net, [93333]), 33);
+  assert.equal(paymentDifferenceCents(net, [50000, 43333.33]), 0);
+});
+
+test("redondea a centavos con premio fijo y horas fraccionarias", () => {
+  assert.equal(periodBaseSalary({ baseSalary: 100, recurringBonusAmount: 0.05, salaryPeriod: "monthly" }, 15, 0), 50.03);
+  assert.equal(periodBaseSalary({ baseSalary: 123.45, recurringBonusAmount: 0, salaryPeriod: "hourly" }, 7, 0.5), 61.73);
+  assert.equal(payrollNetAmount(93333.33, 10.15, 4.05), 93339.43);
+  assert.equal(paymentDifferenceCents(100.3, [50.1, 50.2]), 0);
+  assert.equal(paymentDifferenceCents(100.3, [50.1, 50.21]), -1);
 });
 
 test("días entre fechas, contando las dos puntas", () => {

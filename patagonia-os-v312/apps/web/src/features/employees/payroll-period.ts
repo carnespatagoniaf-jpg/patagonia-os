@@ -55,15 +55,25 @@ const SALARY_PERIOD_DIVISOR: Record<Exclude<SalaryPeriod, "hourly">, number> = {
 
 /**
  * Sueldo del período, igual que close_payroll_liquidation: (sueldo + premio fijo) × días ÷ divisor, o por hora
- * (migración 212) (valor de la hora + premio fijo) × horas trabajadas. El servidor redondea a centavos; acá a pesos
- * enteros como siempre mostró la pantalla.
+ * (migración 212) (valor de la hora + premio fijo) × horas trabajadas. Igual que el servidor,
+ * se redondea a centavos para que el pago precargado coincida con el neto a liquidar.
  */
 export function periodBaseSalary(
   employee: { baseSalary: number; recurringBonusAmount: number; salaryPeriod: SalaryPeriod },
   days: number,
   hours: number
 ) {
-  const rate = employee.baseSalary + employee.recurringBonusAmount;
-  if (employee.salaryPeriod === "hourly") return Math.round(rate * (Number.isFinite(hours) && hours > 0 ? hours : 0));
-  return Math.round((rate * days) / SALARY_PERIOD_DIVISOR[employee.salaryPeriod]);
+  const rateCents = Math.round((employee.baseSalary + employee.recurringBonusAmount) * 100);
+  if (employee.salaryPeriod === "hourly") return Math.round(rateCents * (Number.isFinite(hours) && hours > 0 ? hours : 0)) / 100;
+  return Math.round((rateCents * days) / SALARY_PERIOD_DIVISOR[employee.salaryPeriod]) / 100;
+}
+
+/** Neto del período con importes monetarios sumados en centavos. */
+export function payrollNetAmount(baseSalary: number, adjustmentsTotal: number, vouchersTotal: number) {
+  return (Math.round(baseSalary * 100) + Math.round(adjustmentsTotal * 100) - Math.round(vouchersTotal * 100)) / 100;
+}
+
+/** Diferencia entre el neto y los pagos, en centavos enteros. */
+export function paymentDifferenceCents(net: number, payments: number[]) {
+  return Math.round(net * 100) - payments.reduce((sum, amount) => sum + Math.round(amount * 100), 0);
 }
