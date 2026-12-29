@@ -903,15 +903,16 @@ export function AdminCreateClient() {
               {features[company.id] && (
                 <details>
                   <summary>
-                    Pantallas a pedido{" "}
+                    Pantallas incluidas y a pedido{" "}
                     <span className="pa-muted" style={{ fontWeight: 400, fontSize: 13 }}>
-                      · {COMPANY_FEATURES.filter((f) => features[company.id].includes(f.key)).map((f) => f.short).join(", ") || "ninguna"}
+                      · {COMPANY_FEATURES.filter((f) => features[company.id].includes(f.key) || (f.key === "frigorifico" && ["full", "empresa", "planta"].includes(planInfo.plan))).map((f) => f.short).join(", ") || "ninguna"}
                     </span>
                   </summary>
                   <div style={{ display: "grid", marginTop: 4 }}>
-                    {COMPANY_FEATURES.map((f) => (
-                      <Checkbox key={f.key} label={f.label} checked={features[company.id].includes(f.key)} disabled={featureBusyId === company.id} onChange={(e) => void toggleFeature(company, f.key, e.target.checked)} />
-                    ))}
+                    {COMPANY_FEATURES.map((f) => {
+                      const included = f.key === "frigorifico" && ["full", "empresa", "planta"].includes(planInfo.plan);
+                      return <Checkbox key={f.key} label={included ? `${f.label} · incluido en el plan` : f.label} checked={included || features[company.id].includes(f.key)} disabled={included || featureBusyId === company.id} onChange={(e) => void toggleFeature(company, f.key, e.target.checked)} />;
+                    })}
                   </div>
                 </details>
               )}

@@ -16,7 +16,7 @@ export function systemOfFeatures(features: readonly string[]): CompanySystem {
 
 /**
  * Cambios a mandar, en orden, para que la empresa quede en `target` con una sola marca de sistema.
- * Frigorífico también prende 'frigorifico': la base (169) solo deja usar las tablas frigo_* con esa marca.
+ * Frigorífico también prende 'frigorifico' para que funcione en planes menores que Full.
  * Volver a Comercial no apaga 'frigorifico' (queda la pantalla, como tenían antes los frigoríficos) ni borra nada.
  */
 export function systemFeatureSteps(features: readonly string[], target: CompanySystem): Array<{ feature: string; enabled: boolean }> {
@@ -36,15 +36,15 @@ export function systemFeatureSteps(features: readonly string[], target: CompanyS
 export const SYSTEM_DESCRIPTIONS: Record<CompanySystem, string> = {
   comercial: "Vuelve a ver el menú de la carnicería. No se borra nada.",
   reparto:
-    "Va a ver solo el menú de Reparto: Hoja de ruta, Camiones y Recorridos, Clientes, Productos y stock, Compras, Caja, Reportes y Usuarios. Mostrador, Despiece y Sucursales desaparecen. No se borra nada.",
+    "Va a ver el menú de Reparto: Hoja de ruta, Camiones y Recorridos, Clientes, Productos y stock, Compras, Caja, Reportes y Usuarios. Desde Full también incluye Frigorífico. Mostrador, Despiece y Sucursales desaparecen. No se borra nada.",
   frigorifico:
     "Va a ver solo el menú del Frigorífico: Frigorífico (DT, faena, cámaras, salidas y trazabilidad), Envasado, Clientes, Reporte de ventas, Facturas y REC, Productos y stock, Compras, Caja y Gastos, Deudas, Reportes, Empleados y Usuarios. Mostrador, Despiece y balanzas desaparecen. Si además tiene carnicerías con mostrador, dejalo en Comercial con la pantalla Frigorífico. No se borra nada.",
   envasado:
-    "Va a ver el menú de Envasado: arranca por la Planta (envasar con etiqueta, vencimientos, mandar a los locales) y sigue con Mostrador, Clientes, stock, caja y reportes. Sin venta en ruta, Frigorífico, Freezer ni balanzas. Pasa al plan Planta. No se borra nada.",
+    "Va a ver el menú de Envasado: arranca por la Planta (envasar con etiqueta, vencimientos, mandar a los locales), incluye Frigorífico y sigue con Mostrador, Clientes, stock, caja y reportes. Sin venta en ruta, Freezer ni balanzas. Pasa al plan Planta. No se borra nada.",
   fiambreria:
-    "Va a ver el menú de Fiambrería: Mostrador con balanza, Precios (también por 100 g), Stock, Picadas y bandejas, Compras, Caja y Reportes. Sin Despiece, Frigorífico, venta en ruta, Freezer ni Planta. En Importar tiene una plantilla con productos de fiambrería. No se borra nada.",
+    "Va a ver el menú de Fiambrería: Mostrador con balanza, Precios (también por 100 g), Stock, Picadas y bandejas, Compras, Caja y Reportes. Desde Full también incluye Frigorífico. Sin Despiece, venta en ruta, Freezer ni Planta. En Importar tiene una plantilla con productos de fiambrería. No se borra nada.",
   supermercado:
-    "Va a ver el menú de Supermercado: Caja con lector de códigos de barras, Precios y Códigos de barras (varios por producto), Stock, Compras, Entre sucursales, Tesorería y Reportes. Sin Frigorífico, venta en ruta, Freezer ni Planta. Va con su propio precio (a definir). No se borra nada."
+    "Va a ver el menú de Supermercado: Caja con lector de códigos de barras, Precios y Códigos de barras (varios por producto), Stock, Compras, Entre sucursales, Tesorería y Reportes. Desde Full también incluye Frigorífico. Sin venta en ruta, Freezer ni Planta. Va con su propio precio (a definir). No se borra nada."
 };
 
 /** El sistema Envasado usa la pantalla Planta y los envíos entre locales: va con el plan Planta. */
