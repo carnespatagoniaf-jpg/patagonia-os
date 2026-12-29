@@ -45,7 +45,7 @@ export const navGroups: Array<{ heading: string | null; items: NavItem[] }> = [
       { page: "carcass", label: "Despiece", icon: Beef },
       // Plan Planta (migración 194): envasar con etiqueta y despachar paquetes escaneando.
       { page: "planta", label: "Planta", icon: Package },
-      // Solo para la empresa con 'frigorifico' en companies.features (migración 169).
+      // Incluido desde Full; también se puede habilitar a pedido en planes menores.
       { page: "frigorifico", label: "Frigorífico", icon: Snowflake }
       // "Balanzas" (features/scales, el Scale Manager) está escondida desde el
       // 2026-09-30: duplicaba lo que ya
@@ -102,7 +102,8 @@ export const repartoNavGroups: Array<{ heading: string | null; items: NavItem[] 
     heading: "Mercadería",
     items: [
       { page: "inventory", label: "Productos y stock", icon: Boxes, tabs: [{ page: "inventory", label: "Stock" }, { page: "products", label: "Precios" }] },
-      { page: "purchases", label: "Compras", icon: PackagePlus }
+      { page: "purchases", label: "Compras", icon: PackagePlus },
+      { page: "frigorifico", label: "Frigorífico", icon: Snowflake }
     ]
   },
   {
@@ -171,6 +172,7 @@ export const envasadoNavGroups: Array<{ heading: string | null; items: NavItem[]
     heading: "Planta",
     items: [
       { page: "planta", label: "Envasado", icon: Package },
+      { page: "frigorifico", label: "Frigorífico", icon: Snowflake },
       { page: "carcass", label: "Despiece", icon: Beef },
       { page: "transfers", label: "Entre locales", icon: ArrowLeftRight }
     ]
@@ -240,7 +242,8 @@ export const fiambreriaNavGroups: Array<{ heading: string | null; items: NavItem
       { page: "products", label: "Precios", icon: Tag },
       { page: "inventory", label: "Stock", icon: Boxes, tabs: [{ page: "inventory", label: "Stock" }, { page: "pieces", label: "Piezas" }, { page: "recipes", label: "Picadas y bandejas" }] },
       { page: "purchases", label: "Compras", icon: PackagePlus },
-      { page: "transfers", label: "Entre locales", icon: ArrowLeftRight }
+      { page: "transfers", label: "Entre locales", icon: ArrowLeftRight },
+      { page: "frigorifico", label: "Frigorífico", icon: Snowflake }
     ]
   },
   {
@@ -292,7 +295,8 @@ export const supermercadoNavGroups: Array<{ heading: string | null; items: NavIt
       { page: "inventory", label: "Stock", icon: Boxes, tabs: [{ page: "inventory", label: "Stock" }, { page: "stock_take", label: "Inventario con lector" }, { page: "expiries", label: "Vencimientos" }, { page: "recipes", label: "Combos" }] },
       { page: "purchases", label: "Compras", icon: PackagePlus, tabs: [{ page: "purchase_orders", label: "Órdenes de compra" }, { page: "purchases", label: "Compras" }] },
       { page: "transfers", label: "Entre sucursales", icon: ArrowLeftRight },
-      { page: "carcass", label: "Carnicería (despiece)", icon: Beef }
+      { page: "carcass", label: "Carnicería (despiece)", icon: Beef },
+      { page: "frigorifico", label: "Frigorífico", icon: Snowflake }
     ]
   },
   {

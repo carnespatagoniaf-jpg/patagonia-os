@@ -107,7 +107,7 @@ export const rolePermissions: Record<UserProfile["role"], (Permission | "*")[]> 
     "orders.view",
     "orders.manage"
   ],
-  // frigo.manage: el encargado carga DT, faena y salidas (la pantalla solo existe si la empresa tiene 'frigorifico').
+  // frigo.manage: el encargado carga DT, faena y salidas (incluido desde Full o habilitado a pedido).
   // transfers.manage (migración 190, plan Empresa): pedir, preparar, despachar y recibir mercadería, solo de su local.
   manager: ["dashboard.view", "sales.create", "sales.cancel", "inventory.view", "inventory.adjust", "purchases.manage", "reports.view", "frigo.manage", "orders.view", "orders.manage", "transfers.manage", "planta.manage", "freezer.manage", "whatsapp.use"],
   // "route.sell": vendedor de un camión (venta en ruta, migración 161); la pantalla además pide companies.features "venta_ruta".
@@ -233,7 +233,7 @@ export function isReparto(profile: UserProfile | null): boolean {
 }
 export const REPARTO_PAGES: readonly string[] = [
   "dashboard", "route", "route_trucks", "delivery_routes", "customers", "inventory", "products", "purchases",
-  "treasury", "expenses", "sales_report", "reports", "invoicing", "users"
+  "treasury", "expenses", "sales_report", "reports", "invoicing", "users", "frigorifico"
 ];
 const REPARTO_FEATURES = ["venta_ruta", "reporte_ventas", "gastos"];
 const REPARTO_HIDDEN: Permission[] = ["pos.sell", "carcass.manage", "scales.manage", "recipes.manage", "frigo.manage", "planta.manage", "freezer.manage", "transfers.manage"];
@@ -298,8 +298,9 @@ export function companySystem(profile: UserProfile | null): CompanySystem {
   return "comercial";
 }
 
-/** La empresa tiene la pantalla a pedido (o la trae su sistema de Reparto o Frigorífico). */
+/** La empresa tiene la pantalla a pedido, incluida en Full o en su sistema. */
 export function hasCompanyFeature(profile: UserProfile | null, feature: string): boolean {
+  if (profile && feature === "frigorifico" && planAllows(profile, "full")) return true;
   if (profile?.features?.includes(feature)) return true;
   if (isFrigoSystem(profile)) return FRIGO_FEATURES.includes(feature);
   return isReparto(profile) && REPARTO_FEATURES.includes(feature);
@@ -332,18 +333,19 @@ export function can(profile: UserProfile | null, permission: Permission) {
   // Empresa que no usa una pantalla (ej. La primera, fiambres: sin Despiece ni Recetas): companies.features
   // "no:<permiso>" se lo saca a TODOS sus usuarios, también a los que se creen después.
   if (profile.features?.includes(`no:${permission}`)) return false;
-  // Negocio que no es carnicería (migración 196, ej. mates and chill): sin Despiece, Balanzas ni Frigorífico.
-  if (isNotButcher(profile) && NOT_BUTCHER_HIDDEN.includes(permission)) return false;
+  // Negocio que no es carnicería (migración 196): sin Despiece ni Balanzas; Frigorífico viene desde Full.
+  const frigoIncludedInPlan = permission === "frigo.manage" && planAllows(profile, "full");
+  if (isNotButcher(profile) && NOT_BUTCHER_HIDDEN.includes(permission) && !frigoIncludedInPlan) return false;
   // Sistema de Reparto (246): sin Mostrador, Despiece, balanzas, recetas, freezer ni planta.
-  if (isReparto(profile) && REPARTO_HIDDEN.includes(permission)) return false;
+  if (isReparto(profile) && REPARTO_HIDDEN.includes(permission) && !frigoIncludedInPlan) return false;
   // Sistema Frigorífico (247): sin Mostrador, venta en ruta, Despiece, balanzas, recetas, freezer ni entre locales.
   if (isFrigoSystem(profile) && FRIGO_HIDDEN.includes(permission)) return false;
-  // Sistema Envasado (249): sin venta en ruta, Frigorífico, Freezer ni balanzas.
-  if (isEnvasado(profile) && ENVASADO_HIDDEN.includes(permission)) return false;
-  // Sistema Fiambrería (250): sin Despiece, Frigorífico, venta en ruta, Freezer ni Planta.
-  if (isFiambreria(profile) && FIAMBRERIA_HIDDEN.includes(permission)) return false;
-  // Sistema Supermercado (252): sin Frigorífico, venta en ruta, Freezer ni Planta.
-  if (isSupermercado(profile) && SUPERMERCADO_HIDDEN.includes(permission)) return false;
+  // Sistema Envasado (249): sin venta en ruta, Freezer ni balanzas.
+  if (isEnvasado(profile) && ENVASADO_HIDDEN.includes(permission) && !frigoIncludedInPlan) return false;
+  // Sistema Fiambrería (250): sin Despiece, venta en ruta, Freezer ni Planta.
+  if (isFiambreria(profile) && FIAMBRERIA_HIDDEN.includes(permission) && !frigoIncludedInPlan) return false;
+  // Sistema Supermercado (252): sin venta en ruta, Freezer ni Planta.
+  if (isSupermercado(profile) && SUPERMERCADO_HIDDEN.includes(permission) && !frigoIncludedInPlan) return false;
   // denied_permissions solo puede sacar permisos que el rol ya daba, nunca agregar.
   return !profile.denied_permissions?.includes(permission);
 }
@@ -432,7 +434,7 @@ export const PAGE_PERMISSIONS = {
   route_trucks: "treasury.manage",
   // Recorridos (migración 245, módulo Reparto): pestaña de Camiones. La hoja de ruta del repartidor va en Venta en ruta.
   delivery_routes: "treasury.manage",
-  // Frigorífico (migración 169, a pedido): stock de medias por tropa, garrón y kilo.
+  // Frigorífico (migración 169; incluido desde Full en la 314): stock de medias por tropa, garrón y kilo.
   frigorifico: "frigo.manage",
   // Mercadería entre locales (migración 190, plan Empresa): la pantalla del local. Dueño y administrador la usan
   // como pestaña de Sucursales (PAGE_ONLY_ROLES).
@@ -447,7 +449,7 @@ export const PAGE_PERMISSIONS = {
 
 export type Page = keyof typeof PAGE_PERMISSIONS;
 
-/** Pantallas que solo ve una empresa que las pidió (companies.features, migración 143). Hoy: Martínez, La primera (venta en ruta) y los frigoríficos (migración 169). */
+/** Pantallas a pedido; Frigorífico también viene incluido desde Full. */
 const PAGE_REQUIRED_FEATURE: Partial<Record<string, string>> = { accounts: "cuentas", expenses: "gastos", sales_report: "reporte_ventas", route: "venta_ruta", route_trucks: "venta_ruta", delivery_routes: "venta_ruta", frigorifico: "frigorifico", orders: "pedidos", freezer: "freezer", pieces: "sistema_fiambreria", barcodes: "sistema_supermercado", promotions: "sistema_supermercado", coupons: "sistema_supermercado", online_store: "sistema_supermercado", purchase_orders: "sistema_supermercado", stock_take: "sistema_supermercado", expiries: "sistema_supermercado", iibb: "sistema_supermercado", chain_report: "sistema_supermercado", loyalty: "sistema_supermercado", remitos: "sistema_supermercado" };
 
 /** WhatsApp en la caja (migraciones 217 y 241): viene con el plan Full o más; a un plan menor se le prende a pedido
@@ -468,7 +470,7 @@ export function canAccessPage(profile: UserProfile | null, page: Page) {
   if (onlyRoles && !ownerOrders && (!profile || !onlyRoles.includes(profile.role))) return false;
   // Pantalla suelta escondida para toda la empresa (2026-11-20, Fabrica: Exportar comparte reports.view con Reportes,
   // así que "no:reports.view" se llevaría las dos). companies.features "no:page:<página>". Solo web.
-  if (profile?.features?.includes(`no:page:${page}`)) return false;
+  if (profile?.features?.includes(`no:page:${page}`) && !(page === "frigorifico" && planAllows(profile, "full"))) return false;
   if (isReparto(profile) && !REPARTO_PAGES.includes(page)) return false;
   if (isFrigoSystem(profile) && !FRIGO_PAGES.includes(page)) return false;
   const feature = PAGE_REQUIRED_FEATURE[page];
