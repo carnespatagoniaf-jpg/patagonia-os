@@ -23,9 +23,9 @@ describe("Menú más simple (aprobado por el dueño 30/10)", () => {
     }
     assert.equal(canAccessPage(profile("owner"), "audit"), false);
   });
-  it("cliente normal (administrador, Full): 17 botones con los grupos de siempre (antes 21; WhatsApp viene con Full desde 241)", () => {
+  it("cliente normal (administrador, Full): Frigorífico viene incluido", () => {
     const admin = profile("admin");
-    assert.deepEqual(labels(admin), ["Inicio", "Mostrador", "WhatsApp", "Clientes", "Productos", "Stock", "Compras", "Despiece", "Tesorería", "Bancos", "Contable", "Deudas", "Sucursales", "Empleados", "Usuarios", "Reportes", "Importar y exportar"]);
+    assert.deepEqual(labels(admin), ["Inicio", "Mostrador", "WhatsApp", "Clientes", "Productos", "Stock", "Compras", "Despiece", "Frigorífico", "Tesorería", "Bancos", "Contable", "Deudas", "Sucursales", "Empleados", "Usuarios", "Reportes", "Importar y exportar"]);
     assert.deepEqual(menu(admin).map((g) => g.heading), [null, "Ventas", "Producto y stock", "Finanzas", "Equipo", "Reportes"]);
   });
 
@@ -55,9 +55,10 @@ describe("Menú más simple (aprobado por el dueño 30/10)", () => {
     for (const hidden of ["Bancos", "Contable", "Tesorería", "Importar y exportar"]) assert.ok(!l.includes(hidden), hidden);
   });
 
-  it("las pantallas a pedido aparecen solo si la empresa las tiene", () => {
-    assert.ok(!labels(profile("admin")).includes("Frigorífico"));
-    assert.ok(labels(profile("admin", "full", ["frigorifico", "gastos"])).includes("Frigorífico"));
+  it("Frigorífico viene con Full y se puede pedir en planes menores", () => {
+    assert.ok(labels(profile("admin")).includes("Frigorífico"));
+    assert.ok(!labels(profile("admin", "estandar")).includes("Frigorífico"));
+    assert.ok(labels(profile("admin", "estandar", ["frigorifico"])).includes("Frigorífico"));
     assert.ok(labels(profile("admin", "full", ["frigorifico", "gastos"])).includes("Gastos"));
   });
 });
@@ -75,11 +76,12 @@ describe("Sistema de Reparto (migración 246): menú propio y corto", () => {
     assert.deepEqual(repartoMenu(owner).find((g) => g.heading === "Reparto")!.items[1]!.tabs.map((t) => t.label), ["Camiones", "Recorridos"]);
   });
 
-  it("sin Mostrador, Despiece, Sucursales ni nada de la carnicería, aunque el rol lo permita", () => {
+  it("incluye Frigorífico desde Full, sin Mostrador, Despiece ni Sucursales", () => {
     const admin = profile("admin", "full", ["reparto"]);
-    for (const page of ["sale", "carcass", "branches", "recipes", "scales", "frigorifico", "planta", "freezer", "transfers", "reconciliation", "accounting", "orders"] as const) {
+    for (const page of ["sale", "carcass", "branches", "recipes", "scales", "planta", "freezer", "transfers", "reconciliation", "accounting", "orders"] as const) {
       assert.equal(canAccessPage(admin, page), false, page);
     }
+    assert.ok(repartoLabels(admin).includes("Frigorífico"));
   });
 
   it("trae incluida la venta en ruta, el reporte de ventas y los gastos (sin marcarlos aparte)", () => {
@@ -141,13 +143,14 @@ describe("Sistema Envasado (migración 249): menú propio que arranca por la pla
     const owner = profile("owner", "planta", ["sistema_envasado"]);
     assert.equal(companySystem(owner), "envasado");
     const l = labels(owner);
-    assert.deepEqual(l.slice(0, 3), ["Inicio", "Envasado", "Despiece"]);
+    assert.deepEqual(l.slice(0, 3), ["Inicio", "Envasado", "Frigorífico"]);
     for (const x of ["Mostrador", "Clientes", "Productos y stock", "Compras", "Caja", "Locales", "Empleados", "Usuarios", "Reportes"]) assert.ok(l.includes(x), x);
   });
 
-  it("sin venta en ruta, Frigorífico, Freezer ni balanzas", () => {
+  it("incluye Frigorífico desde Full, sin venta en ruta, Freezer ni balanzas", () => {
     const admin = profile("admin", "planta", ["sistema_envasado", "frigorifico", "venta_ruta", "freezer"]);
-    for (const page of ["route", "frigorifico", "freezer", "scales"] as const) assert.equal(canAccessPage(admin, page), false, page);
+    for (const page of ["route", "freezer", "scales"] as const) assert.equal(canAccessPage(admin, page), false, page);
+    assert.equal(canAccessPage(admin, "frigorifico"), true);
     for (const page of ["planta", "sale", "carcass", "branches"] as const) assert.equal(canAccessPage(admin, page), true, page);
     // Entre locales: el encargado del local (el dueño lo ve en Locales, como en Comercial).
     assert.equal(canAccessPage(profile("manager", "planta", ["sistema_envasado"]), "transfers"), true);
@@ -171,9 +174,10 @@ describe("Sistema Fiambrería (migración 250): mostrador sin Despiece", () => {
     assert.ok(!l.includes("Despiece"));
   });
 
-  it("sin Despiece, Frigorífico, venta en ruta, Freezer ni Planta, pero con balanza y recetas", () => {
+  it("incluye Frigorífico desde Full, sin Despiece, venta en ruta, Freezer ni Planta", () => {
     const admin = profile("admin", "planta", ["sistema_fiambreria", "frigorifico", "venta_ruta", "freezer"]);
-    for (const page of ["carcass", "frigorifico", "route", "freezer", "planta"] as const) assert.equal(canAccessPage(admin, page), false, page);
+    for (const page of ["carcass", "route", "freezer", "planta"] as const) assert.equal(canAccessPage(admin, page), false, page);
+    assert.equal(canAccessPage(admin, "frigorifico"), true);
     for (const page of ["sale", "products", "inventory", "recipes", "purchases"] as const) assert.equal(canAccessPage(admin, page), true, page);
   });
 });
@@ -190,9 +194,10 @@ describe("Sistema Supermercado (migración 252)", () => {
     assert.deepEqual(items.find((i) => i.label === "Precios")!.tabs.map((t) => t.label), ["Precios", "Promociones", "Cupones", "Códigos de barras"]);
   });
 
-  it("sin Frigorífico, venta en ruta, Freezer ni Planta; la cajera no carga códigos", () => {
+  it("incluye Frigorífico desde Full, sin venta en ruta, Freezer ni Planta; la cajera no carga códigos", () => {
     const admin = profile("admin", "planta", ["sistema_supermercado", "frigorifico", "venta_ruta", "freezer"]);
-    for (const page of ["frigorifico", "route", "freezer", "planta"] as const) assert.equal(canAccessPage(admin, page), false, page);
+    for (const page of ["route", "freezer", "planta"] as const) assert.equal(canAccessPage(admin, page), false, page);
+    assert.equal(canAccessPage(admin, "frigorifico"), true);
     assert.ok(canAccessPage(admin, "barcodes"));
     assert.ok(!canAccessPage(profile("cashier", "full", ["sistema_supermercado"]), "barcodes"));
     assert.ok(!canAccessPage(profile("admin", "full", []), "barcodes"));

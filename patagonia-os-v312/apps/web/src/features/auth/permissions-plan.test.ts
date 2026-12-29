@@ -7,6 +7,31 @@ function owner(plan?: Plan | string): UserProfile {
   return { id: "u", company_id: "c", branch_id: "b", full_name: "Dueño", role: "owner", active: true, plan: plan as Plan };
 }
 
+describe("Frigorífico incluido desde Full", () => {
+  it("se habilita sin marca en Full, Empresa y Planta", () => {
+    for (const plan of ["full", "empresa", "planta"] as const) {
+      assert.equal(canAccessPage(owner(plan), "frigorifico"), true, plan);
+      assert.equal(canAccessPage({ ...owner(plan), features: ["no:page:frigorifico"] }, "frigorifico"), true, plan);
+    }
+  });
+
+  it("en planes menores requiere la marca y conserva los permisos por rol", () => {
+    for (const plan of ["basico", "estandar"] as const) {
+      assert.equal(canAccessPage(owner(plan), "frigorifico"), false, plan);
+      assert.equal(canAccessPage({ ...owner(plan), features: ["frigorifico"] }, "frigorifico"), true, plan);
+    }
+    assert.equal(canAccessPage({ ...owner("full"), role: "manager" }, "frigorifico"), true);
+    assert.equal(canAccessPage({ ...owner("full"), role: "cashier" }, "frigorifico"), false);
+  });
+
+  it("se ve también en los sistemas con menú propio cuando el plan es Full", () => {
+    for (const feature of ["reparto", "sistema_frigorifico", "sistema_envasado", "sistema_fiambreria", "sistema_supermercado", "sin_carniceria"]) {
+      assert.equal(canAccessPage({ ...owner("full"), features: [feature] }, "frigorifico"), true, feature);
+      if (feature !== "sistema_frigorifico") assert.equal(canAccessPage({ ...owner("estandar"), features: [feature] }, "frigorifico"), false, feature);
+    }
+  });
+});
+
 describe("Inicio de solo lectura", () => {
   it("incluye Clientes en los totales sin habilitar la pantalla ni la edición", () => {
     const readonly = { ...owner("full"), role: "readonly" as const };

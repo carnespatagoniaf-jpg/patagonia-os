@@ -10,8 +10,8 @@ import { formatKg, inStock, sumKg } from "./frigo-logic";
 import { listByproducts, listCamaras, listDts, listMedias, listSalidas } from "./frigo-service";
 import { FrigoTropas } from "./FrigoTropas";
 
-// Frigorífico (migración 169, a pedido: solo la ve la empresa con
-// 'frigorifico' en companies.features). Ciclo: DT de carga → faena (tropa,
+// Frigorífico (migración 169; desde la 314 viene con Full o se habilita a pedido
+// con 'frigorifico' en companies.features). Ciclo: DT de carga → faena (tropa,
 // garrón y kilo de cada media, con etiqueta) → cámara → salida a un cliente
 // (cuenta corriente en Clientes) o a una carnicería propia (ciclo 2).
 
