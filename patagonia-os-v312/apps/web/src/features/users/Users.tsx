@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
+import { PasswordInput } from "../../components/PasswordInput";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { PERMISSION_LABELS, planAllows, rolePermissions, type Permission } from "../auth/permissions";
 import { useAuth } from "../auth/AuthProvider";
@@ -350,8 +351,8 @@ export function Users() {
                         <>
                           <p>Elegí una contraseña nueva para esta persona. La anterior dejará de servir.</p>
                           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
-                            <input type="password" autoComplete="off" aria-label="Contraseña nueva" placeholder="Contraseña nueva" value={chosenPassword} onChange={(e) => setChosenPassword(e.target.value)} disabled={passwordBusy} />
-                            <input type="password" autoComplete="off" aria-label="Confirmar contraseña nueva" placeholder="Confirmar contraseña" value={passwordConfirmation} onChange={(e) => setPasswordConfirmation(e.target.value)} disabled={passwordBusy} />
+                            <PasswordInput autoComplete="off" aria-label="Contraseña nueva" placeholder="Contraseña nueva" value={chosenPassword} onChange={(e) => setChosenPassword(e.target.value)} disabled={passwordBusy} />
+                            <PasswordInput autoComplete="off" aria-label="Confirmar contraseña nueva" placeholder="Confirmar contraseña" value={passwordConfirmation} onChange={(e) => setPasswordConfirmation(e.target.value)} disabled={passwordBusy} />
                           </div>
                           <p className="muted" style={{ margin: "0 0 8px" }}>12 a 128 caracteres, con mayúscula, minúscula, número y símbolo.</p>
                           {passwordError && <p className="message warning" role="alert">{passwordError}</p>}
