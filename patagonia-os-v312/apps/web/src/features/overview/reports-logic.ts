@@ -171,7 +171,7 @@ export interface BranchRow {
   salesBefore: number;
   grossPct: number | null;
   ticket: number | null;
-  /** Mermas (faltantes + decomisos) sobre lo vendido, en %. */
+  /** Mercadería descartada sobre lo vendido, en %. */
   lossPct: number | null;
 }
 
@@ -202,8 +202,7 @@ export function waterfall(r: PeriodResult, fixed: { name: string; amount: number
   if (r.salaries > 0) lines.push({ label: "Sueldos y vales", amount: r.salaries, kind: "minus" });
   for (const e of r.expenseLines) if (e.amount > 0) lines.push({ label: e.label, amount: e.amount, kind: "minus" });
   for (const f of fixed) if (f.amount > 0) lines.push({ label: `${f.name} (costo fijo)`, amount: f.amount, kind: "minus" });
-  const losses = r.stockLoss + r.wasteLoss;
-  if (losses > 0) lines.push({ label: "Mermas y lo que se tiró", amount: round2(losses), kind: "minus" });
+  if (r.wasteLoss > 0) lines.push({ label: "Mercadería descartada", amount: round2(r.wasteLoss), kind: "minus" });
   const fixedTotal = fixed.reduce((s, f) => s + f.amount, 0);
   lines.push({ label: "Me quedó", amount: round2(r.result - fixedTotal), kind: "end" });
   return lines;

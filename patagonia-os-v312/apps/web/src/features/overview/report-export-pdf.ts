@@ -161,20 +161,20 @@ export async function buildReportPdf(i: ReportExportInput) {
 
   // ── Control
   const c = i.control;
-  title("Dónde se te escapa la plata");
+  title("Descartes y control de stock");
   table(
     ["", "En el período", "Período anterior"],
     [
       ["Merma del desposte", c.carcassPct === null ? "sin despostes" : `${pctText(c.carcassPct)} (${moneyText(c.carcassValue)})`, c.carcassPctBefore === null ? "-" : pctText(c.carcassPctBefore)],
       ["Lo que se tiró (decomisos)", moneyText(c.now.wasteLoss), moneyText(c.before.wasteLoss)],
-      ["Faltó al contar el stock", moneyText(c.now.stockLoss), moneyText(c.before.stockLoss)]
+      ["Ajustes que bajaron stock (no afectan resultado)", moneyText(c.now.stockLoss), moneyText(c.before.stockLoss)]
     ],
     [1, 2]
   );
-  const lost = c.adjustments.filter((a) => a.lostValue > 0).slice(0, 10);
-  if (lost.length > 0) {
-    title("Lo que más faltó al contar el stock");
-    table(["Producto", "Faltó", "En plata", "Motivo"], lost.map((a) => [a.productName, qtyText(a.lostQty, a.unit), moneyText(a.lostValue), a.reasons.slice(0, 2).join(", ")]), [1, 2]);
+  const adjusted = c.adjustments.filter((a) => a.lostQty > 0 || a.foundQty > 0).slice(0, 10);
+  if (adjusted.length > 0) {
+    title("Correcciones de stock (no afectan el resultado)");
+    table(["Producto", "Bajó", "Subió", "Neto $", "Motivo"], adjusted.map((a) => [a.productName, qtyText(a.lostQty, a.unit), qtyText(a.foundQty, a.unit), moneyText(a.foundValue - a.lostValue), a.reasons.slice(0, 2).join(", ")]), [1, 2, 3]);
   }
 
   if (c.suppliers.length > 0) {

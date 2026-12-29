@@ -7,7 +7,7 @@
 export interface ProfitInputs {
   sales: number;
   grossProfit: number;
-  /** Faltantes de stock + decomisos. */
+  /** Mercadería descartada (decomisos), sin correcciones de stock. */
   losses: number;
   expenses: number;
   salaries: number;

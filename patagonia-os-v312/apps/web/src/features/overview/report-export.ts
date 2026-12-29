@@ -94,8 +94,8 @@ export function reportSheets(i: ReportExportInput): Sheet[] {
       ["Merma del desposte %", r1(c.carcassPct)],
       ["Merma del desposte en pesos", r0(c.carcassValue)],
       ["Lo que se tiró (decomisos, al costo)", r0(c.now.wasteLoss)],
-      ["Faltó al contar el stock", r0(c.now.stockLoss)],
-      ["Sobró al contar el stock", r0(c.now.stockFound)]
+      ["Ajustes que bajaron stock (no afectan resultado)", r0(c.now.stockLoss)],
+      ["Ajustes que subieron stock (no afectan resultado)", r0(c.now.stockFound)]
     ]
   });
 
@@ -138,8 +138,8 @@ export function reportSheets(i: ReportExportInput): Sheet[] {
   sheets.push({
     name: "Diferencias de stock",
     rows: [
-      ["Producto", "Faltó", "Sobró", "Unidad", "Faltó $", "Sobró $", "Motivo"],
-      ...c.adjustments.map((a) => [a.productName, a.lostQty, a.foundQty, a.unit === "kg" ? "kg" : "unidad", r0(a.lostValue), r0(a.foundValue), a.reasons.join(", ")])
+      ["Producto", "Bajó", "Subió", "Unidad", "Bajó $", "Subió $", "Diferencia neta $ (no afecta resultado)", "Motivo"],
+      ...c.adjustments.map((a) => [a.productName, a.lostQty, a.foundQty, a.unit === "kg" ? "kg" : "unidad", r0(a.lostValue), r0(a.foundValue), r0(a.foundValue - a.lostValue), a.reasons.join(", ")])
     ]
   });
 

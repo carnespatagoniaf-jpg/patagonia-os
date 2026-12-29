@@ -300,7 +300,7 @@ export function Profitability({ embedded = false }: { embedded?: boolean } = {})
     ? profitView({
         sales: pr.sales,
         grossProfit: pr.grossProfit,
-        losses: pr.stockLoss + pr.wasteLoss,
+        losses: pr.wasteLoss,
         expenses: pr.expenses,
         salaries: pr.salaries,
         fixedPeriod: fixedCostsPeriod,
@@ -387,8 +387,8 @@ export function Profitability({ embedded = false }: { embedded?: boolean } = {})
                   <td className="num num-negative">− {formatMoney(pr.salaries)}</td>
                 </tr>
                 <tr>
-                  <td>− Mermas<small>faltantes al contar el stock {formatMoney(pr.stockLoss)} · decomisos {formatMoney(pr.wasteLoss)}</small></td>
-                  <td className="num num-negative">− {formatMoney(pr.stockLoss + pr.wasteLoss)}</td>
+                  <td>− Mercadería descartada<small>decomisos de Mostrador o Stock → Ajustar; las correcciones de stock no se descuentan</small></td>
+                  <td className="num num-negative">− {formatMoney(pr.wasteLoss)}</td>
                 </tr>
                 <tr>
                   <td>− Costos fijos<small>{fixedCosts.length > 0 ? `${formatMoney(fixedCostsMonthly)} por mes, ${daysInPeriod} días` : "no cargaste ninguno (pestaña Costos fijos)"}</small></td>

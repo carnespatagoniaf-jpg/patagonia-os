@@ -265,19 +265,19 @@ function ControlTab({ f }: { f: ReturnType<typeof usePeriodFilter> }) {
           <div className="ov-sub">{data.carcassPct !== null && data.carcassPctBefore !== null && <Change now={data.carcassPct} before={data.carcassPctBefore} goodWhenUp={false} />}{data.carcassPct === null ? "sin despostes en el período" : `${money(data.carcassValue)} en el período`}</div>
         </article>
         <article className="ov-card">
-          <div className="ov-card-top"><span className="ov-icon amber"><Trash2 size={20} /></span><span className="ov-label">Lo que se tiró</span><Help text="Decomisos cargados en Mostrador: vencido, en mal estado o roto, al costo." /></div>
+          <div className="ov-card-top"><span className="ov-icon amber"><Trash2 size={20} /></span><span className="ov-label">Mercadería descartada</span><Help text="Decomisos cargados en Mostrador o desde Stock → Ajustar. Descuentan stock y resultado económico." /></div>
           <div className="ov-value">{money(n.wasteLoss)}</div>
           <div className="ov-sub"><Change now={n.wasteLoss} before={b.wasteLoss} goodWhenUp={false} /> {data.wastes.reduce((s, w) => s + w.count, 0)} decomisos</div>
         </article>
         <article className="ov-card">
-          <div className="ov-card-top"><span className="ov-icon purple"><Scale size={20} /></span><span className="ov-label">Faltó al contar el stock</span><Help text="La diferencia entre lo que el sistema decía que tenías y lo que contaste (Stock → Ajustar stock), al costo de hoy." /></div>
-          <div className="ov-value">{money(n.stockLoss)}</div>
-          <div className="ov-sub"><Change now={n.stockLoss} before={b.stockLoss} goodWhenUp={false} />{n.stockFound > 0 ? ` sobró ${money(n.stockFound)}` : ""}</div>
+          <div className="ov-card-top"><span className="ov-icon purple"><Scale size={20} /></span><span className="ov-label">Ajustes de stock</span><Help text="Diferencia neta de las correcciones de stock, valuada al costo actual. No se descuenta del resultado económico." /></div>
+          <div className="ov-value">{money(n.stockFound - n.stockLoss)}</div>
+          <div className="ov-sub">Bajó {money(n.stockLoss)} · subió {money(n.stockFound)} · no afecta «Me quedó»</div>
         </article>
       </section>
 
       <section className="panel">
-        <div className="panel-title"><h2>Diferencias al contar el stock</h2></div>
+        <div className="panel-title"><h2>Correcciones de stock (no afectan «Me quedó»)</h2></div>
         {data.adjustments.length === 0 ? (
           <Empty>No hubo ajustes de stock en este período.</Empty>
         ) : (
@@ -290,7 +290,7 @@ function ControlTab({ f }: { f: ReturnType<typeof usePeriodFilter> }) {
                     <td><b>{a.productName}</b></td>
                     <td className="num">{a.lostQty > 0 ? <span className="ov-change bad">− {kgText(a.lostQty, a.unit)}</span> : "—"}</td>
                     <td className="num">{a.foundQty > 0 ? <span className="ov-change good">+ {kgText(a.foundQty, a.unit)}</span> : "—"}</td>
-                    <td className="num">{a.lostValue > 0 ? <span className="num-negative">− {money(a.lostValue)}</span> : money(a.foundValue)}</td>
+                    <td className="num">{a.foundValue - a.lostValue < 0 ? <span className="num-negative">− {money(a.lostValue - a.foundValue)}</span> : money(a.foundValue - a.lostValue)}</td>
                     <td className="hide-sm muted">{a.reasons.slice(0, 2).join(", ")}</td>
                   </tr>
                 ))}
@@ -367,7 +367,7 @@ function BranchesTab({ f }: { f: ReturnType<typeof usePeriodFilter> }) {
             </tbody>
           </table>
         </div>
-        {warn && <div className="ov-note warn"><AlertTriangle size={16} /> <b>{warn.worst.name}</b> tiene {pctText(warn.worst.lossPct as number)} de merma contra {pctText(warn.best.lossPct as number)} de {warn.best.name}. Mirá los conteos y los decomisos de ese local.</div>}
+        {warn && <div className="ov-note warn"><AlertTriangle size={16} /> <b>{warn.worst.name}</b> tiene {pctText(warn.worst.lossPct as number)} de mercadería descartada contra {pctText(warn.best.lossPct as number)} de {warn.best.name}. Mirá los decomisos de ese local.</div>}
       </section>
     </>
   );

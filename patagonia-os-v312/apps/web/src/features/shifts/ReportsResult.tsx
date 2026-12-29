@@ -62,8 +62,7 @@ export function ReportsResult({ branchId, from, to, runId }: { branchId: string 
 
   const result = useMemo(() => (data ? computePeriodResult(data) : null), [data]);
   const carcass = useMemo(() => (data ? carcassLosses(data.carcass) : null), [data]);
-  const lostProducts = data ? data.stockAdjustments.filter((a) => a.lostValue > 0 || a.lostQty > 0) : [];
-  const foundProducts = data ? data.stockAdjustments.filter((a) => a.foundQty > 0) : [];
+  const adjustedProducts = data ? data.stockAdjustments.filter((a) => a.lostQty > 0 || a.foundQty > 0) : [];
 
   return (
     <>
@@ -113,9 +112,8 @@ export function ReportsResult({ branchId, from, to, runId }: { branchId: string 
                     note={result.estimatedCost > 0 ? `${formatMoney(result.estimatedCost)} estimado (ver abajo)` : "lo que costó la mercadería que se vendió"}
                   />
                   <Row label="Ganancia bruta" amount={result.grossProfit} sign="=" strong />
-                  <Row label="Faltantes de stock" amount={result.stockLoss} sign="−" note="mercadería que faltó al contar, a costo (ver Merma)" />
                   {result.wasteLoss > 0 && (
-                    <Row label="Decomisos" amount={result.wasteLoss} sign="−" note="lo que se tiró por vencido, en mal estado o roto, a costo (ver Merma)" />
+                    <Row label="Mercadería descartada" amount={result.wasteLoss} sign="−" note="decomisos de Mostrador o Stock → Ajustar, a costo" />
                   )}
                   <Row label="Gastos" amount={result.expenses} sign="−" note={result.expenseLines.length === 0 ? "no se cargaron gastos en Tesorería" : undefined}>
                     {result.expenseLines.length > 0 && (
@@ -160,7 +158,7 @@ export function ReportsResult({ branchId, from, to, runId }: { branchId: string 
               Gastos y sueldos son lo que salió de Tesorería en el período. No se restan los pagos a proveedores (esa mercadería ya está en el costo de lo vendido),
               los pagos de deudas, las transferencias entre cuentas ni lo que se guardó en la caja fuerte. Los costos fijos de Rentabilidad tampoco se suman acá:
               si pagás el alquiler o la luz, cargalos como gasto en Tesorería.
-              {result.stockFound > 0 && ` Los sobrantes de los conteos (${formatMoney(result.stockFound)}) no se suman: suelen ser correcciones de carga.`}
+              {result.stockLoss > 0 || result.stockFound > 0 ? ` Los ajustes de stock (${formatMoney(result.stockLoss)} menos y ${formatMoney(result.stockFound)} más) no afectan este resultado.` : ""}
             </p>
           </>
         )}
@@ -168,17 +166,17 @@ export function ReportsResult({ branchId, from, to, runId }: { branchId: string 
 
       <section className="panel" style={{ marginTop: 18 }}>
         <div className="panel-title">
-          <h2>Merma</h2>
-          <span className="muted" style={{ fontSize: 12 }}>Mercadería que se pierde: al contar el stock, lo que se tira y al despostar</span>
+          <h2>Merma y control de stock</h2>
+          <span className="muted" style={{ fontSize: 12 }}>Decomisos y desposte; los ajustes de stock se muestran solo para control</span>
         </div>
         {loading ? (
           <p className="muted">Cargando…</p>
         ) : error || !data ? null : (
           <>
-            <h3 style={{ fontSize: 15, margin: "0 0 6px" }}>Faltantes al contar el stock</h3>
-            {lostProducts.length === 0 ? (
+            <h3 style={{ fontSize: 15, margin: "0 0 6px" }}>Correcciones de stock (no afectan el resultado)</h3>
+            {adjustedProducts.length === 0 ? (
               <p className="muted">
-                No faltó mercadería en los conteos de este período. Cuando contás un producto en Stock → "Ajustar stock" y hay menos de lo que dice el sistema, aparece acá.
+                No hubo correcciones de stock en este período.
               </p>
             ) : (
               <div style={{ overflowX: "auto" }}>
@@ -186,40 +184,36 @@ export function ReportsResult({ branchId, from, to, runId }: { branchId: string 
                   <thead>
                     <tr>
                       <th>Producto</th>
-                      <th className="num">Faltó</th>
-                      <th className="num">A costo</th>
+                      <th className="num">Bajó</th>
+                      <th className="num">Subió</th>
+                      <th className="num">Diferencia neta, a costo</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {lostProducts.map((a) => (
+                    {adjustedProducts.map((a) => (
                       <tr key={a.productId}>
                         <td>
                           {a.productCode ? `${a.productCode} · ` : ""}{a.productName}
                           {a.reasons.length > 0 && <div className="muted" style={{ fontSize: 12 }}>{a.reasons.join(" · ")}</div>}
                         </td>
-                        <td className="num">{qtyText(a.unit, a.lostQty)}</td>
-                        <td className="num">{a.lostValue > 0 ? formatMoney(a.lostValue) : "sin costo"}</td>
+                        <td className="num">{a.lostQty > 0 ? qtyText(a.unit, a.lostQty) : "—"}</td>
+                        <td className="num">{a.foundQty > 0 ? qtyText(a.unit, a.foundQty) : "—"}</td>
+                        <td className="num">{formatMoney(a.foundValue - a.lostValue)}</td>
                       </tr>
                     ))}
                     <tr>
                       <td><strong>Total</strong></td>
                       <td />
-                      <td className="num"><strong>{formatMoney(lostProducts.reduce((sum, a) => sum + a.lostValue, 0))}</strong></td>
+                      <td />
+                      <td className="num"><strong>{formatMoney(adjustedProducts.reduce((sum, a) => sum + a.foundValue - a.lostValue, 0))}</strong></td>
                     </tr>
                   </tbody>
                 </table>
               </div>
             )}
-            {foundProducts.length > 0 && (
-              <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>
-                Sobró al contar: {foundProducts.slice(0, 6).map((a) => `${a.productName} ${qtyText(a.unit, a.foundQty)}`).join(" · ")}
-                {foundProducts.length > 6 ? ` y ${foundProducts.length - 6} más` : ""}.
-              </p>
-            )}
-
             <h3 style={{ fontSize: 15, margin: "18px 0 6px" }}>Decomisos</h3>
             {data.wastes.length === 0 ? (
-              <p className="muted">No se tiró mercadería en este período. Cuando algo se tira (vencido, en mal estado o roto), se carga en Mostrador con el botón "Decomiso" y aparece acá.</p>
+              <p className="muted">No se descartó mercadería en este período. Los decomisos se cargan desde Mostrador o Stock → Ajustar.</p>
             ) : (
               <div style={{ overflowX: "auto" }}>
                 <table className="data-table">
