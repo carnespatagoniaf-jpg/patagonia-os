@@ -5,7 +5,7 @@ import { formatMoney } from "../shifts/format";
 import { ownerTodayLines, ownerTodayTotal, visibleBranches, type OwnerTodayRow } from "./owner-today";
 
 /**
- * "Hoy en tus locales" arriba de Inicio, solo dueño/administrador (migración 186): cada sucursal con lo vendido hoy,
+ * "Hoy en tus locales" arriba de Inicio, para dueño, administrador y solo lectura: cada sucursal con lo vendido hoy,
  * la caja, los cierres y las anuladas, para mirarlo desde el celular. Si la consulta falla (por ejemplo, antes de la
  * migración) no muestra nada.
  */

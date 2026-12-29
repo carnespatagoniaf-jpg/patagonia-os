@@ -348,6 +348,16 @@ export function can(profile: UserProfile | null, permission: Permission) {
   return !profile.denied_permissions?.includes(permission);
 }
 
+/** Inicio puede mostrar los importes de Clientes a solo lectura sin abrir la pantalla ni sus acciones de escritura. */
+export function canViewDashboardCustomers(profile: UserProfile | null): boolean {
+  if (can(profile, "customers.manage")) return true;
+  return Boolean(profile?.role === "readonly"
+    && can(profile, "dashboard.view")
+    && planAllows(profile, "estandar")
+    && !profile.features?.includes("no:customers.manage")
+    && !profile.denied_permissions?.includes("customers.manage"));
+}
+
 /** Casilla independiente de Clientes: habilita la venta a cuenta dentro de Mostrador. */
 export function canSellOnAccountFromPos(profile: UserProfile | null): boolean {
   return Boolean(profile?.features?.includes("venta_cuenta_mostrador")
