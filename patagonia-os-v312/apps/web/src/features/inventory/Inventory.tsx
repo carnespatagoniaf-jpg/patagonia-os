@@ -12,6 +12,7 @@ import { RetailPriceCell } from "./RetailPriceCell";
 import { updateRetailPrice } from "./inventory-service";
 import { parseVariants, variantProducts } from "./product-variants";
 import { adjustProductStock, clearProductPackages, createProduct, deleteProduct, listProductPackages, listProductsForBranch, listProductVatRates, registerProductPackages, setProductActive, setProductsVatRate, setProductStockSource, updateProduct } from "./inventory-service";
+import { registerStockWaste } from "../sale/waste-service";
 import { getFiscalSettings } from "../invoicing/invoicing-service";
 import { PRODUCT_VAT_OPTIONS, productVatLabel, vatFromSelect, vatPercentLabel, vatSelectValue } from "./product-vat";
 import {
@@ -175,6 +176,7 @@ export function Inventory() {
   const [adjustingId, setAdjustingId] = useState<string | null>(null);
   const [adjustCounted, setAdjustCounted] = useState("");
   const [adjustReason, setAdjustReason] = useState("");
+  const [adjustKind, setAdjustKind] = useState<"correction" | "discard">("correction");
 
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [categoryFilter, setCategoryFilter] = useState("");
@@ -814,6 +816,7 @@ export function Inventory() {
     setAdjustingId(product.id);
     setAdjustCounted(String(product.stock));
     setAdjustReason("");
+    setAdjustKind("correction");
   }
 
   async function handleAdjustStock() {
@@ -823,19 +826,29 @@ export function Inventory() {
       // En unidades, "1.008" es mil ocho (punto de miles), no uno coma cero cero ocho.
       const raw = product && product.unit !== "kg" && /^\d{1,3}(\.\d{3})+$/.test(adjustCounted.trim()) ? adjustCounted.trim().replace(/\./g, "") : adjustCounted;
       const counted = quantityNumber(raw);
-      if (!Number.isFinite(counted) || counted < 0) throw new Error("La cantidad contada no puede ser negativa.");
-      if (!adjustReason.trim()) throw new Error("Ingresá un motivo (ej. conteo mensual, merma).");
+      if (!Number.isFinite(counted) || counted < 0 || (adjustKind === "discard" && counted === 0)) {
+        throw new Error(adjustKind === "discard" ? "Ingresá cuánto se descartó (mayor a cero)." : "La cantidad contada no puede ser negativa.");
+      }
+      if (adjustKind === "discard" && counted > 1000) throw new Error("Podés registrar hasta 1.000 por decomiso. Dividí la cantidad en varios registros.");
+      if (!adjustReason.trim()) throw new Error("Ingresá un motivo para el ajuste.");
       // Real M2 26/10: escribían la cantidad nueva en "Motivo" y el stock quedaba igual, sin aviso.
-      if (product && counted === Number(product.stock) && /^\s*[\d.,]+\s*$/.test(adjustReason)) {
+      if (adjustKind === "correction" && product && counted === Number(product.stock) && /^\s*[\d.,]+\s*$/.test(adjustReason)) {
         throw new Error(`Escribiste ${adjustReason.trim()} en "Motivo". La cantidad nueva va en el casillero de arriba ("¿Cuánto hay?"); en Motivo poné por qué (ej. conteo).`);
       }
 
+      if (adjustKind === "discard") {
+        await registerStockWaste({ branchId, productId: adjustingId, quantity: counted, reason: "otro", notes: adjustReason.trim(), posShiftId: null, barcode: null });
+        setAdjustingId(null);
+        setMessage(`Mercadería descartada: −${counted} ${product ? UNIT_LABELS[product.unit] : ""}. Se descontó del stock y se registró en Reportes.`);
+        await reload();
+        return;
+      }
       const result = await adjustProductStock({ branchId, productId: adjustingId, countedQuantity: counted, reason: adjustReason.trim() });
       setAdjustingId(null);
       setMessage(
         result.delta === 0
           ? "El stock contado coincide con el registrado, no hubo ajuste."
-          : `Stock ajustado: ${result.delta > 0 ? "+" : ""}${result.delta}.`
+          : `Stock ajustado: ${result.delta > 0 ? "+" : ""}${result.delta}. No afecta el resultado de Reportes.`
       );
       await reload();
     } catch (err) {
@@ -1542,15 +1555,23 @@ export function Inventory() {
                   <td colSpan={productCols}>
                     <div className="form-grid">
                       <label>
-                        ¿Cuánto hay? ({UNIT_LABELS[product.unit]})
+                        {adjustKind === "discard" ? "¿Cuánto se descartó?" : "¿Cuánto hay?"} ({UNIT_LABELS[product.unit]})
                         <input type="text" inputMode="decimal" className="num" autoFocus value={adjustCounted} onFocus={(e) => e.target.select()} onChange={(e) => setAdjustCounted(e.target.value)} />
+                      </label>
+                      <label>
+                        Tipo de ajuste
+                        <select value={adjustKind} onChange={(e) => { setAdjustKind(e.target.value as "correction" | "discard"); setAdjustCounted(e.target.value === "discard" ? "" : String(product.stock)); }}>
+                          <option value="correction">Corrección de stock (no resta en Reportes)</option>
+                          <option value="discard">Mercadería descartada (resta en Reportes)</option>
+                        </select>
                       </label>
                       <label className="span-2">
                         Motivo
-                        <input placeholder="Ej. conteo, merma" value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} />
+                        <input placeholder={adjustKind === "discard" ? "Ej. mercadería en mal estado" : "Ej. corrección de conteo"} value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} />
                       </label>
                       <span className="muted" style={{ alignSelf: "center", fontSize: 13 }}>Registrado: {product.stock} {UNIT_LABELS[product.unit]}</span>
                     </div>
+                    <p className="muted">{adjustKind === "discard" ? "Ingresá la cantidad que se tiró: se descontará del stock y de Reportes." : "Ingresá el stock final contado: la diferencia se registrará solo para control, sin descontarse en Reportes."}</p>
                     <div className="form-actions">
                       <button onClick={handleAdjustStock}>Guardar ajuste</button>
                       <button className="secondary" onClick={() => setAdjustingId(null)}>Cancelar</button>

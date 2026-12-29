@@ -89,8 +89,14 @@ describe("rentabilidad", () => {
 
   it("la cuenta paso a paso termina en lo mismo que Rentabilidad", () => {
     const lines = waterfall(result, [{ name: "Alquiler", amount: 1800000 }]);
-    assert.deepEqual(lines.map((l) => l.label), ["Lo que vendí", "Lo que me costó la mercadería", "Me deja la mercadería", "Sueldos y vales", "Servicios (luz, gas, alquiler)", "Alquiler (costo fijo)", "Mermas y lo que se tiró", "Me quedó"]);
+    assert.deepEqual(lines.map((l) => l.label), ["Lo que vendí", "Lo que me costó la mercadería", "Me deja la mercadería", "Sueldos y vales", "Servicios (luz, gas, alquiler)", "Alquiler (costo fijo)", "Mercadería descartada", "Me quedó"]);
     assert.equal(lines.at(-1)!.amount, 48600000 - 34700000 - 5200000 - 820000 - 1800000 - 730000);
+  });
+
+  it("una corrección de stock no aparece como gasto en la cuenta", () => {
+    const lines = waterfall({ ...result, stockLoss: 1_170_000_000 }, []);
+    assert.equal(lines.find((l) => l.label === "Mercadería descartada")?.amount, result.wasteLoss);
+    assert.equal(lines.at(-1)?.amount, result.result);
   });
 
   it("¿y si…? subir 5 % los precios suma el 5 % de lo vendido", () => {
