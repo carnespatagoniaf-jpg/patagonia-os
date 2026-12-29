@@ -61,7 +61,6 @@ const Customers = lazyPage(() => import("./features/customers/Customers"), "Cust
 const Export = lazyPage(() => import("./features/export/Export"), "Export");
 const ImportData = lazyPage(() => import("./features/import/ImportData"), "ImportData");
 const Users = lazyPage(() => import("./features/users/Users"), "Users");
-const AuditLog = lazyPage(() => import("./features/audit/AuditLog"), "AuditLog");
 // Venta en ruta va en el paquete principal (como Mostrador): el vendedor la abre sin señal.
 const RouteTrucks = lazyPage(() => import("./features/route/RouteTrucks"), "RouteTrucks");
 const DeliveryRoutes = lazyPage(() => import("./features/route/DeliveryRoutes"), "DeliveryRoutes");
@@ -189,7 +188,6 @@ export default function App() {
         {allowed && page === "export" && <Export />}
         {allowed && page === "import" && <ImportData />}
         {allowed && page === "users" && <Users />}
-        {allowed && page === "audit" && <AuditLog />}
         </PageFrame>
       </Layout>
       </PosSessionProvider>

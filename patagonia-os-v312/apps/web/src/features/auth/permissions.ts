@@ -451,6 +451,7 @@ export function whatsappEnabled(profile: UserProfile | null): boolean {
 const PAGE_ONLY_ROLES: Partial<Record<string, UserProfile["role"][]>> = { orders: ["cashier", "manager"], transfers: ["manager", "cashier", "production"] };
 
 export function canAccessPage(profile: UserProfile | null, page: Page) {
+  if (page === "audit") return false;
   const onlyRoles = PAGE_ONLY_ROLES[page];
   // Pedidos para tienda (196): el dueño y el administrador también (la base exige lo mismo).
   const ownerOrders = page === "orders" && ordersForOwner(profile) && (profile?.role === "owner" || profile?.role === "admin");

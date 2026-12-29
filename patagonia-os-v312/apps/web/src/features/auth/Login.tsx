@@ -3,6 +3,7 @@ import { LockKeyhole } from "lucide-react";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { useAuth } from "./AuthProvider";
 import { authErrorText } from "../../lib/auth-errors";
+import { STAFF_PASSWORD_HELP } from "./password-policy";
 
 export function Login() {
   const { signIn, sendPasswordReset } = useAuth();
@@ -31,7 +32,7 @@ export function Login() {
     setMessage("");
     try {
       await sendPasswordReset(email);
-      setMessage("Si el mail existe en el sistema, te enviamos un link para restablecer la contraseña.");
+      setMessage("Revisá tu correo. Si sos empleado, pedile una contraseña nueva al dueño o administrador.");
     } catch (error) {
       setMessage(authErrorText(error, "No se pudo enviar el mail."));
     } finally {
@@ -46,7 +47,7 @@ export function Login() {
         <p className="eyebrow">PATAGONIA OS</p>
         <h1>{mode === "login" ? "Iniciar sesión" : "Restablecer contraseña"}</h1>
         <p className="muted">
-          {mode === "login" ? "Ingresá con tu usuario de Carnes Patagonia." : "Ingresá tu email y te mandamos un link para elegir una contraseña nueva."}
+          {mode === "login" ? "Ingresá con tu usuario de Carnes Patagonia." : `Si sos titular o administrador, ingresá tu email para recuperar el acceso. Si sos empleado, ${STAFF_PASSWORD_HELP.toLowerCase()}`}
         </p>
 
         {!isSupabaseConfigured && (

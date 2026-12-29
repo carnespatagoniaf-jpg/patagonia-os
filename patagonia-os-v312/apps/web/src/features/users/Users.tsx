@@ -1,9 +1,9 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { PERMISSION_LABELS, planAllows, rolePermissions, type Permission } from "../auth/permissions";
 import { useAuth } from "../auth/AuthProvider";
 import { useUsers } from "./useUsers";
-import { listProfileBranches, setProfileBranches, type CompanyUser, type CreateStaffUserResult, type StaffRole } from "./users-service";
+import { listProfileBranches, setProfileBranches, type CompanyUser, type CreateStaffUserResult, type ResetStaffPasswordResult, type StaffRole } from "./users-service";
 
 /** Papeles que pueden tener varios locales a cargo (plan Empresa). Dueño, administrador y contador ya ven todos. */
 const MULTI_BRANCH_ROLES: StaffRole[] = ["manager", "cashier", "production", "readonly"];
@@ -38,7 +38,7 @@ function randomPassword() {
 export function Users() {
   const { branches } = useActiveBranch();
   const { profile } = useAuth();
-  const { users, loading, error, create, update, remove } = useUsers();
+  const { users, loading, error, create, update, remove, resetPassword } = useUsers();
 
   const [message, setMessage] = useState("");
   const [showNewForm, setShowNewForm] = useState(false);
@@ -48,6 +48,13 @@ export function Users() {
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [passwordTarget, setPasswordTarget] = useState<CompanyUser | null>(null);
+  const [passwordResult, setPasswordResult] = useState<ResetStaffPasswordResult | null>(null);
+  const [chosenPassword, setChosenPassword] = useState("");
+  const [passwordConfirmation, setPasswordConfirmation] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const passwordBusyRef = useRef(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<Draft & { active: boolean; deniedPermissions: string[]; extraBranchIds: string[] }>({
@@ -163,6 +170,51 @@ export function Users() {
     }
   }
 
+  function closePasswordPanel() {
+    if (passwordBusyRef.current) return;
+    setPasswordTarget(null);
+    setPasswordResult(null);
+    setChosenPassword("");
+    setPasswordConfirmation("");
+    setPasswordError("");
+  }
+
+  function openPasswordPanel(user: CompanyUser) {
+    if (passwordBusyRef.current) return;
+    setPasswordTarget(user);
+    setPasswordResult(null);
+    setChosenPassword("");
+    setPasswordConfirmation("");
+    setPasswordError("");
+  }
+
+  async function handleResetPassword() {
+    if (!passwordTarget || passwordBusyRef.current || passwordResult) return;
+    if (chosenPassword.length < 12 || chosenPassword.length > 128 ||
+      !/[a-z]/.test(chosenPassword) || !/[A-Z]/.test(chosenPassword) || !/[0-9]/.test(chosenPassword) || !/[^A-Za-z0-9]/.test(chosenPassword)) {
+      setPasswordError("Usá entre 12 y 128 caracteres, con mayúscula, minúscula, número y símbolo.");
+      return;
+    }
+    if (chosenPassword !== passwordConfirmation) {
+      setPasswordError("Las contraseñas no coinciden.");
+      return;
+    }
+    passwordBusyRef.current = true;
+    setPasswordBusy(true);
+    setPasswordError("");
+    try {
+      const result = await resetPassword(passwordTarget.id, chosenPassword);
+      if (result.actualPassword) setChosenPassword(result.actualPassword);
+      setPasswordResult(result);
+      setPasswordConfirmation("");
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : "No se pudo cambiar la contraseña.");
+    } finally {
+      passwordBusyRef.current = false;
+      setPasswordBusy(false);
+    }
+  }
+
   return (
     <>
       <header className="page-header">
@@ -251,6 +303,9 @@ export function Users() {
                       </td>
                       <td>{user.active ? "Activo" : "Inactivo"}</td>
                       <td>
+                        {user.active && (profile?.role === "owner" || profile?.role === "admin") && (user.role !== "owner" || profile.role === "owner") && (!user.isAccountHolder || user.id === profile.id) && (
+                          <><button className="secondary" disabled={passwordBusy} onClick={() => openPasswordPanel(user)}>Asignar nueva contraseña</button>{" "}</>
+                        )}
                         {user.isAccountHolder && user.id !== profile?.id ? (
                           <span className="muted" style={{ fontSize: 13 }}>Solo lo cambia el titular</span>
                         ) : user.role !== "owner" && (
@@ -275,6 +330,38 @@ export function Users() {
                     </>
                   )}
                 </tr>
+                {passwordTarget?.id === user.id && (
+                  <tr>
+                    <td colSpan={5} style={{ background: "#f4f7fb" }}>
+                      <strong>Contraseña de {user.fullName}</strong>
+                      <p className="muted" style={{ margin: "6px 0" }}>
+                        {ROLE_LABELS[user.role]} · {user.branchName ?? "Sin sucursal"} · ID {user.id}
+                      </p>
+                      {passwordResult ? (
+                        <>
+                          <p>{passwordResult.usedChosenPassword
+                            ? `La contraseña elegida se asignó a ${user.fullName}. Entregásela; se muestra solo hasta que cierres este aviso.`
+                            : "La función de Supabase todavía usa la versión anterior: generó otra contraseña. La que elegiste NO se aplicó. Entregá la que aparece abajo y actualizá la función."}</p>
+                          <code style={{ display: "inline-block", padding: 8, overflowWrap: "anywhere" }}>{chosenPassword}</code>
+                          {passwordResult.warning && <p className="message warning" role="alert">{passwordResult.warning}</p>}
+                          <div><button className="secondary" onClick={closePasswordPanel}>Cerrar y ocultar contraseña</button></div>
+                        </>
+                      ) : (
+                        <>
+                          <p>Elegí una contraseña nueva para esta persona. La anterior dejará de servir.</p>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                            <input type="password" autoComplete="off" aria-label="Contraseña nueva" placeholder="Contraseña nueva" value={chosenPassword} onChange={(e) => setChosenPassword(e.target.value)} disabled={passwordBusy} />
+                            <input type="password" autoComplete="off" aria-label="Confirmar contraseña nueva" placeholder="Confirmar contraseña" value={passwordConfirmation} onChange={(e) => setPasswordConfirmation(e.target.value)} disabled={passwordBusy} />
+                          </div>
+                          <p className="muted" style={{ margin: "0 0 8px" }}>12 a 128 caracteres, con mayúscula, minúscula, número y símbolo.</p>
+                          {passwordError && <p className="message warning" role="alert">{passwordError}</p>}
+                          <button disabled={passwordBusy} onClick={handleResetPassword}>{passwordBusy ? "Cambiando contraseña…" : "Confirmar cambio"}</button>{" "}
+                          <button className="secondary" disabled={passwordBusy} onClick={closePasswordPanel}>Cancelar</button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                )}
                 {editingId === user.id && empresa && MULTI_BRANCH_ROLES.includes(editDraft.role) && branches.length > 1 && (
                   <tr>
                     <td colSpan={5} style={{ background: "#f4f7fb" }}>
