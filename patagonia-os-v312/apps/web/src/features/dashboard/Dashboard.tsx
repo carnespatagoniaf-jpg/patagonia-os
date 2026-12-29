@@ -5,7 +5,7 @@ import { isOverdueDebt } from "@patagonia/domain";
 import { AlertTriangle, Boxes, CircleDollarSign, ReceiptText, TrendingUp, Wallet } from "lucide-react";
 import { demoProducts } from "../../lib/demo-data";
 import { isSupabaseConfigured } from "../../lib/supabase";
-import { can, canAccessPage, type Page } from "../auth/permissions";
+import { can, canAccessPage, canViewDashboardCustomers, type Page } from "../auth/permissions";
 import { OnboardingCard } from "../onboarding/OnboardingCard";
 import { OwnerToday } from "./OwnerToday";
 import { buildDashboardSales, type AccountAmountEntry, type DateAmountEntry, type DaySalesSummary, type PaymentBreakdownItem, type SalesBreakdown } from "./dashboard-sales";
@@ -51,7 +51,7 @@ export function Dashboard({ onNavigate }: { onNavigate?: (page: Page) => void } 
   const { branchId } = useActiveBranch();
   const { balances, allAccounts } = useTreasury();
   const { loadRange } = useShifts();
-  const canCustomers = can(profile, "customers.manage");
+  const canCustomers = canViewDashboardCustomers(profile);
 
   const [products, setProducts] = useState<Product[]>(isSupabaseConfigured ? [] : demoProducts);
   const [rawSales, setRawSales] = useState<RawDashboardSales>(() => ({
@@ -240,7 +240,7 @@ export function Dashboard({ onNavigate }: { onNavigate?: (page: Page) => void } 
 
       {isSupabaseConfigured && profile?.company_id && (profile.role === "owner" || profile.role === "admin") && <OnboardingCard onNavigate={onNavigate} usesPos={can(profile, "pos.sell")} companyId={profile.company_id} />}
 
-      {isSupabaseConfigured && (profile?.role === "owner" || profile?.role === "admin") && <OwnerToday />}
+      {isSupabaseConfigured && (profile?.role === "owner" || profile?.role === "admin" || profile?.role === "readonly") && <OwnerToday />}
 
       <section className="kpi-grid dash-kpi-grid">
         <Kpi

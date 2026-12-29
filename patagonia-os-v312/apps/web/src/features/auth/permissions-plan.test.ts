@@ -1,11 +1,30 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { UserProfile } from "./AuthProvider";
-import { can, canAccessPage, canSellOnAccountFromPos, planAllows, profilePlan, type Plan } from "./permissions";
+import { can, canAccessPage, canSellOnAccountFromPos, canViewDashboardCustomers, planAllows, profilePlan, type Plan } from "./permissions";
 
 function owner(plan?: Plan | string): UserProfile {
   return { id: "u", company_id: "c", branch_id: "b", full_name: "Dueño", role: "owner", active: true, plan: plan as Plan };
 }
+
+describe("Inicio de solo lectura", () => {
+  it("incluye Clientes en los totales sin habilitar la pantalla ni la edición", () => {
+    const readonly = { ...owner("full"), role: "readonly" as const };
+    assert.equal(canViewDashboardCustomers(readonly), true);
+    assert.equal(can(readonly, "customers.manage"), false);
+    assert.equal(canAccessPage(readonly, "customers"), false);
+    assert.equal(canViewDashboardCustomers({ ...readonly, role: "manager" }), false);
+  });
+
+  it("respeta el plan y los bloqueos de Clientes e Inicio", () => {
+    const readonly = { ...owner("estandar"), role: "readonly" as const };
+    assert.equal(canViewDashboardCustomers(readonly), true);
+    assert.equal(canViewDashboardCustomers({ ...readonly, plan: "basico" }), false);
+    assert.equal(canViewDashboardCustomers({ ...readonly, features: ["no:customers.manage"] }), false);
+    assert.equal(canViewDashboardCustomers({ ...readonly, denied_permissions: ["customers.manage"] }), false);
+    assert.equal(canViewDashboardCustomers({ ...readonly, denied_permissions: ["dashboard.view"] }), false);
+  });
+});
 
 describe("WhatsApp viene con el plan Full (migración 241)", () => {
   it("Full, Empresa y Planta lo ven sin pedirlo; Estándar y Básico no", () => {
