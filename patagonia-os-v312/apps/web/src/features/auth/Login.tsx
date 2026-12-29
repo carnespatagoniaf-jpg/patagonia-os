@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { LockKeyhole } from "lucide-react";
+import { PasswordInput } from "../../components/PasswordInput";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { useAuth } from "./AuthProvider";
 import { authErrorText } from "../../lib/auth-errors";
@@ -64,7 +65,7 @@ export function Login() {
             </label>
             <label>
               Contraseña
-              <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" required />
+              <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
             </label>
             <button className="charge-button" disabled={busy || !isSupabaseConfigured}>
               {busy ? "Ingresando…" : "Entrar"}

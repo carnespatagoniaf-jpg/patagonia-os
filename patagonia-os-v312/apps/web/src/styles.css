@@ -44,6 +44,17 @@ input[type="file"]::file-selector-button {
   margin-right: 10px; padding: 8px 14px; border: 1px solid #d6dce5; border-radius: 10px;
   background: white; color: #47505c; font: inherit; font-weight: 700; cursor: pointer;
 }
+.password-input { position: relative; display: inline-grid; min-width: 0; max-width: 100%; vertical-align: middle; }
+.password-input > input { width: 100%; min-width: 0; }
+.password-input > .password-input-toggle {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px;
+  background: transparent; color: #586373; cursor: pointer;
+}
+.password-input > .password-input-toggle:hover:not(:disabled), .password-input > .password-input-toggle:focus-visible { background: #e9edf2; color: #18202b; }
+.password-input > .password-input-toggle:focus-visible { outline: 2px solid #8b1e1e; outline-offset: 1px; }
+.password-input > .password-input-toggle:disabled { cursor: not-allowed; opacity: .5; }
 details > summary { cursor: pointer; }
 
 .app-shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
@@ -67,6 +78,8 @@ details > summary { cursor: pointer; }
   background: #1f242c; color: white; border: 1px solid #333a45; border-radius: 8px; padding: 8px 10px; font-size: 13px;
 }
 .branch-switcher-new button { font-size: 12px; padding: 6px 10px; }
+.branch-switcher-new .password-input-toggle { color: #cbd2dc; }
+.branch-switcher-new .password-input-toggle:hover:not(:disabled), .branch-switcher-new .password-input-toggle:focus-visible { background: #333a45; color: white; }
 .branch-switcher-error { color: #ff9b9b; font-size: 11px; margin-top: 4px; }
 .sidebar nav { display: grid; gap: 2px; margin-top: 34px; }
 .nav-group { display: grid; gap: 2px; }
