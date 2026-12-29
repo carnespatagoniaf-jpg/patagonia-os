@@ -4,7 +4,7 @@
 
 Patagonia OS sigue usando **Supabase Auth**. Se descartó el plan de migrar a otro proveedor de identidad. La etapa 1 permanece en `feature/cambio-clave`: desde Usuarios, dueño y administrador pueden asignar una clave nueva a usuarios de su empresa mediante `reset-staff-password`. Un administrador no puede cambiar la clave del titular. La función de administrador de plataforma sigue separada. No se agrega una pestaña Auditoría; el registro interno en `audit_log` se conserva.
 
-La etapa 2 ajusta los **flujos normales de la aplicación**: los empleados no ven «Cambiar contraseña» y reciben la indicación de pedir una clave al dueño o administrador. Si abren un enlace de recuperación, `ResetPassword` verifica su perfil y no les ofrece el formulario. El dueño y los administradores conservan el cambio propio y la recuperación. `Login` muestra la orientación correspondiente; no conoce el rol de un correo antes de autenticarlo, por lo que aún puede enviar un enlace a un empleado.
+La etapa 2 ajusta los **flujos normales de la aplicación**: los empleados no ven «Cambiar contraseña» ni un mensaje de ayuda en el menú lateral. Si abren un enlace de recuperación, `ResetPassword` verifica su perfil, les indica que pidan una clave al dueño o administrador y no les ofrece el formulario. El dueño y los administradores conservan el cambio propio y la recuperación. `Login` muestra la orientación correspondiente; no conoce el rol de un correo antes de autenticarlo, por lo que aún puede enviar un enlace a un empleado.
 
 ## Limitación aceptada
 
@@ -22,7 +22,7 @@ Para la etapa 2, abrir la web local configurada contra staging y comprobar:
 
 | Rol | Menú lateral | Enlace de recuperación | Usuarios |
 | --- | --- | --- | --- |
-| Empleado | No ofrece cambio propio; indica a quién pedir la clave | Muestra la indicación, sin formulario | No puede asignar claves |
+| Empleado | No muestra cambio propio ni mensaje de ayuda | Muestra la indicación, sin formulario | No puede asignar claves |
 | Administrador | Ofrece cambio propio | Ofrece formulario y permite recuperar | Puede asignar clave a empleado, no al titular |
 | Titular/dueño | Ofrece cambio propio | Ofrece formulario y permite recuperar | Puede asignar clave a usuarios de su empresa |
 
@@ -32,7 +32,7 @@ El enlace «¿Olvidaste tu contraseña?» permanece en Login para titulares y ad
 
 `staging-stage1-flow.mjs` comprobó: dueño y administrador asignaron una clave elegida a un cajero; la clave anterior fue rechazada y la nueva permitió entrar; el cajero recibió 403 al invocar la función contra otra persona; el administrador recibió 403 al apuntar al titular. Ambas respuestas exitosas confirmaron auditoría. La cuenta de cajero se borró. El administrador descartable quedó inactivo, con su fila de auditoría conservada, porque esa referencia impide borrarlo. `staging-stage1-cleanup.mjs` verificó el estado inactivo.
 
-La web **local** (`vite --mode staging`) conectada al proyecto staging se probó con Chrome mediante `staging-stage2-ui.mjs`: cajero sin botón de cambio propio y con indicación; administrador y titular con botón. Se ejercitó la pantalla de retorno de recuperación con sesiones reales de staging y `type=recovery` en el fragmento: cajero sin formulario; administrador y titular con formulario. El administrador descartable guardó una nueva contraseña desde la pantalla y pudo ingresar con ella. Las dos cuentas de esa prueba se borraron.
+La web **local** (`vite --mode staging`) conectada al proyecto staging se probó con Chrome mediante `staging-stage2-ui.mjs`: cajero sin botón de cambio propio; administrador y titular con botón. Después de esa prueba se quitó el mensaje lateral del cajero y se actualizó la aserción correspondiente. Se ejercitó la pantalla de retorno de recuperación con sesiones reales de staging y `type=recovery` en el fragmento: cajero sin formulario y con indicación; administrador y titular con formulario. El administrador descartable guardó una nueva contraseña desde la pantalla y pudo ingresar con ella. Las dos cuentas de esa prueba se borraron.
 
 La prueba de la pantalla usó un **retorno de recuperación simulado**, no un correo nuevo: Supabase aceptó dos solicitudes de email y rechazó las siguientes durante la campaña, por lo que no se forzó más el límite de envío. El enlace real de correo y la posibilidad de cambiar la clave mediante Auth se habían comprobado por separado en la prueba de concepto anterior. No se cambió la contraseña de la cuenta titular existente.
 

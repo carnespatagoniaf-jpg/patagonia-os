@@ -69,7 +69,7 @@ try {
     check(`${role}_password_button`, hasButton === expectedButton);
     if (!expectedButton) {
       const help = await page.getByText('Pedile una contraseña nueva al dueño o a un administrador de tu empresa.').count();
-      check(`${role}_help`, help > 0);
+      check(`${role}_no_sidebar_help`, help === 0);
     }
     await context.close();
   }

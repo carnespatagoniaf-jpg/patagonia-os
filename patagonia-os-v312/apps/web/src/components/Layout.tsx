@@ -3,7 +3,7 @@ import { LogOut, Menu, PlayCircle } from "lucide-react";
 import { envasadoNavGroups, fiambreriaNavGroups, frigoNavGroups, navGroups, repartoNavGroups, supermercadoNavGroups, visibleItem, type VisibleItem } from "./nav";
 import { TUTORIALS_PLAYLIST, tutorialsFor, youtubeUrl } from "./tutorials";
 import { useAuth } from "../features/auth/AuthProvider";
-import { mayManageOwnPassword, STAFF_PASSWORD_HELP } from "../features/auth/password-policy";
+import { mayManageOwnPassword } from "../features/auth/password-policy";
 import { PLAN_LABELS, canAccessPage, companySystem, hiddenInBranch, isReparto, planAllows, profilePlan, type Page } from "../features/auth/permissions";
 
 /**
@@ -279,7 +279,7 @@ export function Layout({ page, onPageChange, children }: Props) {
         </nav>
 
         <div className="sidebar-footer">
-          {mayManageOwnPassword(profile?.role) ? <ChangePasswordForm /> : <p className="muted">{STAFF_PASSWORD_HELP}</p>}
+          {mayManageOwnPassword(profile?.role) && <ChangePasswordForm />}
           <button className="nav-item" onClick={() => void signOut()}>
             <LogOut size={19} />
             Salir
