@@ -108,7 +108,7 @@ function PeriodView() {
   const r = data?.result;
   const margin = r && r.sales > 0 ? r.grossProfit / r.sales : 0;
   // Lo que se va por mes sin importar cuánto vendas: costos fijos + gastos, sueldos y mermas del período llevados a 30 días.
-  const monthlyNeeds = r ? fixedMonthly + ((r.expenses + r.salaries + r.stockLoss + r.wasteLoss) / days) * 30 : 0;
+  const monthlyNeeds = r ? fixedMonthly + ((r.expenses + r.salaries + r.wasteLoss) / days) * 30 : 0;
   const breakEven = margin > 0 && monthlyNeeds > 0 ? Math.round(monthlyNeeds / margin / 1000) * 1000 : null;
   const monthlySales = r ? (r.sales / days) * 30 : 0;
   const progress = breakEven ? monthlySales / breakEven : 0;

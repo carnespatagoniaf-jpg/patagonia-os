@@ -115,7 +115,7 @@ export interface OwnerSummary {
 export function ownerSummary(data: PeriodResultData, fixedMonthly: number, days: number): OwnerSummary {
   const r = computePeriodResult(data);
   const fixedPeriod = Math.round((fixedMonthly / 30) * days);
-  const losses = r.stockLoss + r.wasteLoss;
+  const losses = r.wasteLoss;
   const view = profitView({
     sales: r.sales,
     grossProfit: r.grossProfit,

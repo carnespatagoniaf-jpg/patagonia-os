@@ -145,10 +145,11 @@ export interface PeriodResult {
   /** Costo / importe de lo que sí tiene costo; null si nada tiene costo (no se puede estimar). */
   costRatio: number | null;
   grossProfit: number;
+  /** Valor bruto de los ajustes que bajaron stock: solo para control, no es una merma económica. */
   stockLoss: number;
   /** Decomisos: lo que se tiró (vencido, en mal estado, roto), a costo. */
   wasteLoss: number;
-  /** Sobrantes de los conteos: se muestran, pero no se suman (pueden ser correcciones de carga). */
+  /** Valor bruto de los ajustes que subieron stock: solo para control. */
   stockFound: number;
   expenses: number;
   salaries: number;
@@ -168,7 +169,8 @@ export const WASTE_REASON_LABELS: Record<string, string> = {
 };
 
 /**
- * Ventas − costo de lo vendido − faltantes de stock − decomisos − gastos − sueldos.
+ * Ventas − costo de lo vendido − decomisos − gastos − sueldos.
+ * Los ajustes de stock corrigen cantidades; se muestran para control pero no son una pérdida económica.
  * Lo vendido sin costo cargado, sin producto, a cuenta sin artículos y por Turnos
  * se costea con el mismo margen que el resto de lo vendido (estimado).
  */
@@ -193,7 +195,7 @@ export function computePeriodResult(d: PeriodResultData): PeriodResult {
   const salaryLines = lines("sueldos");
   const expenses = expenseLines.reduce((sum, e) => sum + e.amount, 0);
   const salaries = salaryLines.reduce((sum, e) => sum + e.amount, 0);
-  const result = grossProfit - stockLoss - wasteLoss - expenses - salaries;
+  const result = grossProfit - wasteLoss - expenses - salaries;
   const pct = (n: number) => (sales > 0 ? Math.round((n / sales) * 1000) / 10 : null);
   return {
     sales: round2(sales),

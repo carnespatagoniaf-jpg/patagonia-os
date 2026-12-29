@@ -73,6 +73,11 @@ describe("la cuenta", () => {
     assert.equal(s.ticketAverage, null);
     assert.equal(s.net, -900000);
   });
+
+  it("las correcciones de stock no reducen lo que me quedó", () => {
+    const adjusted = { ...week, stockAdjustments: [{ productId: "asado", productName: "Asado", productCode: null, unit: "kg", lostQty: 100, lostValue: 1_170_000_000, foundQty: 99, foundValue: 1_158_300_000, count: 2, reasons: ["Corrección de stock desde Editar"] }] };
+    assert.equal(ownerSummary(adjusted, 0, 7).net, ownerSummary(week, 0, 7).net);
+  });
 });
 
 describe("flechitas y colores", () => {

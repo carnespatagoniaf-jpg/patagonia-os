@@ -182,7 +182,7 @@ export async function loadBranches(branches: { id: string; name: string }[], ran
       const [cur, prev] = await Promise.all([getPeriodResult(b.id, range.from, range.to), getPeriodResult(b.id, previous.from, previous.to)]);
       const r = computePeriodResult(cur);
       const p = computePeriodResult(prev);
-      const losses = r.stockLoss + r.wasteLoss;
+      const losses = r.wasteLoss;
       return {
         id: b.id,
         name: b.name,

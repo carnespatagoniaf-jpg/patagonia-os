@@ -29,7 +29,7 @@ const base = () =>
     carcass: []
   });
 
-test("resultado: ventas − costo (con lo estimado) − faltantes − gastos − sueldos", () => {
+test("resultado: ventas − costo (con lo estimado) − decomisos − gastos − sueldos", () => {
   const r = computePeriodResult(base());
   assert.equal(r.sales, 1_200_000);
   // 560.000 de costo sobre 800.000 con costo → 70%.
@@ -44,10 +44,21 @@ test("resultado: ventas − costo (con lo estimado) − faltantes − gastos −
   assert.equal(r.expenses, 75000);
   assert.equal(r.salaries, 250000);
   assert.equal(r.wasteLoss, 16800);
-  assert.equal(r.result, 361_000 - 22400 - 16800 - 75000 - 250000);
-  assert.equal(r.resultPct, -0.3);
+  assert.equal(r.result, 361_000 - 16800 - 75000 - 250000);
+  assert.equal(r.resultPct, 1.6);
   assert.deepEqual(r.expenseLines.map((e) => e.label), ["Servicios (luz, gas, alquiler)", "Otros gastos"]);
   assert.deepEqual(r.salaryLines.map((e) => e.category), ["sueldo", "vale_adelanto"]);
+});
+
+test("un ajuste de conteo baja stock sin descontar del resultado; un decomiso sí", () => {
+  const d = base();
+  d.expenses = [];
+  d.stockAdjustments[0].lostValue = 1_170_000_000;
+  const withAdjustment = computePeriodResult({ ...d, wastes: [] });
+  const withDiscard = computePeriodResult(d);
+  assert.equal(withAdjustment.stockLoss, 1_170_000_000);
+  assert.equal(withAdjustment.result, withAdjustment.grossProfit);
+  assert.equal(withDiscard.result, withAdjustment.result - withDiscard.wasteLoss);
 });
 
 test("resultado: si nada tiene costo no se estima (y no se inventa margen)", () => {
