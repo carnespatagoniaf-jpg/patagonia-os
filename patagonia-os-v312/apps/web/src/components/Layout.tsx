@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { LogOut, Menu, PlayCircle } from "lucide-react";
+import { PasswordInput } from "./PasswordInput";
 import { envasadoNavGroups, fiambreriaNavGroups, frigoNavGroups, navGroups, repartoNavGroups, supermercadoNavGroups, visibleItem, type VisibleItem } from "./nav";
 import { TUTORIALS_PLAYLIST, tutorialsFor, youtubeUrl } from "./tutorials";
 import { useAuth } from "../features/auth/AuthProvider";
@@ -160,8 +161,8 @@ function ChangePasswordForm() {
 
   return (
     <div className="branch-switcher-new">
-      <input type="password" placeholder="Contraseña nueva" value={password} onChange={(e) => setPassword(e.target.value)} />
-      <input type="password" placeholder="Confirmar" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+      <PasswordInput placeholder="Contraseña nueva" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+      <PasswordInput placeholder="Confirmar contraseña" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" />
       <button className="secondary" disabled={busy} onClick={handleSave}>{busy ? "Guardando…" : "Guardar"}</button>
       <button className="secondary" onClick={() => { setOpen(false); setMessage(""); }}>Cancelar</button>
       {message && <p className="branch-switcher-error">{message}</p>}

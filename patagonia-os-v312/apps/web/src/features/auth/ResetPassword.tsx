@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { LockKeyhole } from "lucide-react";
+import { PasswordInput } from "../../components/PasswordInput";
 import { useAuth } from "./AuthProvider";
 import { STAFF_PASSWORD_HELP } from "./password-policy";
 
@@ -62,11 +63,11 @@ export function ResetPassword() {
         {allowed === true && <form onSubmit={submit}>
           <label>
             Contraseña nueva
-            <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" required minLength={6} />
+            <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Contraseña nueva" autoComplete="new-password" required minLength={6} />
           </label>
           <label>
             Confirmar contraseña
-            <input value={confirm} onChange={(e) => setConfirm(e.target.value)} type="password" required minLength={6} />
+            <PasswordInput value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Confirmar contraseña" autoComplete="new-password" required minLength={6} />
           </label>
           <button className="charge-button" disabled={busy}>
             {busy ? "Guardando…" : "Guardar contraseña"}
