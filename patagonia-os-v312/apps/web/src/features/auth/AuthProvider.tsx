@@ -6,6 +6,7 @@ import { clearStoredPosReceipt } from "../../lib/pos-receipt-storage";
 import { toError } from "../../lib/supabase-error";
 import { setCompanyProvince } from "../../lib/consumer-legend";
 import { setScaleFeatures } from "../scales/scale-flags";
+import { mayManageOwnPassword, STAFF_PASSWORD_HELP } from "./password-policy";
 
 // Salir cierra la sesión SOLO en este navegador. El signOut() de Supabase por defecto es "global": revoca la
 // sesión de esa cuenta en todos los equipos. Como en los locales varias cajas/PC/celulares comparten el mismo
@@ -41,6 +42,7 @@ interface AuthContextValue {
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   sendPasswordReset(email: string): Promise<void>;
+  canRecoverPassword(): Promise<boolean>;
   updatePassword(newPassword: string): Promise<void>;
 }
 
@@ -69,6 +71,20 @@ const DEMO_PROFILE: UserProfile = {
  * otro error (401 por una carrera con el token, un corte de red) es
  * transitorio y NO tiene que sacar al usuario del sistema. */
 class DefinitiveProfileError extends Error {}
+
+async function canRecoverPassword(): Promise<boolean> {
+  if (!supabase) return false;
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError || !userData.user) throw new Error("No se pudo verificar la sesión de recuperación.");
+  const { data: currentProfile, error: profileError } = await supabase.from("profiles")
+    .select("role,active").eq("id", userData.user.id).maybeSingle();
+  if (profileError) throw toError(profileError);
+  if (currentProfile) return currentProfile.active === true && mayManageOwnPassword(currentProfile.role);
+  // El administrador de plataforma no tiene perfil y conserva su circuito.
+  const { data: platformAdmin, error: adminError } = await supabase.rpc("am_i_platform_admin");
+  if (adminError) throw toError(adminError);
+  return Boolean(platformAdmin);
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
@@ -322,6 +338,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function updatePassword(newPassword: string) {
     if (!supabase) throw new Error("Supabase todavía no está configurado.");
+    if (!await canRecoverPassword()) throw new Error(STAFF_PASSWORD_HELP);
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) throw toError(error);
     setPasswordRecovery(false);
@@ -338,6 +355,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signIn,
     signOut,
     sendPasswordReset,
+    canRecoverPassword,
     updatePassword
   }), [loading, session, profile, passwordRecovery, isPlatformAdmin, isScaleSeller]);
 

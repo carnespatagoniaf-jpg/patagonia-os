@@ -9,3 +9,6 @@ coverage/
 .netlify/
 *.tsbuildinfo
 tests/e2e/*.png
+scripts/security/.staging-auth-poc.json
+scripts/security/.staging-stage1-flow.json
+scripts/security/.staging-stage2-ui.json

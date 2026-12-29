@@ -1,17 +1,34 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LockKeyhole } from "lucide-react";
 import { useAuth } from "./AuthProvider";
+import { STAFF_PASSWORD_HELP } from "./password-policy";
 
 export function ResetPassword() {
-  const { updatePassword } = useAuth();
+  const { canRecoverPassword, signOut, updatePassword } = useAuth();
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [verificationError, setVerificationError] = useState(false);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    let cancelled = false;
+    void canRecoverPassword().then((result) => {
+      if (!cancelled) setAllowed(result);
+    }).catch(() => {
+      if (!cancelled) setVerificationError(true);
+    });
+    return () => { cancelled = true; };
+  }, [canRecoverPassword]);
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setMessage("");
+    if (allowed !== true) {
+      setMessage(STAFF_PASSWORD_HELP);
+      return;
+    }
     if (password.length < 6) {
       setMessage("La contraseña tiene que tener al menos 6 caracteres.");
       return;
@@ -35,10 +52,14 @@ export function ResetPassword() {
       <section className="login-card">
         <div className="login-logo"><LockKeyhole /></div>
         <p className="eyebrow">PATAGONIA OS</p>
-        <h1>Elegí una contraseña nueva</h1>
-        <p className="muted">Es la última vez que la vas a tener que ingresar así — a partir de ahora, entrá con esta.</p>
+        <h1>{allowed === false ? "Pedí una contraseña nueva" : "Elegí una contraseña nueva"}</h1>
+        {allowed === true && <p className="muted">A partir de ahora, ingresá con esta contraseña.</p>}
 
-        <form onSubmit={submit}>
+        {allowed === null && !verificationError && <p>Verificando tu cuenta…</p>}
+        {verificationError && <p className="message warning">No se pudo verificar tu cuenta. Volvé a abrir el enlace o intentá más tarde.</p>}
+        {allowed === false && <><p className="message warning">{STAFF_PASSWORD_HELP}</p><button className="login-link-button" onClick={() => void signOut()}>Volver a iniciar sesión</button></>}
+
+        {allowed === true && <form onSubmit={submit}>
           <label>
             Contraseña nueva
             <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" required minLength={6} />
@@ -50,7 +71,7 @@ export function ResetPassword() {
           <button className="charge-button" disabled={busy}>
             {busy ? "Guardando…" : "Guardar contraseña"}
           </button>
-        </form>
+        </form>}
 
         {message && <div className="message warning">{message}</div>}
       </section>
