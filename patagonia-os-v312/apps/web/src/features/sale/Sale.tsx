@@ -1298,8 +1298,8 @@ Cancelar = es el mismo papel: no cobrar.`)) {
     if (accountSaleBusyRef.current || !shift || !branchId) return;
     if (!accountSaleEnabled) { setMessage("Venta a cuenta no habilitada para esta empresa."); return; }
     if (!accountCustomer) { setMessage("Elegí un cliente existente para esta venta a cuenta."); return; }
-    if (chargingOrder || invoiceDraft.wanted || cart.some((line) => line.source || line.scalePending || line.scaleAmount !== undefined || line.scaleTicket || line.scalePaper || line.packageCode || line.detailOf)) {
-      setMessage("Este ticket especial no admite venta a cuenta. Armá un ticket común sin pedido, factura ni balanza.");
+    if (chargingOrder || invoiceDraft.wanted || cart.some((line) => line.scalePending || line.scalePaper || line.packageCode || line.detailOf)) {
+      setMessage("Este tipo de ticket todavía no admite venta a cuenta.");
       return;
     }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
