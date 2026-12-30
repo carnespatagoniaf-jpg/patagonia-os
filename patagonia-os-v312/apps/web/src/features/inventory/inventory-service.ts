@@ -146,6 +146,15 @@ export async function updateRetailPrice(branchId: string, productId: string, pri
   if (error) throw toError(error);
 }
 
+/** Cambia únicamente el costo; conserva el precio de venta y los demás datos del producto. */
+export async function updateProductCost(branchId: string, productId: string, cost: number): Promise<void> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { error } = await supabase.rpc("update_product_cost", {
+    p_branch_id: branchId, p_product_id: productId, p_cost: cost
+  });
+  if (error) throw toError(error);
+}
+
 export interface AdjustProductStockInput {
   branchId: string;
   productId: string;

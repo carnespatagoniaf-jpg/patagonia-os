@@ -1,34 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import { amountInputText } from "../../lib/money";
-import { readRetailPrice } from "./retail-price";
 
-export function RetailPriceCell({ price, name, save }: { price: number; name: string; save: (price: number) => Promise<void> }) {
-  const [draft, setDraft] = useState(amountInputText(price));
+export function EditableMoneyCell({ value, label, title, save, read }: {
+  value: number; label: string; title: string;
+  save: (value: number) => Promise<void>;
+  read: (raw: string) => number;
+}) {
+  const [draft, setDraft] = useState(amountInputText(value));
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const pending = useRef(false);
   const cancelled = useRef(false);
   const failed = useRef(false);
-  const confirmed = useRef(price);
+  const confirmed = useRef(value);
   useEffect(() => {
     if (!pending.current) {
-      confirmed.current = price;
-      setDraft(amountInputText(price));
+      confirmed.current = value;
+      setDraft(amountInputText(value));
     }
-  }, [price]);
+  }, [value]);
 
   async function commit(raw: string) {
     if (pending.current || cancelled.current) return;
     setError("");
     try {
-      const value = readRetailPrice(raw);
-      if (value === confirmed.current && !failed.current) return;
+      const next = read(raw);
+      if (next === confirmed.current && !failed.current) return;
       pending.current = true;
       setStatus("Guardando…");
-      await save(value);
-      confirmed.current = value;
+      await save(next);
+      confirmed.current = next;
       failed.current = false;
-      setDraft(amountInputText(value));
+      setDraft(amountInputText(next));
       setStatus("Guardado");
     } catch (err) {
       failed.current = true;
@@ -41,7 +44,7 @@ export function RetailPriceCell({ price, name, save }: { price: number; name: st
 
   return <>
     <input type="text" inputMode="decimal" style={{ width: 110, textAlign: "right" }}
-      aria-label={`Precio general de ${name}`} title="Precio minorista general. Enter guarda; Escape cancela."
+      aria-label={label} title={title}
       value={draft} disabled={status === "Guardando…"} aria-invalid={Boolean(error)}
       onFocus={() => { cancelled.current = false; }}
       onChange={(e) => { setDraft(e.target.value); setStatus(""); setError(""); }}
