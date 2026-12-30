@@ -179,6 +179,8 @@ begin
   return v_features;
 end;
 $$;
+revoke all on function public.set_company_feature(uuid, text, boolean) from public, anon;
+grant execute on function public.set_company_feature(uuid, text, boolean) to authenticated;
 
 -- Remitos y fichas de carnicería: acepta también 'clientes_cajero_pagos'.
 create or replace function public.butcher_remito_caller(p_branch_id uuid)
@@ -325,43 +327,228 @@ $$;
 revoke all on function public.set_customer_price_list(uuid, uuid) from public, anon;
 grant execute on function public.set_customer_price_list(uuid, uuid) to authenticated;
 
--- Editar y borrar ventas/pagos de clientes (parcheado sobre las funciones vivas de la 178 para conservar auditoría y locks).
-do $mig$
+-- Editar y borrar ventas/pagos de clientes (definiciones completas: conservan require_plan de la 101,
+-- el FOR UPDATE de la 182 y los triggers de auditoría de la 176b).
+create or replace function public.update_customer_charge(
+  p_charge_id uuid,
+  p_charge_date date,
+  p_amount numeric,
+  p_reason text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
 declare
-  v_item record;
-  v_proc regprocedure;
-  v_def text;
+  v_user_id uuid := auth.uid();
+  v_company_id uuid;
 begin
-  for v_item in
-    select * from (values
-      ('update_customer_charge', 'public.require_customer_manage_role()'),
-      ('delete_customer_charge', 'public.require_customer_manage_role()'),
-      ('update_customer_payment', 'public.require_customer_payment_role()'),
-      ('delete_customer_payment', 'public.require_customer_payment_role()')
-    ) as t(fn, helper)
+  perform public.require_customer_manage_role();
+  perform public.require_plan('estandar');
+
+  if v_user_id is null then
+    raise exception 'Usuario no autenticado';
+  end if;
+
+  select company_id into v_company_id
+  from public.profiles
+  where id = v_user_id and active = true;
+
+  if v_company_id is null then
+    raise exception 'Perfil inválido';
+  end if;
+
+  if p_amount is null or p_amount <= 0 then
+    raise exception 'El monto debe ser mayor que cero';
+  end if;
+
+  if p_reason is null or length(trim(p_reason)) = 0 then
+    raise exception 'El motivo es obligatorio';
+  end if;
+
+  update public.customer_charges
+  set charge_date = p_charge_date, amount = p_amount, reason = trim(p_reason)
+  where id = p_charge_id and company_id = v_company_id;
+
+  if not found then
+    raise exception 'Cargo inválido';
+  end if;
+
+  return jsonb_build_object('id', p_charge_id);
+end;
+$$;
+revoke all on function public.update_customer_charge(uuid, date, numeric, text) from public, anon;
+grant execute on function public.update_customer_charge(uuid, date, numeric, text) to authenticated;
+
+create or replace function public.delete_customer_charge(p_charge_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_company_id uuid;
+  v_movement record;
+begin
+  perform public.require_customer_manage_role();
+  perform public.require_plan('estandar');
+
+  if v_user_id is null then
+    raise exception 'Usuario no autenticado';
+  end if;
+
+  select company_id into v_company_id
+  from public.profiles
+  where id = v_user_id and active = true;
+
+  if v_company_id is null then
+    raise exception 'Perfil inválido';
+  end if;
+
+  perform 1 from public.customer_charges where id = p_charge_id and company_id = v_company_id for update;
+  if not found then
+    raise exception 'Cargo inválido';
+  end if;
+
+  for v_movement in
+    select branch_id, product_id, quantity
+    from public.inventory_movements
+    where reference_type = 'customer_charge' and reference_id = p_charge_id and company_id = v_company_id
   loop
-    for v_proc in
-      select p.oid::regprocedure from pg_proc p
-      where p.pronamespace = 'public'::regnamespace and p.proname = v_item.fn
-    loop
-      v_def := replace(pg_get_functiondef(v_proc), E'\r\n', E'\n');
-      if position(v_item.helper in v_def) > 0 then
-        raise notice '317: % ya usa %', v_proc, v_item.helper;
-        continue;
-      end if;
-      if position(E'perform public.require_role(\'{owner,admin}\'::text[]);' in v_def) = 0 then
-        raise exception '317: % no tiene el require_role esperado (revisar a mano)', v_proc;
-      end if;
-      v_def := replace(
-        v_def,
-        E'perform public.require_role(\'{owner,admin}\'::text[]);',
-        'perform ' || v_item.helper || ';'
-      );
-      execute v_def;
-    end loop;
+    insert into public.inventory_movements (
+      company_id, branch_id, product_id, movement_type, quantity,
+      reference_type, reference_id, reason, created_by
+    ) values (
+      v_company_id, v_movement.branch_id, v_movement.product_id, 'customer_charge_void', -v_movement.quantity,
+      'customer_charge_void', p_charge_id, 'Se borró la entrega a cliente', v_user_id
+    );
   end loop;
-end
-$mig$;
+
+  delete from public.customer_charges where id = p_charge_id and company_id = v_company_id;
+
+  return jsonb_build_object('id', p_charge_id);
+end;
+$$;
+revoke all on function public.delete_customer_charge(uuid) from public, anon;
+grant execute on function public.delete_customer_charge(uuid) to authenticated;
+
+create or replace function public.update_customer_payment(
+  p_payment_id uuid,
+  p_payment_date date,
+  p_amount numeric,
+  p_account_id uuid,
+  p_notes text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_company_id uuid;
+  v_customer_id uuid;
+  v_movement_id uuid;
+begin
+  perform public.require_customer_payment_role();
+  perform public.require_plan('estandar');
+
+  if v_user_id is null then
+    raise exception 'Usuario no autenticado';
+  end if;
+
+  select company_id into v_company_id
+  from public.profiles
+  where id = v_user_id and active = true;
+
+  if v_company_id is null then
+    raise exception 'Perfil inválido';
+  end if;
+
+  if p_amount is null or p_amount <= 0 then
+    raise exception 'El monto debe ser mayor que cero';
+  end if;
+
+  if not exists (
+    select 1 from public.treasury_accounts where id = p_account_id and company_id = v_company_id
+  ) then
+    raise exception 'Cuenta de tesorería inválida';
+  end if;
+
+  select customer_id, treasury_movement_id into v_customer_id, v_movement_id
+  from public.customer_payments
+  where id = p_payment_id and company_id = v_company_id
+  for update;
+
+  if v_customer_id is null then
+    raise exception 'Pago inválido';
+  end if;
+
+  update public.customer_payments
+  set payment_date = p_payment_date, amount = p_amount, account_id = p_account_id, notes = p_notes
+  where id = p_payment_id;
+
+  if v_movement_id is not null then
+    update public.treasury_movements
+    set amount = p_amount, account_id = p_account_id, occurred_on = p_payment_date,
+        notes = coalesce(p_notes, 'Cobro a cliente')
+    where id = v_movement_id;
+  end if;
+
+  return jsonb_build_object('id', p_payment_id);
+end;
+$$;
+revoke all on function public.update_customer_payment(uuid, date, numeric, uuid, text) from public, anon;
+grant execute on function public.update_customer_payment(uuid, date, numeric, uuid, text) to authenticated;
+
+create or replace function public.delete_customer_payment(p_payment_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_company_id uuid;
+  v_movement_id uuid;
+begin
+  perform public.require_customer_payment_role();
+  perform public.require_plan('estandar');
+
+  if v_user_id is null then
+    raise exception 'Usuario no autenticado';
+  end if;
+
+  select company_id into v_company_id
+  from public.profiles
+  where id = v_user_id and active = true;
+
+  if v_company_id is null then
+    raise exception 'Perfil inválido';
+  end if;
+
+  select treasury_movement_id into v_movement_id
+  from public.customer_payments
+  where id = p_payment_id and company_id = v_company_id
+  for update;
+
+  if not found then
+    raise exception 'Pago inválido';
+  end if;
+
+  delete from public.customer_payments where id = p_payment_id;
+
+  if v_movement_id is not null then
+    delete from public.treasury_movements where id = v_movement_id;
+  end if;
+
+  return jsonb_build_object('id', p_payment_id);
+end;
+$$;
+revoke all on function public.delete_customer_payment(uuid) from public, anon;
+grant execute on function public.delete_customer_payment(uuid) to authenticated;
 
 notify pgrst, 'reload schema';
 insert into public.schema_migrations(version) values ('317_clientes_cajero_pagos') on conflict do nothing;
