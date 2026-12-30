@@ -27,7 +27,15 @@ begin
   from unnest(array['adjust_treasury_account', 'transfer_treasury_funds', 'update_product', 'set_product_active', 'delete_product',
                     'set_products_vat_rate', 'adjust_product_stock', 'void_purchase', 'update_purchase_item',
                     'update_customer_payment', 'delete_customer_payment', 'update_customer_charge', 'delete_customer_charge']) n
-  where not exists (select 1 from pg_proc p where p.proname = n and p.prosrc like '%public.require_role(%');
+  where not exists (
+    select 1 from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname = n
+      and p.prosrc like case
+        when n in ('update_customer_payment', 'delete_customer_payment') then '%public.require_customer_payment_role()%'
+        when n in ('update_customer_charge', 'delete_customer_charge') then '%public.require_customer_manage_role()%'
+        else '%public.require_role(%'
+      end
+  );
   if v is not null then raise exception 'sin control de rol: %', v; end if;
 end $$;
 
