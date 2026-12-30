@@ -8,8 +8,9 @@ import { useActiveBranch } from "../branches/BranchProvider";
 import { useBranchZone } from "../pricing/useBranchZone";
 import { useAuth } from "../auth/AuthProvider";
 import { can, companySystem, isNotButcher, planAllows } from "../auth/permissions";
-import { RetailPriceCell } from "./RetailPriceCell";
-import { updateRetailPrice } from "./inventory-service";
+import { EditableMoneyCell } from "./EditableMoneyCell";
+import { readCost, readRetailPrice } from "./retail-price";
+import { updateProductCost, updateRetailPrice } from "./inventory-service";
 import { parseVariants, variantProducts } from "./product-variants";
 import { adjustProductStock, clearProductPackages, createProduct, deleteProduct, listProductPackages, listProductsForBranch, listProductVatRates, registerProductPackages, setProductActive, setProductsVatRate, setProductStockSource, updateProduct } from "./inventory-service";
 import { registerStockWaste } from "../sale/waste-service";
@@ -210,9 +211,22 @@ export function Inventory() {
   // "Solo lectura" ve Stock pero no lo cambia (la base lo rechaza desde la 178): sin botones de editar. Por rol, no por
   // el tilde "Ajustar stock" (a un encargado sin ese tilde no se le esconde Editar; revisión 30/10).
   const canEdit = profile?.role !== "readonly";
+  const canEditCost = ["owner", "admin", "manager", "production"].includes(profile?.role ?? "");
   const canEditRetail = companySystem(profile) === "comercial" && !notButcher
     && ["owner", "admin", "manager"].includes(profile?.role ?? "") && can(profile, "inventory.adjust");
   const productCols = PRODUCT_COLS + shownLists.length;
+
+  async function saveCost(product: Product, cost: number) {
+    if (!canEditCost || !branchId) throw new Error("No tenés permiso para cambiar el costo.");
+    if (isSupabaseConfigured) await updateProductCost(branchId, product.id, cost);
+    setProducts((current) => current.map((p) => p.id !== product.id ? p : ({
+      ...p, cost,
+      listPrices: Object.fromEntries(Object.entries(p.listPrices ?? {}).map(([id, value]) => {
+        const list = priceLists.find((l) => l.id === id);
+        return [id, value.manual || !list ? value : { ...value, price: rulePrice(list, cost, p.priceRetail, Boolean(p.stockSourceId)) }];
+      }))
+    })));
+  }
 
   async function saveRetail(product: Product, price: number) {
     if (!canEditRetail || !branchId) throw new Error("No tenés permiso para cambiar el precio.");
@@ -1399,7 +1413,13 @@ export function Inventory() {
                     </span>
                   )}
                 </td>
-                <td className="num hide-sm">{product.cost > 0 ? formatMoney(product.cost) : <span className="num-warn">sin costo</span>}</td>
+                <td className="num hide-sm">
+                  {canEditCost ? (
+                    <EditableMoneyCell key={`${branchId}-${product.id}`} value={product.cost}
+                      label={`Costo de ${product.name}`} title="Costo del producto. Enter guarda; Escape cancela."
+                      read={readCost} save={(cost) => saveCost(product, cost)} />
+                  ) : product.cost > 0 ? formatMoney(product.cost) : <span className="num-warn">sin costo</span>}
+                </td>
                 <td className="num hide-sm">
                   {product.cost > 0 ? (
                     <span className={`margin-badge ${marginPercent(product.cost, product.priceRetail) < LOW_MARGIN_ALERT ? "low" : "ok"}`} title={`${marginPercent(product.cost, product.priceRetail)}% sobre el costo`}>{Math.round(marginPercent(product.cost, product.priceRetail))}%</span>
@@ -1408,7 +1428,9 @@ export function Inventory() {
                   )}
                 </td>
                 <td className="num">
-                  {canEditRetail ? <RetailPriceCell key={`${branchId}-${product.id}`} price={product.priceRetail} name={product.name} save={(price) => saveRetail(product, price)} /> : formatMoney(product.priceRetail)}
+                  {canEditRetail ? <EditableMoneyCell key={`${branchId}-${product.id}`} value={product.priceRetail}
+                    label={`Precio general de ${product.name}`} title="Precio minorista general. Enter guarda; Escape cancela."
+                    read={readRetailPrice} save={(price) => saveRetail(product, price)} /> : formatMoney(product.priceRetail)}
                   <span className="cell-sub">IVA {productVatLabel(vatRates[product.id], generalVatRate)}</span>
                 </td>
                 {shownLists.map((l) => {
