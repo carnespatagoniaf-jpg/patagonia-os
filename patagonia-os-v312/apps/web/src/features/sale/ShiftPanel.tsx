@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import type { TreasuryAccount } from "@patagonia/domain";
+import type { PosCustomerCollection } from "./pos-account-collection-service";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { parseAmount } from "../../lib/money";
 import { formatMoney } from "../shifts/format";
@@ -700,6 +701,7 @@ export interface ShiftPanelProps {
   activeSalesCount: number;
   shiftTotal: number;
   accountSales?: { count: number; total: number };
+  customerCollections?: PosCustomerCollection[];
   shiftSales: PosShiftSale[];
   showShiftTotals: boolean;
   onToggleShiftTotals: () => void;
@@ -830,6 +832,10 @@ export function ShiftPanel(p: ShiftPanelProps) {
           {p.accountSales && <div style={{ background: "#f8f9fb", borderRadius: 12, padding: "12px 14px", gridColumn: "1 / -1" }}>
             <p className="muted" style={{ margin: 0, fontSize: 12 }}>Ventas a cuenta ({p.accountSales.count}) · pendientes, fuera del arqueo</p>
             <strong style={{ fontSize: 22 }}>{formatMoney(p.accountSales.total)}</strong>
+          </div>}
+          {p.customerCollections && <div style={{ background: "#f8f9fb", borderRadius: 12, padding: "12px 14px", gridColumn: "1 / -1" }}>
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>Cobros a cuenta ({p.customerCollections.length}) · separados de las ventas</p>
+            <strong style={{ fontSize: 22 }}>{formatMoney(p.customerCollections.reduce((sum, c) => sum + c.amount, 0))}</strong>
           </div>}
         </div>
       )}

@@ -133,9 +133,10 @@ export interface CloseTicketData {
   adjustments: PosShiftAdjustment[];
   vales: PosShiftVale[];
   supplierPayments: PosShiftSupplierPayment[];
+  customerCollections?: Array<{ customerName: string; accountName: string; amount: number }>;
 }
 
-export function buildCloseTicket({ summary, branchName, accounts, adjustments, vales, supplierPayments }: CloseTicketData): Uint8Array {
+export function buildCloseTicket({ summary, branchName, accounts, adjustments, vales, supplierPayments, customerCollections = [] }: CloseTicketData): Uint8Array {
   const settings = getThermalPrintSettings();
   const width = settings.lineWidth;
   const row = (left: string, right: string) => {
@@ -185,6 +186,12 @@ export function buildCloseTicket({ summary, branchName, accounts, adjustments, v
     });
     const totalOut = adjustments.filter((a) => a.direction === "out").reduce((sum, a) => sum + a.amount, 0);
     t.bold(true).line(row("Total sacado", formatMoney(totalOut))).bold(false);
+  }
+  if (customerCollections.length > 0) {
+    t.separator("-", width);
+    t.line("COBROS A CUENTA");
+    customerCollections.forEach((c) => t.line(row(c.customerName, formatMoney(c.amount))));
+    t.bold(true).line(row("Total cobros", formatMoney(customerCollections.reduce((sum, c) => sum + c.amount, 0)))).bold(false);
   }
   if (vales.length > 0) {
     t.separator("-", width);

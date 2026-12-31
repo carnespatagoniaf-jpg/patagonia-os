@@ -226,6 +226,7 @@ export const COMPANY_FEATURES: { key: string; label: string; short: string }[] =
   { key: "caja_primer_conteo", label: "Cierre de caja a ciegas para todos (también el dueño): se cuenta y se cierra en un paso, sin ver antes cuánto tendría que haber ni volver a contar", short: "Cierre sin volver" },
   { key: "clientes_cajero", label: "Clientes para cajeros: consultan la cuenta corriente y cargan ventas a cuenta desde la pestaña Clientes; no registran pagos", short: "Clientes del cajero" },
   { key: "venta_cuenta_mostrador", label: "Venta a cuenta en Mostrador: el cajero elige un cliente existente al armar el ticket, sin cobrarlo en caja", short: "Venta a cuenta en caja" },
+  { key: "cobro_cuenta_mostrador", label: "Cobrar a cuenta en mostrador: registrar pagos de cuenta corriente desde la caja", short: "Cobros a cuenta en caja" },
   { key: "cierre_transferencia_sola", label: "Cierre de caja: la transferencia viene llena con lo vendido por transferencia en el turno (la cajera cuenta el efectivo y llena lo demás)", short: "Transferencia sola al cerrar" },
   { key: "balanza_agrega_cualquiera", label: "Balanzas: cualquier usuario (no solo el dueño o un administrador) puede agregar una balanza en Mis balanzas. Cambiar nombre y quitar siguen siendo del dueño", short: "Cualquiera agrega balanza" },
   { key: "qr_mercado_pago", label: "QR de Mercado Pago en la caja: la pantalla muestra un QR con el importe y la venta se guarda sola al acreditarse el pago", short: "QR Mercado Pago" }

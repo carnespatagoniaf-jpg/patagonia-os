@@ -3,6 +3,7 @@ import type { UserProfile } from "./AuthProvider";
 export type Permission =
   | "dashboard.view"
   | "pos.sell"
+  | "pos.collect_customer"
   | "products.view"
   | "sales.create"
   | "sales.cancel"
@@ -71,6 +72,7 @@ export const rolePermissions: Record<UserProfile["role"], (Permission | "*")[]> 
   admin: [
     "dashboard.view",
     "pos.sell",
+    "pos.collect_customer",
     "products.view",
     "sales.create",
     "sales.cancel",
@@ -112,7 +114,7 @@ export const rolePermissions: Record<UserProfile["role"], (Permission | "*")[]> 
   manager: ["dashboard.view", "sales.create", "sales.cancel", "inventory.view", "inventory.adjust", "purchases.manage", "reports.view", "frigo.manage", "orders.view", "orders.manage", "transfers.manage", "planta.manage", "freezer.manage", "whatsapp.use"],
   // "route.sell": vendedor de un camión (venta en ruta, migración 161); la pantalla además pide companies.features "venta_ruta".
   // Pedidos (migración 187): el cajero los carga y los entrega, solo en su sucursal (la base lo exige).
-  cashier: ["pos.sell", "products.view", "sales.create", "pos.treasury", "route.sell", "orders.view", "orders.manage", "transfers.manage", "freezer.manage", "whatsapp.use"],
+  cashier: ["pos.sell", "pos.collect_customer", "products.view", "sales.create", "pos.treasury", "route.sell", "orders.view", "orders.manage", "transfers.manage", "freezer.manage", "whatsapp.use"],
   // planta.manage (migración 194, plan Planta): envasar, imprimir etiquetas y despachar paquetes, solo en su local.
   production: ["dashboard.view", "inventory.view", "inventory.adjust", "transfers.manage", "planta.manage", "freezer.manage"],
   readonly: ["dashboard.view", "inventory.view", "reports.view"],
@@ -124,6 +126,7 @@ export const rolePermissions: Record<UserProfile["role"], (Permission | "*")[]> 
 export const PERMISSION_LABELS: Record<Permission, string> = {
   "dashboard.view": "Inicio",
   "pos.sell": "Mostrador",
+  "pos.collect_customer": "Cobrar a cuenta en mostrador",
   "products.view": "Productos",
   "sales.create": "Turnos / Ventas",
   "sales.cancel": "Anular ventas",
@@ -182,6 +185,7 @@ const PLAN_RANK: Record<Plan, number> = { basico: 1, estandar: 2, full: 3, empre
 /** Permisos que solo existen desde cierto plan. Lo que no está acá va en todos. */
 const PERMISSION_MIN_PLAN: Partial<Record<Permission, Plan>> = {
   "customers.manage": "estandar",
+  "pos.collect_customer": "estandar",
   "customers.payments": "estandar",
   "employees.manage": "estandar",
   "carcass.manage": "estandar",
@@ -365,6 +369,14 @@ export function canSellOnAccountFromPos(profile: UserProfile | null): boolean {
   return Boolean(profile?.features?.includes("venta_cuenta_mostrador")
     && can(profile, "pos.sell") && companySystem(profile) === "comercial"
     && !profile.features.includes("sin_carniceria") && planAllows(profile, "estandar")
+    && ["cashier", "owner", "admin"].includes(profile.role));
+}
+
+/** Cobros de cuenta corriente en Mostrador, independientes de vender a cuenta y de Clientes. */
+export function canCollectCustomerFromPos(profile: UserProfile | null): boolean {
+  return Boolean(profile?.features?.includes("cobro_cuenta_mostrador")
+    && can(profile, "pos.sell") && can(profile, "pos.collect_customer")
+    && companySystem(profile) === "comercial" && !profile.features.includes("sin_carniceria")
     && ["cashier", "owner", "admin"].includes(profile.role));
 }
 
