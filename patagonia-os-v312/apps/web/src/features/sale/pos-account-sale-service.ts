@@ -17,7 +17,9 @@ export interface PosAccountSaleInput {
   customerId: string;
   branchId: string;
   posShiftId: string;
-  items: Array<{ productId?: string; description?: string; quantity: number; unitPrice: number; discountAmount: number }>;
+  items: Array<{ productId?: string; description?: string; quantity: number; unitPrice: number; discountAmount: number;
+    source?: "scale" | "scale_total"; scaleTickets?: number; scaleAmount?: number; chargedAmount?: number; listDiscount?: number;
+    scaleTicket?: string; scaleCode?: number | null }>;
   adjustment: number;
   total: number;
   idempotencyKey: string;
@@ -33,7 +35,11 @@ export async function createPosAccountSale(input: PosAccountSaleInput): Promise<
       ...(item.productId ? { product_id: item.productId } : { description: item.description }),
       quantity: item.quantity,
       unit_price: item.unitPrice,
-      discount_amount: item.discountAmount
+      discount_amount: item.discountAmount,
+      ...(item.source ? { source: item.source, scale_tickets: item.scaleTickets ?? 1 } : {}),
+      ...(item.scaleAmount !== undefined && item.scaleTicket ? { scale_amount: item.scaleAmount, charged_amount: item.chargedAmount, scale_ticket: item.scaleTicket } : {}),
+      ...(item.listDiscount !== undefined ? { list_discount: item.listDiscount } : {}),
+      ...(item.scaleCode !== undefined ? { scale_code: item.scaleCode } : {})
     })),
     p_adjustment: input.adjustment,
     p_total: input.total,

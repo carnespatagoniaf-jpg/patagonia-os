@@ -33,6 +33,7 @@ import { valeReceiptDetail, type MerchandiseValeDone } from "./merchandise-vale"
 import { deletePosShiftOutflow, getEmployeeDiscount, listPosShiftVales, type PosShiftVale } from "../employees/employees-service";
 import { createPosSale, type CreatePosSaleInput } from "./sale-service";
 import { createPosAccountSale, listPosAccountCustomers, listPosAccountSales, type PosAccountCustomer } from "./pos-account-sale-service";
+import { accountItemsFromCart } from "./pos-account-sale-items";
 import { repeatedPaperTime } from "../scales/sale/scale-sale-service";
 import { authorizeInvoices, getFiscalSettings, getInvoice, invoicePrintFrom, requestInvoice, type FiscalSettings } from "../invoicing/invoicing-service";
 import { emptyInvoiceDraft, invoiceDraftError, toOfflineInvoiceDraft, type InvoiceDraft } from "../invoicing/invoicing-view";
@@ -1298,8 +1299,22 @@ Cancelar = es el mismo papel: no cobrar.`)) {
     if (accountSaleBusyRef.current || !shift || !branchId) return;
     if (!accountSaleEnabled) { setMessage("Venta a cuenta no habilitada para esta empresa."); return; }
     if (!accountCustomer) { setMessage("Elegí un cliente existente para esta venta a cuenta."); return; }
-    if (chargingOrder || invoiceDraft.wanted || cart.some((line) => line.scalePending || line.scalePaper || line.packageCode || line.detailOf)) {
-      setMessage("Este tipo de ticket todavía no admite venta a cuenta.");
+    if (chargingOrder || invoiceDraft.wanted || cart.some((line) => line.packageCode || line.detailOf)) {
+      setMessage("La venta a cuenta no admite pedidos, facturas ni paquetes especiales.");
+      return;
+    }
+    const scalePapers = ticket.papers.payload(cart);
+    if (scalePapers.error) { setMessage(scalePapers.error); return; }
+    if (scalePapers.scale || cart.some((line) => line.scalePaper)) {
+      setMessage("El ticket de balanza con código TOTAL todavía no admite venta a cuenta.");
+      return;
+    }
+    if (cart.some((line) => line.scalePending)) {
+      setMessage("Falta escanear el código del TOTAL del ticket de la balanza.");
+      return;
+    }
+    if (cart.some((line) => line.scaleAmount !== undefined && !line.scaleTicket)) {
+      setMessage("Una etiqueta de balanza quedó sin identificar. Sacala y escaneala de nuevo.");
       return;
     }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -1308,13 +1323,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
     }
     if (!confirmCharge) { setMessage(""); setConfirmCharge(true); return; }
     setConfirmCharge(false);
-    const items = cart.map((line) => ({
-      productId: line.kind === "product" ? line.productId : undefined,
-      description: line.kind === "manual" ? line.name : undefined,
-      quantity: line.quantity,
-      unitPrice: line.unitPrice,
-      discountAmount: parseAmount(itemDiscounts[line.key] || "0") || 0
-    }));
+    const items = accountItemsFromCart(cart, itemDiscounts);
     const fingerprint = JSON.stringify([accountCustomer.id, branchId, shift.id, items, saleDiscountValue, saleSurchargeValue, total]);
     if (!accountSaleKeyRef.current && typeof sessionStorage !== "undefined") {
       try { accountSaleKeyRef.current = JSON.parse(sessionStorage.getItem(accountSaleStorageKey) ?? "null"); } catch { accountSaleKeyRef.current = null; }
@@ -1342,6 +1351,8 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       try { sessionStorage.removeItem(accountSaleStorageKey); } catch { /* La venta ya quedó registrada. */ }
       setReceipt(receipt);
       setMovementReceipt(null);
+      ticket.commitScaleTickets();
+      ticket.papers.commit();
       clearTicket();
       if (saved.repeated) void reloadProducts();
       else setProducts((current) => applySoldToStock(current, items));
