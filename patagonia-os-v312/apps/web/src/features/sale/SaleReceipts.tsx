@@ -133,9 +133,10 @@ export const MovementReceiptView = forwardRef<HTMLDivElement, {
   );
 });
 
-export function CloseSummaryView({ summary, accountSales, accounts, adjustments, vales, supplierPayments, scaleControl, detail, reconcileInput, onReconcileChange, thermalPrintBusy, onThermalPrint, onPrint }: {
+export function CloseSummaryView({ summary, accountSales, customerCollections, accounts, adjustments, vales, supplierPayments, scaleControl, detail, reconcileInput, onReconcileChange, thermalPrintBusy, onThermalPrint, onPrint }: {
   summary: CloseShiftResult;
   accountSales?: { count: number; total: number };
+  customerCollections?: Array<{ amount: number; customerName: string; accountName: string }>;
   /** Control de balanza guardado en el cierre (migración 104), si se cargó. */
   scaleControl?: ScaleControlState | null;
   accounts: TreasuryAccount[];
@@ -165,6 +166,7 @@ export function CloseSummaryView({ summary, accountSales, accounts, adjustments,
       <p className="muted print-only-header">Cerrado {ticketDateTime(summary.closedAt)}</p>
       <p><strong>Total cobrado en el turno: {formatMoney(summary.total)}</strong></p>
       {accountSales && <p>Ventas a cuenta ({accountSales.count}): <strong>{formatMoney(accountSales.total)}</strong> · pendientes, fuera del arqueo.</p>}
+      {customerCollections && <p>Cobros a cuenta ({customerCollections.length}): <strong>{formatMoney(customerCollections.reduce((sum, c) => sum + c.amount, 0))}</strong> · ingresos separados de las ventas.</p>}
       <div className="panel" style={{ padding: 14, marginBottom: 16 }}>
         <p className="muted" style={{ margin: 0, marginBottom: 6, fontWeight: 800, textTransform: "uppercase", fontSize: 12 }}>Arqueo de caja</p>
         {summary.breakdown && (

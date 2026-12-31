@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { UserProfile } from "./AuthProvider";
-import { can, canAccessPage, canSellOnAccountFromPos, canViewDashboardCustomers, cashierFullCustomers, planAllows, profilePlan, type Plan } from "./permissions";
+import { can, canAccessPage, canCollectCustomerFromPos, canSellOnAccountFromPos, canViewDashboardCustomers, cashierFullCustomers, planAllows, profilePlan, type Plan } from "./permissions";
 
 function owner(plan?: Plan | string): UserProfile {
   return { id: "u", company_id: "c", branch_id: "b", full_name: "Dueño", role: "owner", active: true, plan: plan as Plan };
@@ -206,5 +206,24 @@ describe("Venta a cuenta en Mostrador (función independiente)", () => {
     assert.equal(canSellOnAccountFromPos({ ...cashier, features: ["venta_cuenta_mostrador"], denied_permissions: ["pos.sell"] }), false);
     assert.equal(canSellOnAccountFromPos({ ...cashier, features: ["venta_cuenta_mostrador", "sin_carniceria"] }), false);
     assert.equal(canSellOnAccountFromPos({ ...cashier, role: "manager", features: ["venta_cuenta_mostrador"] }), false);
+  });
+});
+
+describe("Cobrar a cuenta en mostrador (función independiente)", () => {
+  const cashier: UserProfile = { ...owner("estandar"), role: "cashier" };
+  it("se habilita por empresa sin abrir Clientes ni venta a cuenta", () => {
+    const on = { ...cashier, features: ["cobro_cuenta_mostrador"] };
+    assert.equal(canCollectCustomerFromPos(on), true);
+    assert.equal(canAccessPage(on, "customers"), false);
+    assert.equal(canSellOnAccountFromPos(on), false);
+    assert.equal(canCollectCustomerFromPos({ ...cashier, features: ["venta_cuenta_mostrador"] }), false);
+  });
+  it("respeta plan, rol y permisos individuales", () => {
+    const features = ["cobro_cuenta_mostrador"];
+    assert.equal(canCollectCustomerFromPos({ ...cashier, plan: "basico", features }), false);
+    assert.equal(canCollectCustomerFromPos({ ...cashier, role: "manager", features }), false);
+    assert.equal(canCollectCustomerFromPos({ ...cashier, features, denied_permissions: ["pos.collect_customer"] }), false);
+    assert.equal(canCollectCustomerFromPos({ ...cashier, features, denied_permissions: ["pos.sell"] }), false);
+    assert.equal(canCollectCustomerFromPos({ ...cashier, features: [...features, "sin_carniceria"] }), false);
   });
 });

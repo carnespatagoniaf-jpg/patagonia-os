@@ -10,7 +10,7 @@ import { isSupabaseConfigured } from "../../lib/supabase";
 import { useActiveBranch } from "../branches/BranchProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { hasScaleFlag, SCALE_FLAG } from "../scales/scale-flags";
-import { can, canSellOnAccountFromPos, companySystem, deliveryEnabled, isSupermercado, planAllows } from "../auth/permissions";
+import { can, canCollectCustomerFromPos, canSellOnAccountFromPos, companySystem, deliveryEnabled, isSupermercado, planAllows } from "../auth/permissions";
 import { barcodeMap, type ProductBarcode } from "../products/barcode-scan";
 import { listBarcodes } from "../products/barcodes-service";
 import { readRegisterNo, saveRegisterNo } from "./register-no";
@@ -33,6 +33,8 @@ import { valeReceiptDetail, type MerchandiseValeDone } from "./merchandise-vale"
 import { deletePosShiftOutflow, getEmployeeDiscount, listPosShiftVales, type PosShiftVale } from "../employees/employees-service";
 import { createPosSale, type CreatePosSaleInput } from "./sale-service";
 import { createPosAccountSale, listPosAccountCustomers, listPosAccountSales, type PosAccountCustomer } from "./pos-account-sale-service";
+import { PosAccountCollection } from "./PosAccountCollection";
+import { listPosCustomerCollections, type PosCustomerCollection } from "./pos-account-collection-service";
 import { accountItemsFromCart } from "./pos-account-sale-items";
 import { repeatedPaperTime } from "../scales/sale/scale-sale-service";
 import { authorizeInvoices, getFiscalSettings, getInvoice, invoicePrintFrom, requestInvoice, type FiscalSettings } from "../invoicing/invoicing-service";
@@ -205,6 +207,8 @@ function SaleForBranch() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const accountSaleEnabled = isSupabaseConfigured && canSellOnAccountFromPos(profile);
+  const collectionEnabled = isSupabaseConfigured && canCollectCustomerFromPos(profile);
+  const [collectionMode, setCollectionMode] = useState(false);
   const [accountMode, setAccountMode] = useState(false);
   const [accountCustomers, setAccountCustomers] = useState<PosAccountCustomer[]>([]);
   const [accountCustomerId, setAccountCustomerId] = useState("");
@@ -239,6 +243,8 @@ function SaleForBranch() {
   const [shiftSales, setShiftSales] = useState<PosShiftSale[]>([]);
   const [accountShiftSales, setAccountShiftSales] = useState({ count: 0, total: 0 });
   const [closedAccountSales, setClosedAccountSales] = useState({ count: 0, total: 0 });
+  const [shiftCollections, setShiftCollections] = useState<PosCustomerCollection[]>([]);
+  const [closedCollections, setClosedCollections] = useState<PosCustomerCollection[]>([]);
   const [showShiftMovements, setShowShiftMovements] = useState(false);
   // PIN para revelar "Ver movimientos" / "Ver movimientos de caja" -- ver
   // company-settings-service.ts. null = todavía no se cargó o no hay
@@ -391,11 +397,15 @@ function SaleForBranch() {
         ? cartDraftKey(profile.company_id, profile.id, branchId, chargeRegister, shift.id) : null
       : cartDraftKey("demo", profile?.id ?? "demo", branchId ?? "demo", chargeRegister, shift.openedAt)
     : null;
-  const ticket = useSaleTicket({ cartDraftKey: localCartKey, excludeCartDraft: Boolean(chargingOrder), products, barcodes, supermarketKeys: supermercado, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, scaleConfigCalibrated: scaleConfigCalibrated || !scaleConfigFromServer, onScaleConfigDetected: (config) => {
+  const ticket = useSaleTicket({ cartDraftKey: localCartKey, excludeCartDraft: Boolean(chargingOrder), products, barcodes, supermarketKeys: supermercado, suspendShortcuts: collectionMode, promotions: supermercado ? promotions : null, promoBranchId: branchId ?? null, loyaltyDiscount, categories, scaleConfig, scaleConfigCalibrated: scaleConfigCalibrated || !scaleConfigFromServer, onScaleConfigDetected: (config) => {
     setScaleConfig(config);
     setScaleConfigCalibrated(true);
     if (branchId) scaleConfigLoaded(branchId, config);
   }, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot: hasScaleFlag(SCALE_FLAG.systelPilot, profile?.features), scaleBranchId: branchId ?? null, zoneListId, boxLabels: Boolean(profile?.features?.includes("etiquetas_caja")), freezer: Boolean(profile?.features?.includes("freezer")), guardRemoval, coupon: supermercado ? coupon : null });
+
+  useEffect(() => {
+    if (ticket.cart.length > 0) setCollectionMode(false);
+  }, [ticket.cart.length]);
 
   // Pedido que se cobra (Pedidos → "Cobrar en Mostrador", migración 196): se cargan sus productos una sola vez, con la
   // lista de productos ya cargada, y al cobrar queda entregado.
@@ -509,14 +519,16 @@ function SaleForBranch() {
       const open = posSession.shift(scope);
       // El turno se muestra aunque después falle traer sus ventas (nunca "Abrir turno" con uno abierto).
       if (open) {
-        const [sales, adjustments, vales, accountSales] = await Promise.all([listPosShiftSales(open.id), listPosShiftAdjustments(open.id), listPosShiftVales(open.id), accountSaleEnabled ? listPosAccountSales(open.id) : Promise.resolve({ count: 0, total: 0 })]);
+        const [sales, adjustments, vales, accountSales, collections] = await Promise.all([listPosShiftSales(open.id), listPosShiftAdjustments(open.id), listPosShiftVales(open.id), accountSaleEnabled ? listPosAccountSales(open.id) : Promise.resolve({ count: 0, total: 0 }), collectionEnabled ? listPosCustomerCollections(open.id) : Promise.resolve([])]);
         setShiftSales(sales);
         setAccountShiftSales(accountSales);
+        setShiftCollections(collections);
         setCajaAdjustments(adjustments);
         setPosShiftVales(vales);
       } else {
         setShiftSales([]);
         setAccountShiftSales({ count: 0, total: 0 });
+        setShiftCollections([]);
         setCajaAdjustments([]);
         setPosShiftVales([]);
       }
@@ -878,6 +890,7 @@ function SaleForBranch() {
   }
 
   async function checkout() {
+    if (collectionMode) return;
     if (cart.length === 0 || !shift) return;
     if (accountMode) {
       await checkoutAccountSale();
@@ -1435,6 +1448,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       }
       const detailSnapshot = activeShiftSales;
       const accountSalesSnapshot = accountSaleEnabled ? await listPosAccountSales(shift.id) : { count: 0, total: 0 };
+      const collectionsSnapshot = collectionEnabled ? await listPosCustomerCollections(shift.id) : [];
       const adjustmentsSnapshot = cajaAdjustments;
       const valesSnapshot = posShiftVales;
       const closingShiftId = shift.id;
@@ -1446,6 +1460,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       setShift(null);
       setCloseSummary(result);
       setClosedAccountSales(accountSalesSnapshot);
+      setClosedCollections(collectionsSnapshot);
       // Los dos son informativos y van en paralelo: si fallan no tapan el cierre, que ya está hecho.
       const [control, supplierPayments] = await Promise.all([
         getScaleControl(closingShiftId).catch(() => null), // base sin la migración 104
@@ -1461,7 +1476,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       setShowCloseConfirm(false);
       // Ticket del cierre, solo con "Imprimir automáticamente" prendido (igual que el de cada venta). Antes de la 164
       // se veía el detalle y se imprimía con un botón; con el cierre a ciegas la cajera se quedaba sin ticket.
-      const closeBytes = buildCloseTicketBytes({ summary: result, branchName: currentBranchName(), accounts, adjustments: adjustmentsSnapshot, vales: valesSnapshot, supplierPayments: supplierPayments ?? [] });
+      const closeBytes = buildCloseTicketBytes({ summary: result, branchName: currentBranchName(), accounts, adjustments: adjustmentsSnapshot, vales: valesSnapshot, supplierPayments: supplierPayments ?? [], customerCollections: collectionsSnapshot });
       // Caja a ciegas estricta (261): el ticket del cierre dice cuánto tendría que haber; sale cuando el supervisor lo ve.
       setCloseRevealed(!strictBlindClose);
       pendingClosePrintRef.current = strictBlindClose ? closeBytes : null;
@@ -1516,7 +1531,8 @@ Cancelar = es el mismo papel: no cobrar.`)) {
       accounts,
       adjustments: closeAdjustments,
       vales: closeVales,
-      supplierPayments: closeSupplierPayments
+      supplierPayments: closeSupplierPayments,
+      customerCollections: closedCollections
     });
 
   async function handleThermalPrint() {
@@ -1878,11 +1894,17 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             loyaltySlot={loyaltyOn ? <LoyaltyCajaPanel settings={loyaltySettings} selection={loyalty} ticketTotal={ticket.totalBeforeLoyalty} onChange={setLoyalty} /> : undefined}
             ticket={ticket}
             accountMode={accountMode}
+            collectionMode={collectionMode}
             accountCustomerName={accountCustomer?.name}
             accountSlot={accountSaleEnabled ? (
-              <div className="panel" style={{ padding: 12, marginBottom: 12 }}>
+              <>
+              {accountSaleEnabled && <div className="panel" style={{ padding: 12, marginBottom: 12 }}>
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700 }}>
-                  <input type="checkbox" checked={accountMode} disabled={busy} onChange={(event) => { setAccountMode(event.target.checked); setConfirmCharge(false); }} />
+                  <input type="checkbox" checked={accountMode} disabled={busy} onChange={(event) => {
+                    setAccountMode(event.target.checked);
+                    if (event.target.checked) setCollectionMode(false);
+                    setConfirmCharge(false);
+                  }} />
                   Venta a cuenta
                 </label>
                 {accountMode && (
@@ -1918,6 +1940,29 @@ Cancelar = es el mismo papel: no cobrar.`)) {
                     )}
                   </div>
                 )}
+              </div>}
+              </>
+            ) : undefined}
+            collectionSlot={collectionEnabled ? (
+              <div className="panel" style={{ padding: 12, marginTop: 12 }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700 }}>
+                  <input type="checkbox" checked={collectionMode} disabled={busy} onChange={(event) => {
+                    setCollectionMode(event.target.checked);
+                    if (event.target.checked) setAccountMode(false);
+                    setConfirmCharge(false);
+                  }} />
+                  Cobrar a cuenta en mostrador
+                </label>
+                {collectionMode && branchId && shift && <PosAccountCollection key={shift.id} branchId={branchId} shiftId={shift.id}
+                  accounts={accounts} disabled={busy} onMessage={setMessage}
+                  onCollected={(collection) => {
+                    setShiftCollections((current) => current.some((c) => c.id === collection.id) ? current : [...current, collection]);
+                    void treasury.reload();
+                    void publishMovementReceipt({ title: "COBRO A CUENTA", date: new Date().toISOString(),
+                      amount: collection.amount, accountName: collection.accountName,
+                      counterpartLabel: "Cliente", counterpartName: collection.customerName,
+                      detail: "Pago de cuenta corriente · comprobante interno" });
+                  }} />}
               </div>
             ) : undefined}
             accounts={accounts}
@@ -1968,6 +2013,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
             activeSalesCount={activeShiftSales.length}
             shiftTotal={shiftTotal}
             accountSales={accountSaleEnabled ? accountShiftSales : undefined}
+            customerCollections={collectionEnabled ? shiftCollections : undefined}
             shiftSales={shiftSales}
             showShiftTotals={showShiftTotals}
             onToggleShiftTotals={() => setShowShiftTotals((v) => !v)}
@@ -2102,6 +2148,7 @@ Cancelar = es el mismo papel: no cobrar.`)) {
         <CloseSummaryView
           summary={closeSummary}
           accountSales={accountSaleEnabled ? closedAccountSales : undefined}
+          customerCollections={collectionEnabled ? closedCollections : undefined}
           accounts={accounts}
           adjustments={closeAdjustments}
           vales={closeVales}
