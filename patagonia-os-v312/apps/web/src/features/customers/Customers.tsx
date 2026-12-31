@@ -29,7 +29,7 @@ import { InvoiceRequestFields } from "../invoicing/InvoiceRequestFields";
 import { InvoicePaperFooter, InvoicePaperHeader } from "../invoicing/InvoicePaper";
 import { RemitoRButton, useRemitoREnabled } from "../invoicing/RemitoRButton";
 import { RecFromChargeButton, useRecEnabled } from "../invoicing/RecFromChargeButton";
-import { can, canAccessPage, companySystem, isNotButcher, planAllows } from "../auth/permissions";
+import { can, canAccessPage, cashierFullCustomers, companySystem, isNotButcher, planAllows } from "../auth/permissions";
 import { ChequeFields, EMPTY_CHEQUE, readChequeForm, type ChequeForm } from "../cheques/ChequeFields";
 import { receiveCustomerCheque } from "../cheques/cheques-service";
 import { cleanCuit } from "../cheques/cheque-logic";
@@ -314,11 +314,11 @@ export function Customers() {
   // Cajas con etiqueta del frigorífico (migración 198): se leen igual que en Mostrador si la empresa las usa.
   const { formats: boxFormats } = useBoxLabelFormats(Boolean(profile?.features?.includes("etiquetas_caja")));
   const canCheques = isSupabaseConfigured && canAccessPage(profile, "cheques");
-  // Sin "customers.payments" (ej. la cajera): carga ventas a cuenta, pero no registra, edita ni borra pagos.
+  // Sin "customers.payments" (ej. la cajera solo con 'clientes_cajero'): carga ventas a cuenta, pero no registra, edita ni borra pagos.
   const canPayments = can(profile, "customers.payments");
-  // Cajero con 'clientes_cajero': ve y carga a cuenta, pero no da de baja ni borra clientes, ni edita o borra ventas
-  // (la base igual le frena editar/borrar ventas y pagos: require_role dueño/admin).
-  const canFix = profile?.role !== "cashier";
+  // Cajero con 'clientes_cajero_pagos': misma pantalla que admin; con solo 'clientes_cajero': no da de baja ni borra clientes, ni edita o borra ventas.
+  const isFullCustomerCashier = cashierFullCustomers(profile) && can(profile, "customers.manage");
+  const canFix = profile?.role !== "cashier" || isFullCustomerCashier;
   const chargeAdjustment = salesDetail ? Math.round((chargeAdjKind === "descuento" ? -1 : 1) * (parseAmount(chargeAdjAmount || "0") || 0)) : 0;
   const finalChargeTotal = Math.round(chargeTotal) + chargeAdjustment;
   const [busy, setBusy] = useState(false);
@@ -363,7 +363,7 @@ export function Customers() {
 
   const selectedCustomer = customers.find((c) => c.id === selectedId) ?? null;
   const butcherRemito = companySystem(profile) === "comercial" && !isNotButcher(profile);
-  const canEditCustomerNumber = butcherRemito && ["owner", "admin"].includes(profile?.role ?? "") && can(profile, "customers.manage");
+  const canEditCustomerNumber = butcherRemito && (["owner", "admin"].includes(profile?.role ?? "") || isFullCustomerCashier) && can(profile, "customers.manage");
   useEffect(() => {
     setChargeAddress(selectedCustomer?.address ?? "");
   }, [selectedCustomer?.id, selectedCustomer?.address]);
@@ -372,7 +372,7 @@ export function Customers() {
   // Precio de la venta a cuenta: lista del cliente → zona del local → minorista (igual que la base).
   const chargeListId = chargePriceListId(priceLists, selectedCustomer?.priceListId, branchZone?.id);
   const chargePriceName = customerList?.name ?? (branchZone ? `zona ${branchZone.name}` : "Minorista");
-  const canSetPriceList = activePriceLists.length > 0 && (profile?.role === "owner" || profile?.role === "admin");
+  const canSetPriceList = activePriceLists.length > 0 && (profile?.role === "owner" || profile?.role === "admin" || isFullCustomerCashier);
 
   // Si cambia el cliente (o su lista, o la zona del local), los productos ya cargados en la venta toman su precio.
   useEffect(() => {

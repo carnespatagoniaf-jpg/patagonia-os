@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { UserProfile } from "./AuthProvider";
-import { can, canAccessPage, canCollectCustomerFromPos, canSellOnAccountFromPos, canViewDashboardCustomers, planAllows, profilePlan, type Plan } from "./permissions";
+import { can, canAccessPage, canCollectCustomerFromPos, canSellOnAccountFromPos, canViewDashboardCustomers, cashierFullCustomers, planAllows, profilePlan, type Plan } from "./permissions";
 
 function owner(plan?: Plan | string): UserProfile {
   return { id: "u", company_id: "c", branch_id: "b", full_name: "Dueño", role: "owner", active: true, plan: plan as Plan };
@@ -169,6 +169,27 @@ describe("Clientes del cajero (companies.features 'clientes_cajero')", () => {
     assert.equal(canAccessPage({ ...owner("estandar"), role: "production", features }, "customers"), false);
     assert.equal(canAccessPage({ ...cashier, plan: "basico", features }, "customers"), false);
     assert.equal(canAccessPage({ ...cashier, features, denied_permissions: ["customers.manage"] }, "customers"), false);
+  });
+});
+
+describe("Clientes del cajero con pagos (companies.features 'clientes_cajero_pagos')", () => {
+  const cashier: UserProfile = { ...owner("estandar"), role: "cashier" };
+  it("habilita la pestaña Clientes completa y pagos de forma independiente", () => {
+    const on: UserProfile = { ...cashier, features: ["clientes_cajero_pagos"] };
+    assert.equal(canAccessPage(on, "customers"), true);
+    assert.equal(can(on, "customers.manage"), true);
+    assert.equal(can(on, "customers.payments"), true);
+    assert.equal(cashierFullCustomers(on), true);
+    assert.equal(cashierFullCustomers({ ...cashier, features: ["clientes_cajero"] }), false);
+  });
+  it("respeta plan, rol y permisos denegados", () => {
+    const features = ["clientes_cajero_pagos"];
+    assert.equal(canAccessPage({ ...owner("estandar"), role: "production", features }, "customers"), false);
+    assert.equal(can({ ...owner("estandar"), role: "production", features }, "customers.payments"), false);
+    assert.equal(canAccessPage({ ...cashier, plan: "basico", features }, "customers"), false);
+    assert.equal(can({ ...cashier, plan: "basico", features }, "customers.payments"), false);
+    assert.equal(canAccessPage({ ...cashier, features, denied_permissions: ["customers.manage"] }, "customers"), false);
+    assert.equal(can({ ...cashier, features, denied_permissions: ["customers.payments"] }, "customers.payments"), false);
   });
 });
 

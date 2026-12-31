@@ -320,9 +320,21 @@ export function deliveryEnabled(profile: UserProfile | null): boolean {
   return Boolean(profile?.features?.includes("delivery") && profile.features.includes("pedidos"));
 }
 
-/** Con la función clientes_cajero, el cajero entra a Clientes para consultar y cargar ventas a cuenta. */
+/** Con la función clientes_cajero_pagos, el cajero accede a la pantalla Clientes completa (como admin, con pagos). */
+export function cashierFullCustomers(profile: UserProfile | null): boolean {
+  return Boolean(profile?.role === "cashier" && profile.features?.includes("clientes_cajero_pagos"));
+}
+
+/** Con clientes_cajero el cajero entra a Clientes sin pagos; con clientes_cajero_pagos tiene Clientes completo (con pagos). */
 function cashierCustomers(profile: UserProfile, permission: Permission): boolean {
-  return permission === "customers.manage" && profile.role === "cashier" && Boolean(profile.features?.includes("clientes_cajero"));
+  if (profile.role !== "cashier") return false;
+  if (permission === "customers.manage") {
+    return Boolean(profile.features?.includes("clientes_cajero") || profile.features?.includes("clientes_cajero_pagos"));
+  }
+  if (permission === "customers.payments") {
+    return Boolean(profile.features?.includes("clientes_cajero_pagos"));
+  }
+  return false;
 }
 
 export function can(profile: UserProfile | null, permission: Permission) {
