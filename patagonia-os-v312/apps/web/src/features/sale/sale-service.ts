@@ -112,13 +112,14 @@ export async function noteOfflineSaleMoved(saleId: string, originalShiftId: stri
 }
 
 /**
- * Cuáles de estos tickets de la balanza ya están en una venta NO anulada (cualquier computadora).
+ * Cuáles de estos tickets de la balanza ya están en una venta cobrada no anulada
+ * o en una venta a cuenta (cualquier computadora).
  * Devuelve null si no se pudo consultar (sin conexión): entonces vale el control local de esa computadora.
  */
 export async function chargedScaleTickets(keys: string[]): Promise<Set<string> | null> {
   if (!supabase) return null;
   if (keys.length === 0) return new Set();
-  const { data, error } = await supabase.from("pos_sale_items").select("scale_ticket, pos_sales!inner(voided_at)").in("scale_ticket", keys).is("pos_sales.voided_at", null);
+  const { data, error } = await supabase.rpc("charged_pos_scale_ticket_keys", { p_keys: keys });
   if (error) return null;
-  return new Set((data ?? []).map((r: { scale_ticket: string | null }) => r.scale_ticket).filter((k): k is string => !!k));
+  return new Set((data ?? []) as string[]);
 }

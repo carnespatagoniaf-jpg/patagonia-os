@@ -175,7 +175,7 @@ export function ScaleControlResult({ state, comparison }: { state: ScaleControlS
     <div style={{ fontSize: 13, display: "grid", gap: 2 }}>
       {totals.shiftCount > 1 && <p style={{ margin: 0, color: "#8a4b00" }}>Este control abarca {totals.shiftCount} turnos (la balanza no se borró en el cierre anterior).</p>}
       <p style={{ margin: 0 }}>Balanza {formatMoney(saved.amount)} − anulados {formatMoney(totals.voidedAmount)} ({totals.voidedTickets}) = <strong>{formatMoney(comparison.expectedAmount)}</strong></p>
-      <p style={{ margin: 0 }}>Cobrado en Mostrador con tickets de balanza: <strong>{formatMoney(totals.systemAmount)}</strong></p>
+      <p style={{ margin: 0 }}>Registrado en Mostrador con tickets de balanza (cobrado o a cuenta): <strong>{formatMoney(totals.systemAmount)}</strong></p>
       {(totals.listDiscount ?? 0) > 0 && (
         <p style={{ margin: 0 }} className="muted">
           Incluye {formatMoney(totals.listDiscount ?? 0)} de descuento mayorista ({totals.listDiscountTickets} {totals.listDiscountTickets === 1 ? "ticket" : "tickets"}): la balanza imprimió a minorista.
@@ -282,7 +282,7 @@ export function ScaleCloseControl({ shift, onStatusChange }: {
     <div style={{ background: "#f8f9fb", borderRadius: 12, padding: 12, marginBottom: 10, display: "grid", gap: 8 }}>
       <strong>Control de la balanza</strong>
       <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-        Imprimí el "TOTAL DEL DIA" de la balanza y copiá acá los números. Se comparan con lo cobrado en Mostrador con tickets de la balanza
+        Imprimí el "TOTAL DEL DIA" de la balanza y copiá acá los números. Se comparan con lo registrado en Mostrador con tickets de la balanza (cobrado o a cuenta)
         {state.totals.shiftCount > 1 ? ` (abarca ${state.totals.shiftCount} turnos: la balanza no se borró en el cierre anterior)` : ""}.
       </p>
       {comparison && state.saved ? (
