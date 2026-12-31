@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PayrollAdjustmentType, PayrollLiquidation, SalaryPeriod } from "@patagonia/domain";
 import { useEmployees } from "./useEmployees";
 import { useTreasury } from "../shifts/useTreasury";
@@ -54,6 +54,7 @@ export function Employees() {
   const { profile } = useAuth();
   const {
     employees,
+    branchId,
     loading,
     error,
     create,
@@ -62,16 +63,22 @@ export function Employees() {
     vouchers,
     liquidations,
     detailLoading,
+    detailEmployeeId,
+    detailError,
     loadDetail,
     addAdjustment,
     removeAdjustment,
+    addAdvance,
+    removeAdvance,
     liquidate,
     removeLiquidation
   } = useEmployees();
-  const { accounts } = useTreasury();
+  const { accounts, balances, reload: reloadTreasury } = useTreasury();
 
   const [message, setMessage] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selectedId;
 
   const [showNewForm, setShowNewForm] = useState(false);
   const [newName, setNewName] = useState("");
@@ -95,6 +102,15 @@ export function Employees() {
   const [adjAmount, setAdjAmount] = useState("");
   const [adjReason, setAdjReason] = useState("");
   const [showAdjForm, setShowAdjForm] = useState(false);
+  const [showAdvanceForm, setShowAdvanceForm] = useState(false);
+  const [advanceDate, setAdvanceDate] = useState(todayIso());
+  const [advanceAccountId, setAdvanceAccountId] = useState("");
+  const [advanceAmount, setAdvanceAmount] = useState("");
+  const [advanceDetail, setAdvanceDetail] = useState("");
+  const [advanceBusy, setAdvanceBusy] = useState(false);
+  const advanceRequestIds = useRef(new Map<string, string>());
+  const advanceAccountBalance = balances.find((balance) => balance.accountId === advanceAccountId)?.balance;
+  const advanceAmountValue = parseAmount(advanceAmount);
   const [showPin, setShowPin] = useState(false);
   const [historyTab, setHistoryTab] = useState<"liquidations" | "liquidated">("liquidations");
   const [showAllLiquidations, setShowAllLiquidations] = useState(false);
@@ -147,7 +163,7 @@ export function Employees() {
   const [receiptLoading, setReceiptLoading] = useState(false);
 
   useEffect(() => {
-    if (selectedId) void loadDetail(selectedId);
+    if (selectedId) void loadDetail(selectedId, true).catch(() => {});
   }, [selectedId, loadDetail]);
 
   const selectedEmployee = employees.find((e) => e.id === selectedId) ?? null;
@@ -168,6 +184,11 @@ export function Employees() {
       setEditingEmployee(false);
       setShowPin(false);
       setShowAdjForm(false);
+      setShowAdvanceForm(false);
+      setAdvanceDate(todayIso());
+      setAdvanceAccountId("");
+      setAdvanceAmount("");
+      setAdvanceDetail("");
       setShowAllLiquidations(false);
     }
   }, [selectedEmployee]);
@@ -317,9 +338,81 @@ export function Employees() {
     }
   }
 
+  async function handleAddAdvance() {
+    if (advanceBusy) return;
+    setAdvanceBusy(true);
+    try {
+      if (!selectedEmployee) return;
+      if (detailEmployeeId !== selectedEmployee.id || detailLoading) throw new Error("Esperá a que se carguen los datos del empleado.");
+      const amount = parseAmount(advanceAmount);
+      if (branchId !== selectedEmployee.branchId) throw new Error("Cambiá a la sucursal del empleado antes de registrar el adelanto.");
+      if (!advanceDate) throw new Error("Indicá la fecha del adelanto.");
+      if (!Number.isFinite(amount) || amount <= 0 || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001) throw new Error("Ingresá un monto válido con hasta dos decimales.");
+      if (!advanceAccountId) throw new Error("Elegí de qué cuenta sale el adelanto.");
+      const requestId = advanceRequestIds.current.get(selectedEmployee.id) ?? crypto.randomUUID();
+      advanceRequestIds.current.set(selectedEmployee.id, requestId);
+      const alreadyListed = vouchers.some((voucher) => voucher.id === requestId);
+      const refreshed = await addAdvance({ employeeId: selectedEmployee.id, accountId: advanceAccountId, advanceDate, amount, detail: advanceDetail.trim(), requestId });
+      if (selectedIdRef.current === selectedEmployee.id && !alreadyListed && advanceDate >= periodStart && advanceDate <= periodEnd) {
+        setPaymentRows((rows) => rows.length === 1 && Math.abs(parseAmount(rows[0].amount) - previewNet) < 0.01
+          ? [{ ...rows[0], amount: String(Math.max(0, Math.round((previewNet - amount) * 100) / 100)) }]
+          : rows);
+      }
+      await reloadTreasury();
+      advanceRequestIds.current.delete(selectedEmployee.id);
+      if (selectedIdRef.current === selectedEmployee.id) {
+        setAdvanceAmount("");
+        setAdvanceDetail("");
+        setShowAdvanceForm(false);
+        setMessage(refreshed
+          ? "Adelanto registrado. Se descontó de Tesorería y se incluirá en la liquidación del período."
+          : "Adelanto registrado en Tesorería. No se pudo actualizar el listado; recargá la pantalla para verlo.");
+      }
+    } catch (err) {
+      if (selectedEmployee && selectedIdRef.current !== selectedEmployee.id) return;
+      const detail = err instanceof Error ? err.message : "No se pudo confirmar la operación.";
+      const mayHaveBeenSubmitted = selectedEmployee != null && advanceRequestIds.current.has(selectedEmployee.id);
+      setMessage(detail.includes("Esta solicitud ya existe con otros datos")
+        ? "Puede que el adelanto anterior ya esté registrado. Recargá y revisá Tesorería antes de cargar otro."
+        : mayHaveBeenSubmitted
+          ? `${detail} Si hubo un problema de conexión, reintentá con los mismos datos: el adelanto no se duplicará.`
+          : detail);
+    } finally {
+      setAdvanceBusy(false);
+    }
+  }
+
+  async function handleRemoveAdvance(id: string) {
+    if (detailEmployeeId !== selectedEmployee?.id || detailLoading) {
+      setMessage("Esperá a que se carguen los datos del empleado.");
+      return;
+    }
+    if (!selectedEmployee || !window.confirm("¿Anular este adelanto? Se devolverá el importe a la cuenta de Tesorería.")) return;
+    if (advanceBusy) return;
+    const advance = vouchers.find((v) => v.id === id);
+    setAdvanceBusy(true);
+    try {
+      const refreshed = await removeAdvance(id, selectedEmployee.id);
+      if (selectedIdRef.current === selectedEmployee.id && advance && advance.shiftDate >= periodStart && advance.shiftDate <= periodEnd) {
+        setPaymentRows((rows) => rows.length === 1 && Math.abs(parseAmount(rows[0].amount) - previewNet) < 0.01
+          ? [{ ...rows[0], amount: String(Math.round((previewNet + advance.amount) * 100) / 100) }]
+          : rows);
+      }
+      await reloadTreasury();
+      if (selectedIdRef.current === selectedEmployee.id) setMessage(refreshed
+        ? "Adelanto anulado y salida de Tesorería revertida."
+        : "Adelanto anulado y salida de Tesorería revertida. Recargá la pantalla para actualizar el listado.");
+    } catch (err) {
+      if (selectedIdRef.current === selectedEmployee.id) setMessage(err instanceof Error ? err.message : "No se pudo anular el adelanto.");
+    } finally {
+      setAdvanceBusy(false);
+    }
+  }
+
   async function handleLiquidate() {
     try {
       if (!selectedEmployee) return;
+      if (detailEmployeeId !== selectedEmployee.id || detailLoading) throw new Error("Esperá a que se carguen los datos del empleado.");
 
       if (isHourly) {
         if (!hasHours) throw new Error("Cargá las horas que trabajó en el período.");
@@ -348,6 +441,7 @@ export function Employees() {
         payments,
         hours: isHourly ? hoursWorked : undefined
       });
+      if (selectedIdRef.current !== selectedEmployee.id) return;
       setPaymentRows([{ accountId: "", amount: "" }]);
       setMessage(`Liquidación registrada: neto ${formatMoneyCents(result.netAmount)}.`);
       await handleViewReceipt({
@@ -499,11 +593,56 @@ export function Employees() {
                   </p>
                 </div>
                 <div className="row-actions no-print">
+                  <button className="secondary" disabled={advanceBusy || detailEmployeeId !== selectedEmployee.id || detailLoading || branchId !== selectedEmployee.branchId} onClick={() => setShowAdvanceForm((value) => !value)}>+ Adelanto</button>
                   <button className="secondary" onClick={() => { setEditingEmployee((v) => !v); setShowPin(false); }}>Editar</button>
                   {isSupabaseConfigured && <button className="secondary" onClick={() => { setShowPin((v) => !v); setEditingEmployee(false); }}>PIN de caja</button>}
                   <button className="secondary" onClick={handlePrint}>Imprimir</button>
                 </div>
               </div>
+
+              {detailError && <div className="message warning no-print">No se pudo cargar el detalle: {detailError} <button className="secondary" onClick={() => void loadDetail(selectedEmployee.id, true).catch(() => {})}>Reintentar</button></div>}
+              {branchId !== selectedEmployee.branchId && <p className="muted no-print">Para darle un adelanto, cambiá a la sucursal de este empleado.</p>}
+
+              {showAdvanceForm && detailEmployeeId === selectedEmployee.id && (
+                <div className="form-box no-print">
+                  <h3>Adelanto a {selectedEmployee.fullName}</h3>
+                  <p className="muted">El importe sale ahora de la cuenta elegida y se descuenta del sueldo al liquidar el período que incluye esta fecha. Si ya cargaste este adelanto como descuento o gasto, quitá ese registro antes de continuar. Con caja de Mostrador abierta, los adelantos en efectivo se cargan desde Mostrador.</p>
+                  <div className="form-grid">
+                    <label>Fecha<input type="date" max={todayIso()} value={advanceDate} onChange={(e) => setAdvanceDate(e.target.value)} /></label>
+                    <label>Medio de pago / cuenta
+                      <select value={advanceAccountId} onChange={(e) => setAdvanceAccountId(e.target.value)}>
+                        <option value="">Elegí una cuenta</option>
+                        {accounts.map((account) => <option key={account.id} value={account.id}>{account.paymentMethod === "cash" ? "Efectivo" : account.paymentMethod ? "Digital" : "Cuenta"} · {account.name}</option>)}
+                      </select>
+                    </label>
+                    <label>Monto<input type="text" inputMode="decimal" placeholder="0,00" value={advanceAmount} onChange={(e) => setAdvanceAmount(e.target.value)} /></label>
+                    <label>Detalle (opcional)<input value={advanceDetail} onChange={(e) => setAdvanceDetail(e.target.value)} placeholder="Adelanto de sueldo" /></label>
+                  </div>
+                  {accounts.length === 0 && <p className="muted">Primero creá una cuenta activa en Tesorería para esta sucursal.</p>}
+                  {advanceAccountBalance != null && <p className="muted">Saldo actual de la cuenta: {formatMoneyCents(advanceAccountBalance)}</p>}
+                  {advanceAccountBalance != null && Number.isFinite(advanceAmountValue) && advanceAmountValue > 0 && advanceAmountValue > advanceAccountBalance && (
+                    <p className="num-negative">El adelanto supera el saldo de esta cuenta. Si lo registrás, el saldo quedará negativo.</p>
+                  )}
+                  <div className="form-actions">
+                    <button disabled={advanceBusy || accounts.length === 0} onClick={handleAddAdvance}>{advanceBusy ? "Guardando…" : "Registrar adelanto"}</button>
+                    <button className="secondary" disabled={advanceBusy} onClick={() => setShowAdvanceForm(false)}>Cancelar</button>
+                  </div>
+                  {vouchers.some((v) => v.shift === "empleados" && !v.liquidated) && (
+                    <div className="emp-box">
+                      <h3>Adelantos pendientes</h3>
+                      <table className="data-table no-stack"><tbody>
+                        {vouchers.filter((v) => v.shift === "empleados" && !v.liquidated).map((v) => (
+                          <tr key={v.id}>
+                            <td className="emp-date">{shortDate(v.shiftDate)}</td><td>{v.detail}</td>
+                            <td className="num">{formatMoneyCents(v.amount)}</td>
+                            <td><button className="danger" disabled={advanceBusy} onClick={() => handleRemoveAdvance(v.id)}>Anular</button></td>
+                          </tr>
+                        ))}
+                      </tbody></table>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {editingEmployee && (
                 <div className="form-box no-print">

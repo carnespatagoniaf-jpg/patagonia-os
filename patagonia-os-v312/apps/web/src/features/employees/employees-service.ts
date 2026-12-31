@@ -176,12 +176,13 @@ export interface EmployeeVoucher {
   type: ShiftOutflow["type"];
   detail: string;
   shiftDate: string;
-  shift: "morning" | "afternoon" | "mostrador";
+  shift: "morning" | "afternoon" | "mostrador" | "empleados";
   liquidated: boolean;
 }
 
 interface PosShiftOutflowRow {
   id: string;
+  pos_shift_id: string | null;
   outflow_date: string;
   type: ShiftOutflow["type"];
   amount: number;
@@ -203,7 +204,7 @@ export async function listEmployeeVouchers(employeeId: string): Promise<Employee
       .order("created_at", { ascending: false }),
     supabase
       .from("pos_shift_outflows")
-      .select("id,outflow_date,type,amount,detail,payroll_liquidation_id")
+      .select("id,pos_shift_id,outflow_date,type,amount,detail,payroll_liquidation_id")
       .eq("employee_id", employeeId)
       .order("outflow_date", { ascending: false })
   ]);
@@ -227,11 +228,40 @@ export async function listEmployeeVouchers(employeeId: string): Promise<Employee
     type: row.type,
     detail: row.detail,
     shiftDate: row.outflow_date,
-    shift: "mostrador",
+    shift: row.pos_shift_id === null ? "empleados" : "mostrador",
     liquidated: row.payroll_liquidation_id !== null
   }));
 
   return [...turnoVouchers, ...mostradorVouchers].sort((a, b) => b.shiftDate.localeCompare(a.shiftDate));
+}
+
+export interface RegisterEmployeeAdvanceInput {
+  employeeId: string;
+  accountId: string;
+  advanceDate: string;
+  amount: number;
+  requestId: string;
+  detail?: string;
+}
+
+/** Registra el adelanto en Tesorería y como vale para la próxima liquidación. */
+export async function registerEmployeeAdvance(input: RegisterEmployeeAdvanceInput): Promise<void> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { error } = await supabase.rpc("register_employee_advance", {
+    p_employee_id: input.employeeId,
+    p_account_id: input.accountId,
+    p_advance_date: input.advanceDate,
+    p_amount: input.amount,
+    p_request_id: input.requestId,
+    p_detail: input.detail ?? null
+  });
+  if (error) throw toError(error);
+}
+
+export async function deleteEmployeeAdvance(advanceId: string): Promise<void> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
+  const { error } = await supabase.rpc("delete_employee_advance", { p_advance_id: advanceId });
+  if (error) throw toError(error);
 }
 
 export interface RegisterEmployeeValeInput {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Employee, PayrollAdjustment, PayrollLiquidation } from "@patagonia/domain";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { useActiveBranch } from "../branches/BranchProvider";
@@ -12,15 +12,18 @@ import {
   closePayrollLiquidation,
   deletePayrollAdjustment,
   deletePayrollLiquidation,
+  deleteEmployeeAdvance,
   listEmployeeVouchers,
   listEmployees,
   listPayrollAdjustments,
   listPayrollLiquidations,
+  registerEmployeeAdvance,
   updateEmployee,
   type ClosePayrollLiquidationInput,
   type CreateEmployeeInput,
   type CreatePayrollAdjustmentInput,
   type EmployeeVoucher,
+  type RegisterEmployeeAdvanceInput,
   type UpdateEmployeeInput
 } from "./employees-service";
 
@@ -51,6 +54,11 @@ export function useEmployees() {
   const [vouchers, setVouchers] = useState<EmployeeVoucher[]>([]);
   const [liquidations, setLiquidations] = useState<PayrollLiquidation[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailEmployeeId, setDetailEmployeeId] = useState<string | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const activeDetailEmployeeId = useRef<string | null>(null);
+  const detailRequest = useRef(0);
+  const demoAdvances = useRef<Record<string, EmployeeVoucher[]>>({});
 
   const reload = useCallback(async () => {
     if (!isSupabaseConfigured) return;
@@ -127,35 +135,56 @@ export function useEmployees() {
     [reload]
   );
 
-  const loadDetail = useCallback(async (employeeId: string) => {
+  const loadDetail = useCallback(async (employeeId: string, activate = false): Promise<boolean> => {
+    if (activate) activeDetailEmployeeId.current = employeeId;
+    if (activeDetailEmployeeId.current !== employeeId) return false;
+    const requestId = ++detailRequest.current;
+    setDetailEmployeeId(null);
+    setDetailError(null);
+    setDetailLoading(true);
+    if (activate) {
+      setAdjustments([]);
+      setVouchers([]);
+      setLiquidations([]);
+    }
     if (!isSupabaseConfigured) {
       // Modo demo: vales de las últimas dos semanas (unos pendientes de la semana anterior) para que se vea la pantalla con datos.
       const day = (n: number) => addDaysIso(todayIso(), -n);
       const vale = (n: number, amount: number, detail: string, type: EmployeeVoucher["type"] = "vale_adelanto", liquidated = false): EmployeeVoucher =>
         ({ id: `demo-vale-${n}-${amount}`, amount, type, detail, shiftDate: day(n), shift: "mostrador", liquidated });
-      setVouchers(employeeId === "demo-emp-1" ? [
+      const sampleVouchers = employeeId === "demo-emp-1" ? [
         vale(1, 120000, "vale"), vale(2, 140000, "semana"), vale(2, 21769, "mercadería", "vale_mercaderia"), vale(4, 7685, "mercadería", "vale_mercaderia"),
         vale(5, 100000, "vale"), vale(5, 27977, "mercadería", "vale_mercaderia"), vale(6, 11832, "mercadería", "vale_mercaderia"), vale(6, 20000, "efectivo"),
         vale(8, 60000, "vale"), vale(10, 28453, "mercadería", "vale_mercaderia"), vale(10, 160000, "vale"),
         vale(40, 95000, "sueldo", "vale_adelanto", true), vale(44, 50051, "mercadería", "vale_mercaderia", true)
-      ] : []);
+      ] : [];
+      setVouchers([...(demoAdvances.current[employeeId] ?? []), ...sampleVouchers]);
       setAdjustments(employeeId === "demo-emp-1" ? [{ id: "demo-adj-1", employeeId, adjustmentDate: day(4), type: "bonus", amount: 28000, reason: "feriado", liquidated: false }] : []);
       setLiquidations([]);
-      return;
+      setDetailEmployeeId(employeeId);
+      setDetailLoading(false);
+      return true;
     }
 
-    setDetailLoading(true);
     try {
       const [adjustmentList, voucherList, liquidationList] = await Promise.all([
         listPayrollAdjustments(employeeId),
         listEmployeeVouchers(employeeId),
         listPayrollLiquidations(employeeId)
       ]);
+      if (requestId !== detailRequest.current || activeDetailEmployeeId.current !== employeeId) return false;
       setAdjustments(adjustmentList);
       setVouchers(voucherList);
       setLiquidations(liquidationList);
+      setDetailEmployeeId(employeeId);
+      return true;
+    } catch (err) {
+      if (requestId === detailRequest.current && activeDetailEmployeeId.current === employeeId) {
+        setDetailError(err instanceof Error ? err.message : "No se pudo cargar el detalle del empleado.");
+      }
+      throw err;
     } finally {
-      setDetailLoading(false);
+      if (requestId === detailRequest.current && activeDetailEmployeeId.current === employeeId) setDetailLoading(false);
     }
   }, []);
 
@@ -187,6 +216,40 @@ export function useEmployees() {
     },
     [loadDetail]
   );
+
+  const addAdvance = useCallback(async (input: RegisterEmployeeAdvanceInput) => {
+    if (!isSupabaseConfigured) {
+      const advance: EmployeeVoucher = {
+        id: input.requestId, amount: input.amount, type: "vale_adelanto", detail: input.detail || "Adelanto",
+        shiftDate: input.advanceDate, shift: "empleados", liquidated: false
+      };
+      if (!(demoAdvances.current[input.employeeId] ?? []).some((voucher) => voucher.id === input.requestId)) {
+        demoAdvances.current[input.employeeId] = [advance, ...(demoAdvances.current[input.employeeId] ?? [])];
+      }
+      setVouchers((current) => current.some((voucher) => voucher.id === input.requestId) ? current : [advance, ...current]);
+      return true;
+    }
+    await registerEmployeeAdvance(input);
+    try {
+      return await loadDetail(input.employeeId);
+    } catch {
+      return false;
+    }
+  }, [loadDetail]);
+
+  const removeAdvance = useCallback(async (advanceId: string, employeeId: string) => {
+    if (!isSupabaseConfigured) {
+      demoAdvances.current[employeeId] = (demoAdvances.current[employeeId] ?? []).filter((voucher) => voucher.id !== advanceId);
+      setVouchers((current) => current.filter((v) => v.id !== advanceId));
+      return true;
+    }
+    await deleteEmployeeAdvance(advanceId);
+    try {
+      return await loadDetail(employeeId);
+    } catch {
+      return false;
+    }
+  }, [loadDetail]);
 
   const liquidate = useCallback(
     async (input: Omit<ClosePayrollLiquidationInput, "branchId">) => {
@@ -251,9 +314,13 @@ export function useEmployees() {
     vouchers,
     liquidations,
     detailLoading,
+    detailEmployeeId,
+    detailError,
     loadDetail,
     addAdjustment,
     removeAdjustment,
+    addAdvance,
+    removeAdvance,
     liquidate,
     removeLiquidation
   };
