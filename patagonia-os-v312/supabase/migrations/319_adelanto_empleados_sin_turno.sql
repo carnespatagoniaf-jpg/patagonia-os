@@ -178,28 +178,79 @@ grant execute on function public.delete_employee_advance(uuid) to authenticated;
 
 -- La función vieja de Mostrador también puede borrar por ID. No debe saltar
 -- las verificaciones de liquidación y conciliación del nuevo adelanto.
-do $mig$
+create or replace function public.delete_pos_shift_outflow(p_id uuid, p_auth_pin text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
 declare
-  v_def text;
-  v_new text;
+  v_user_id uuid := auth.uid();
+  v_company_id uuid;
+  v_movement_id uuid;
+  v_branch_id uuid;
+  v_matches boolean;
 begin
-  v_def := pg_get_functiondef('public.delete_pos_shift_outflow(uuid,text)'::regprocedure);
-  if position('Los adelantos de Empleados se anulan desde Empleados' in v_def) > 0 then return; end if;
-  v_new := replace(v_def,
-    '  v_matches := public.pos_void_pin_matches(v_company_id, p_auth_pin);',
-    $guard$  if exists (
+  if v_user_id is null then
+    raise exception 'Usuario no autenticado';
+  end if;
+
+  select profiles.company_id into v_company_id
+  from public.profiles
+  where profiles.id = v_user_id and profiles.active = true;
+
+  if v_company_id is null then
+    raise exception 'Perfil inválido';
+  end if;
+
+  select treasury_movement_id, branch_id into v_movement_id, v_branch_id
+  from public.pos_shift_outflows
+  where id = p_id and company_id = v_company_id
+  for update;
+
+  if v_branch_id is null then
+    raise exception 'Salida inválida';
+  end if;
+
+  if exists (
     select 1 from public.pos_shift_outflows
     where id = p_id and company_id = v_company_id and pos_shift_id is null
   ) then
     raise exception 'Los adelantos de Empleados se anulan desde Empleados';
   end if;
 
-  v_matches := public.pos_void_pin_matches(v_company_id, p_auth_pin);$guard$);
-  if v_new = v_def then
-    raise exception 'No se encontró el punto de control en delete_pos_shift_outflow';
+  v_matches := public.pos_void_pin_matches(v_company_id, p_auth_pin);
+  if v_matches is not null then
+    if p_auth_pin is null then
+      raise exception 'Para borrar hace falta el PIN de autorización (si no lo pide, recargá la página con F5)';
+    end if;
+    if public.pos_void_pin_locked(v_company_id) then
+      return jsonb_build_object('ok', false, 'error', 'Demasiados intentos con el PIN equivocado. Esperá 15 minutos.');
+    end if;
+    if not v_matches then
+      insert into public.pos_void_pin_failures (company_id, created_by) values (v_company_id, v_user_id);
+      return jsonb_build_object('ok', false, 'error', 'PIN de autorización incorrecto.');
+    end if;
   end if;
-  execute v_new;
-end
-$mig$;
+
+  delete from public.pos_shift_outflows where id = p_id;
+
+  if v_movement_id is not null then
+    delete from public.treasury_movements where id = v_movement_id;
+  end if;
+
+  insert into public.audit_log (
+    company_id, branch_id, user_id, action, entity_type, entity_id, new_data
+  ) values (
+    v_company_id, v_branch_id, v_user_id, 'pos_shift_outflow.delete', 'pos_shift_outflow', p_id::text,
+    jsonb_build_object('with_pin', v_matches is not null)
+  );
+
+  return jsonb_build_object('ok', true, 'id', p_id);
+end;
+$$;
+
+revoke all on function public.delete_pos_shift_outflow(uuid, text) from public, anon;
+grant execute on function public.delete_pos_shift_outflow(uuid, text) to authenticated;
 
 insert into public.schema_migrations (version) values ('319_adelanto_empleados_sin_turno') on conflict do nothing;
