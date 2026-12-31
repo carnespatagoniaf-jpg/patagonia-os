@@ -95,14 +95,16 @@ begin
     if tg_op = 'DELETE' then return old; end if;
     return new;
   end if;
-  if tg_table_name='customer_payments' and tg_op='INSERT'
-     and current_setting('app.pos_customer_collection',true)='yes'
-     and new.request_id is not null
-     and new.company_id=p.company_id
-     and public.pos_customer_collection_allowed(new.branch_id)
-     and exists(select 1 from public.customers c where c.id=new.customer_id
-       and c.company_id=p.company_id and c.branch_id=new.branch_id and c.active) then
-    return new;
+  -- El trigger también corre en customer_charges, que no tiene request_id.
+  if tg_table_name='customer_payments' and tg_op='INSERT' then
+    if current_setting('app.pos_customer_collection',true)='yes'
+       and new.request_id is not null
+       and new.company_id=p.company_id
+       and public.pos_customer_collection_allowed(new.branch_id)
+       and exists(select 1 from public.customers c where c.id=new.customer_id
+         and c.company_id=p.company_id and c.branch_id=new.branch_id and c.active) then
+      return new;
+    end if;
   end if;
   v_full_ok := to_regprocedure('public.cashier_full_customers_access()') is not null
     and public.company_plan_allows('estandar')
