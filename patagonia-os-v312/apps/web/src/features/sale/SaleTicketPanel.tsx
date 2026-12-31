@@ -14,7 +14,7 @@ import { pricePer100g } from "../products/fiambreria";
 // medios de pago y barra de cobro. Es solo vista: el estado vive en
 // useSaleTicket y el cobro (checkout) en Sale.tsx.
 
-export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, couponSlot, accountMode = false, accountCustomerName, accountSlot, loyaltyDiscount = 0, priceLists = [], stockById = null, pointAccountId = null, qrAccountId = null, largeNumbers = false }: {
+export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlot, priceSlot, loyaltySlot, couponSlot, accountMode = false, accountCustomerName, accountSlot, collectionSlot, collectionMode = false, loyaltyDiscount = 0, priceLists = [], stockById = null, pointAccountId = null, qrAccountId = null, largeNumbers = false }: {
   ticket: SaleTicket;
   accounts: TreasuryAccount[];
   busy: boolean;
@@ -30,6 +30,8 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
   accountMode?: boolean;
   accountCustomerName?: string;
   accountSlot?: ReactNode;
+  collectionSlot?: ReactNode;
+  collectionMode?: boolean;
   loyaltyDiscount?: number;
   /** Listas que se eligen en Mostrador (sin zonas): cada renglón dice la suya y se puede cambiar. */
   priceLists?: Array<{ id: string; name: string }>;
@@ -249,10 +251,13 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
     )}
 
     {cart.length === 0 ? (
+      <>
       <div className="pos-cart-empty">
         Escaneá o buscá un producto para empezar el ticket.
         {stockById && <small style={{ display: "block", marginTop: 6 }}>Atajos: 12*código suma 12 · con el buscador vacío, + y − cambian el último · Supr lo saca · F1–F9 medio de pago · Enter cobra · F12 cancela</small>}
       </div>
+      {collectionSlot}
+      </>
     ) : (
       <>
       <div className="pos-cart-count">
@@ -399,7 +404,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
             productos no hace falta bajar para elegir cómo paga ni para cobrar. */}
         <div className="pos-checkout-dock" ref={dockRef}>
         {accountSlot}
-        <div className="pos-payment-card" style={accountMode ? { display: "none" } : undefined}>
+        <div className="pos-payment-card" style={accountMode || collectionMode ? { display: "none" } : undefined}>
           {/* "Dividir el pago" va en el mismo renglón que el título: así la parte fija de abajo
               ocupa un renglón menos y le deja lugar al ticket. */}
           <div className="pos-payment-head">
@@ -525,8 +530,8 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
           )}
         </div>
 
-        {!accountMode && invoiceSlot}
-        {confirmCharge && (
+        {!accountMode && !collectionMode && invoiceSlot}
+        {!collectionMode && confirmCharge && (
           <p className="pos-confirm-banner">
             {accountMode ? `Vas a cargar ${formatMoney(total)} a la cuenta de ${accountCustomerName ?? "este cliente"}. No se cobra ahora.` : <>Vas a cobrar {formatMoney(total)} con{" "}
             {isSplit
@@ -535,7 +540,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
             . Apretá Enter de nuevo (o tocá el botón) para confirmar.
           </p>
         )}
-        <div className="pos-total-bar">
+        {!collectionMode && <div className="pos-total-bar">
           <div>
             <p className="pos-total-label">{accountMode ? "Total a cuenta" : "Total a cobrar"}</p>
             <strong className="pos-total-value">{formatMoney(total)}</strong>
@@ -550,7 +555,7 @@ export function SaleTicketPanel({ ticket, accounts, busy, onCheckout, invoiceSlo
           >
             {busy ? "Guardando…" : accountMode ? confirmCharge ? (<>Confirmar venta a cuenta <kbd>Enter</kbd></>) : (<>Venta a cuenta <kbd>Enter</kbd></>) : confirmCharge ? (<>Confirmar cobro <kbd>Enter</kbd></>) : (<>Cobrar <kbd>Enter</kbd></>)}
           </button>
-        </div>
+        </div>}
         </div>
       </>
     )}

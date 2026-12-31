@@ -49,6 +49,8 @@ export interface SaleTicketDeps {
   /** Supermercado (etapa 2): con el buscador vacío, "+" y "-" cambian la cantidad del último renglón, Supr lo saca y
    * F12 cancela el ticket. */
   supermarketKeys?: boolean;
+  /** Suspende los atajos de venta mientras se registra un pago de cuenta corriente. */
+  suspendShortcuts?: boolean;
   /** Supermercado (etapa 3, migración 255): promociones que la caja aplica sola. */
   promotions?: Promotion[] | null;
   /** Sucursal activa (para las promociones de algunas sucursales). */
@@ -87,7 +89,7 @@ export interface SaleTicketDeps {
   excludeCartDraft?: boolean;
 }
 
-export function useSaleTicket({ products, barcodes = null, supermarketKeys = false, promotions = null, promoBranchId = null, loyaltyDiscount = 0, categories, scaleConfig, scaleConfigCalibrated = true, onScaleConfigDetected, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false, guardRemoval, coupon = null, cartDraftKey = null, excludeCartDraft = false }: SaleTicketDeps) {
+export function useSaleTicket({ products, barcodes = null, supermarketKeys = false, suspendShortcuts = false, promotions = null, promoBranchId = null, loyaltyDiscount = 0, categories, scaleConfig, scaleConfigCalibrated = true, onScaleConfigDetected, accounts, shift, busy, setMessage, setShowShiftTotals, systelTicketPilot = false, scaleBranchId = null, zoneListId = null, boxLabels = false, freezer = false, guardRemoval, coupon = null, cartDraftKey = null, excludeCartDraft = false }: SaleTicketDeps) {
   const [search, setSearch] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -1151,6 +1153,7 @@ ${l.name} ${qty}`);
   // perder el ticket por accidente.
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if (suspendShortcuts) return;
       if (e.key === "Escape" && confirmCharge) {
         e.preventDefault();
         setConfirmCharge(false);
@@ -1173,7 +1176,7 @@ ${l.name} ${qty}`);
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSplit, busy, cart.length, shift, accounts, confirmCharge, supermarketKeys]);
+  }, [isSplit, busy, cart.length, shift, accounts, confirmCharge, supermarketKeys, suspendShortcuts]);
 
   /** Lista con la que se muestran los precios al buscar: la elegida o la zona del local. */
   const displayListId = priceListId ?? zoneListId;
