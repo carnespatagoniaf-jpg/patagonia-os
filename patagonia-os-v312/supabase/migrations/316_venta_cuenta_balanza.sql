@@ -84,7 +84,7 @@ begin
   -- Un mismo identificador de balanza no se registra dos veces, tampoco si la venta anterior fue cobrada.
   for v_item in select value from jsonb_array_elements(p_items) loop
     if nullif(btrim(v_item->>'scale_ticket'),'') is not null then
-      perform pg_advisory_xact_lock(hashtextextended(v_profile.company_id::text || '|' || v_item->>'scale_ticket',0));
+      perform pg_advisory_xact_lock(hashtextextended(v_profile.company_id::text || '|' || (v_item->>'scale_ticket'),0));
       if exists (
         select 1 from public.pos_sale_items psi join public.pos_sales ps on ps.id=psi.sale_id
         where ps.company_id=v_profile.company_id and ps.voided_at is null
