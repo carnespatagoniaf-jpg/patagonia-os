@@ -205,6 +205,15 @@ export async function markRead(chatId: string): Promise<void> {
   if (error) throw toError(error);
 }
 
+/** Si la empresa tiene al menos un chat de WhatsApp. Sin chats no hace falta preguntar por los no leídos. */
+export async function hasAnyChat(): Promise<boolean> {
+  if (!isSupabaseConfigured) return demoRead().chats.length > 0;
+  const { data, error } = await client().from("whatsapp_chats").select("id").limit(1);
+  if (missingTable(error)) return false;
+  if (error) throw toError(error);
+  return (data ?? []).length > 0;
+}
+
 /** Total sin leer, para el número del menú. */
 export async function unreadTotal(): Promise<number> {
   if (!isSupabaseConfigured) return demoRead().chats.reduce((n, c) => n + c.unread, 0);
