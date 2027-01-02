@@ -39,6 +39,12 @@ describe("[REAL] Mercado de la Cruz: producto cargado en la Systel después de l
     }
   });
 
+  it("aunque haya un producto 112 en Patagonia: el código se lee como $13.892 o como 13,892 kg, no se adivina", () => {
+    const p112 = { id: "p112", code: "112", name: "MILA DE PECETO", unit: "kg", priceRetail: 18900, active: true } as unknown as Product;
+    const r = addScannedItem(emptyPaper(), decodeScaleCode("2001120138923", profile), [], [p112]);
+    assert.equal(r.ok, false);
+  });
+
   it("un producto leído sigue entrando con sus kilos (PECETO 0,530 kg)", () => {
     const d = decodeScaleCode(withCheck("200002000530"), profile);
     assert.equal(d.kind, "item");
